@@ -13,7 +13,8 @@ All 7 subagents (`planner`, `coder`, `tester`, `reviewer-1`, `security-auditor`,
 
 ## 1. Architecture & Tech Stack Constraints
 
-- **Stack**: **Next.js 15 (App Router)** + React 19 + TypeScript (`strict: true`) + Tailwind CSS + SheetJS (`xlsx`) + `lucide-react` + **SQLite via Node 22 built-in `node:sqlite`** (`DatabaseSync`, zero Docker/native build tools/external DB required) + Vitest.
+- **Stack**: **Next.js 16 (latest `16.5.3`, App Router)** + React 19 (`19.3.1`) + TypeScript (`strict: true`) + Tailwind CSS + SheetJS (`xlsx`) + `lucide-react` + **SQLite via Node 22 built-in `node:sqlite`** (`DatabaseSync`, zero Docker/native build tools/external DB required) + Vitest.
+  - Follow Next.js 16 conventions strictly: async `params` / `searchParams` / `cookies()` / `headers()`, `serverExternalPackages: ['xlsx', 'node:sqlite']` (or compatible config verified under Next 16 Turbopack/Webpack), and `proxy.ts` (never legacy `middleware.ts`) if request interception is ever needed.
 - **Zero-Config Local Fullstack**: Runs out of the box with `npm run dev` or `npm run build && npm start` — no login wall, no external API keys, no Docker required. SQLite database lives at `data/lexicon.db` (gitignored, WAL mode, `foreign_keys = ON`, auto-created & seeded on first access). Optional browser Web Speech API (`speechSynthesis`) for English pronunciation with graceful fallback when unsupported.
 - **Minimal Dependencies**: Do not install heavy state managers, ORMs, chart libraries, or animation frameworks. Use Next.js Server/Client Components + React hooks + clean pure TypeScript modules (`src/core/`) + thin SQLite repository (`src/server/`) + Tailwind transitions + crisp SVG visuals (review heatmap).
 - **Separation of Concerns**:
