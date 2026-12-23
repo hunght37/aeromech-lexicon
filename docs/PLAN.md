@@ -1,77 +1,86 @@
-# Implementation Plan — Lexicon (Chuyên Anh SRS)
+# Implementation Plan — Lexicon (Chuyên Anh SRS, Fullstack Next.js)
 
 > Single source of truth for the 7-subagent pipeline (`planner` → `coder` → `tester` → `reviewer-1` → `security-auditor` → `reviewer-2` → `changelog-writer`). All rules in [`AGENTS.md`](../AGENTS.md) apply strictly.
+>
+> **Current repo state**: `.gitignore` and [`src/app/globals.css`](../src/app/globals.css) (Editorial Scholarly Studio Light/Dark CSS custom properties & animations) already exist. `.gitignore` must be updated to also ignore `.next/` and `data/`.
 
 ---
 
 ## 1. Product Overview & MVP Scope
 
-**Lexicon — Chuyên Anh SRS** is a 100% client-side, offline-first, Anki-style spaced repetition flashcard web app built for Vietnamese *Chuyên Anh* (C1/C2, HSG, Olympic) learners.
+**Lexicon — Chuyên Anh SRS** is a zero-config **fullstack Next.js 16 App Router** Anki-style spaced repetition flashcard web app for Vietnamese *Chuyên Anh* (C1/C2, HSG, Olympic) learners, backed by local **SQLite (`node:sqlite` `DatabaseSync`)** and server-side `.xlsx`/`.xls`/`.csv` import/export.
 
 **In Scope (MVP)**
-- Multi-deck management (create, rename, delete, export `.xlsx`) with built-in starter decks ready on first load.
+- Runs out of the box with `npm run dev` or `npm run build && npm start` — no login wall, no Docker, no external database, no API keys.
+- Auto-created, WAL-mode SQLite database at `data/lexicon.db` (gitignored), auto-seeded once on fresh DB creation with authentic C1/C2 *Chuyên Anh* starter decks.
+- Multi-deck CRUD (create, rename, delete with cascade) and formula-injection-safe `.xlsx` export.
 - Rich *Chuyên Anh* card schema (`term`, `ipa`, `pos`, `meaningVi`, `definitionEn`, `example`, `collocations`, `wordFamily`, `synonyms`, `antonyms`, `notes`, `tags`). Only `term` and `meaningVi` are required.
-- Deterministic Anki-inspired **SM-2** scheduler (`new` / `learning` / `review` / `relearning`), live interval projections on rating buttons, session Undo stack, global daily new/review limits, suspend & leech awareness (`lapses >= 8`).
-- Three study modes: **Standard** (`term → meaning`), **Reverse** (`meaning/def → term`), and **Cloze** (`{{cloze}}` or auto-masked `example`, graceful fallback if missing).
-- Optional Web Speech API pronunciation (`en-GB` / `en-US`) with graceful fallback.
-- `.xlsx` / `.xls` / `.csv` client-side importer with guardrails, multi-sheet switching, UTF-8 Vietnamese CSV decoding, smart EN/VI header auto-detection, interactive column mapping, headerless toggle, live 10-row preview with status counts, duplicate resolution (`skip` / `update` / `keep`), and inline new-deck creation.
-- Formula-injection-safe `.xlsx` deck export + versioned `.json` backup/restore.
-- Card Browser with diacritic-aware search, filters, add/edit/delete, suspend/unsuspend, and reset SRS progress.
+- Deterministic **SM-2** scheduler (`new` / `learning` / `review` / `relearning`), live interval projections on rating buttons, **server-persisted Undo** via SQLite `review_logs` snapshot (survives page refresh), global daily new/review limits, suspend & leech awareness (`lapses >= 8`).
+- Three study modes: **Standard** (`term → meaning`), **Reverse** (`meaning/def → term`), **Cloze** (`{{cloze}}` or auto-masked `example`, graceful fallback when absent).
+- Optional browser Web Speech API pronunciation (`en-GB` / `en-US`) with graceful fallback.
+- Server-parsed `.xlsx` / `.xls` / `.csv` Import Wizard: guardrails, multi-sheet switching, UTF-8 Vietnamese CSV decoding, smart EN/VI header auto-detection, interactive mapping override, headerless toggle, 10-row live preview with counts, duplicate resolution (`skip` / `update` / `keep`), inline new-deck creation, and transactional re-validated commit.
+- Card Browser with diacritic-aware search, filters (`deckId`, `state`, `leech`, `tag`), add/edit/delete, suspend/unsuspend, and reset SRS progress.
 - Compact stats ribbon, streak, and 12-week SVG activity heatmap (no chart library).
-- Editorial Scholarly Studio UI in Light (default), Dark, and System themes (`>= 4.5:1` WCAG contrast), full keyboard shortcuts in Study view, `prefers-reduced-motion` support, responsive from `375px` to `1440px`.
-- Real downloadable sample workbook `public/mau-tu-vung-chuyen-anh.xlsx` (25 authentic C1/C2 entries across 2 sheets).
+- Versioned `.json` backup export/restore inside SQLite transaction + reset starter decks.
+- Editorial Scholarly Studio UI in Light (default), Dark, and System themes (`>= 4.5:1` WCAG AA contrast), SSR cookie-based `class="dark"` (zero FOUC, zero inline `<script>`), keyboard shortcuts, `prefers-reduced-motion`, responsive `375px–1440px`.
+- Real downloadable sample file `public/mau-tu-vung-chuyen-anh.xlsx` (25 authentic C1/C2 entries across 2 sheets).
 
 **Out of Scope (YAGNI)**
-- No backend, auth, cloud sync, or external API keys.
-- No audio file uploads/storage, rich-text editors, FSRS, or heavy state/chart/animation libraries.
-- No drag-and-drop card reordering or bulk multi-card editors.
+- No authentication/accounts, cloud sync, ORMs, Docker, heavy state managers, chart libraries, or animation frameworks.
+- No audio uploads, rich-text editors, FSRS, or drag-and-drop reordering.
 
 ---
 
 ## 2. Tech Stack, Package Versions & Config Files
 
-Target runtime verified: Node `v22.23.5`, npm `10.9.9`.
+Verified runtime: Node `v22.23.5` (includes built-in `node:sqlite` `DatabaseSync`), npm `10.9.9`.
 
 | Package | Version | Role |
 |---------|---------|------|
-| `react` / `react-dom` | `^19.1.0` | UI runtime |
-| `xlsx` | `^0.18.5` | Client-side `.xlsx`/`.xls`/`.csv` read & `.xlsx` write (npm-reproducible; guarded by strict caps & parser flags — see Section 10) |
+| `next` | `16.5.3` | Fullstack App Router (RSC + REST Route Handlers; Next.js 16 async APIs & Turbopack default) |
+| `react` / `react-dom` | `19.3.1` | UI runtime |
+| `xlsx` | `^0.18.5` | Server-side `.xlsx`/`.xls`/`.csv` read & `.xlsx` export (guarded by strict caps & flags — see Section 10) |
 | `lucide-react` | `^0.511.0` | Vector UI icons (zero emojis as structural icons) |
-| `vite` | `^6.3.5` | Bundler & dev server (devDep) |
-| `@vitejs/plugin-react` | `^4.4.1` | React JSX transform & Fast Refresh (devDep) |
 | `typescript` | `^5.8.3` | Strict type checking (devDep) |
 | `@types/react` / `@types/react-dom` | `^19.1.2` | React types (devDep) |
-| `@types/node` | `^22.15.0` | Node built-in types for disk round-trip test & configs (devDep) |
-| `tailwindcss` | `^3.4.17` | Utility CSS with `darkMode: 'class'` (devDep; predictable v3 setup with CSS vars) |
+| `@types/node` | `^22.15.0` | Node 22 built-in types including `node:sqlite` (devDep) |
+| `tailwindcss` | `^3.4.17` | Matches existing `@tailwind` directives in `src/app/globals.css` with zero churn (devDep) |
 | `postcss` | `^8.5.3` | PostCSS runner (devDep) |
 | `autoprefixer` | `^10.4.21` | Vendor prefixes (devDep) |
-| `vitest` | `^3.1.4` | Fast Node-only unit test runner for `src/core/` (devDep; no `jsdom` overhead) |
+| `vitest` | `^3.1.4` | Fast Node-only unit & `:memory:` SQLite repository tests (devDep) |
 
 **Required `package.json` Scripts**
-- `"dev": "vite"`
-- `"build": "vite build"`
-- `"preview": "vite preview"`
+- `"dev": "next dev"`
+- `"build": "next build"`
+- `"start": "next start"`
 - `"test": "vitest run"`
 - `"typecheck": "tsc --noEmit"`
 - `"generate:sample": "node scripts/generate-sample-xlsx.mjs"`
 
 **Config Files**
-- `tsconfig.json`: `target: "ES2022"`, `lib: ["ES2022", "DOM", "DOM.Iterable"]`, `module: "ESNext"`, `moduleResolution: "bundler"`, `jsx: "react-jsx"`, `strict: true`, `noUncheckedIndexedAccess: true`, `noUnusedLocals: true`, `noUnusedParameters: true`, `noFallthroughCasesInSwitch: true`, `isolatedModules: true`, `noEmit: true`, `skipLibCheck: true`. Include: `["src", "tests"]`.
-- `vite.config.ts`: `plugins: [react()]` plus a tiny production-only (`apply: 'build'`) `transformIndexHtml` hook injecting `<meta http-equiv="Content-Security-Policy">` so `npm run dev` HMR stays intact while production builds ship strict CSP (asset links use `import.meta.env.BASE_URL`).
-- `vitest.config.ts`: `test: { environment: 'node', include: ['tests/**/*.test.ts'] }`.
-- `tailwind.config.js`: `darkMode: 'class'`, `content: ['./index.html', './src/**/*.{ts,tsx}']`, `theme.extend.colors` wired to semantic CSS custom properties (`canvas`, `surface`, `subtle`, `ink`, `muted`, `line`, `accent`, `accent-contrast`, `again`, `hard`, `good`, `easy`, plus soft tinted variants), `fontFamily`:
+- `.gitignore`: keep existing entries and append `.next/` and `data/`.
+- `next.config.ts`:
+  - `serverExternalPackages: ['xlsx']` (also verify `node:sqlite` built-in externalization under Next.js 16 Turbopack during `npm run build` and `npm start`; add `'node:sqlite'` or fallback `--webpack` external only if Turbopack rejects the `node:` built-in scheme).
+  - `poweredByHeader: false`.
+  - No deprecated `middleware.ts` (Next.js 16 uses `proxy.ts` if ever needed; here `src/server/http.ts` enforces Origin/CSRF checks directly inside each Route Handler).
+  - `async headers()` applying to `/(.*)`:
+    - `Content-Security-Policy`: prod `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'` (include `'unsafe-eval'` only when `NODE_ENV !== 'production'` for Next dev HMR). *Note*: `'unsafe-inline'` in `script-src` is required by Next.js RSC inline hydration payloads unless per-request nonce `proxy.ts` middleware is added later.
+    - `X-Content-Type-Options: nosniff`
+    - `X-Frame-Options: DENY`
+    - `Referrer-Policy: strict-origin-when-cross-origin`
+    - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+- **Next.js 16 Async Conventions**: Always `await context.params` (`params: Promise<{ id: string }>`), `await cookies()`, `await headers()`, and `await searchParams`. Use static `import { DatabaseSync } from 'node:sqlite'` (or dynamic `await import('node:sqlite')` if needed for bundler compatibility) strictly inside `src/server/db.ts`.
+- `tsconfig.json`: `target: "ES2022"`, `lib: ["ES2022", "DOM", "DOM.Iterable"]`, `module: "ESNext"`, `moduleResolution: "bundler"`, `jsx: "preserve"`, `strict: true`, `noUncheckedIndexedAccess: true`, `noUnusedLocals: true`, `noUnusedParameters: true`, `noFallthroughCasesInSwitch: true`, `isolatedModules: true`, `noEmit: true`, `skipLibCheck: true`, `incremental: true`, `plugins: [{ "name": "next" }]`, `paths: { "@/*": ["./src/*"] }`. Include: `["next-env.d.ts", "src", "tests", ".next/types/**/*.ts"]`.
+- `tailwind.config.ts`: `darkMode: 'class'`, `content: ['./src/**/*.{ts,tsx}']`, `theme.extend.colors` wired to CSS vars already in `src/app/globals.css` (`canvas`, `surface`, `subtle`, `ink`, `muted`, `line`, `accent`, `accent-hover`, `accent-contrast`, `accent-soft`, `again`, `hard`, `good`, `easy`, plus `-soft` tints and `heat-0..4`), `fontFamily`:
   - `serif`: `["'Lora'", "Georgia", "serif"]`
   - `sans`: `["'Be Vietnam Pro'", "system-ui", "-apple-system", "sans-serif"]`
   - `ipa`: `["'Inter'", "'Noto Sans'", "system-ui", "sans-serif"]`
   - `mono`: `["'JetBrains Mono'", "ui-monospace", "monospace"]`
-- `postcss.config.js`: `{ plugins: { tailwindcss: {}, autoprefixer: {} } }`.
-- `index.html`: `lang="vi"`, `<title>Lexicon — Chuyên Anh SRS</title>`, optional Google Fonts `<link>` for `Lora`, `Be Vietnam Pro`, `Inter`, `JetBrains Mono` (system fallbacks keep offline rendering crisp).
-
-**Sample Workbook Generator (`scripts/generate-sample-xlsx.mjs`)**
-- Uses `xlsx` directly in Node ESM to write `public/mau-tu-vung-chuyen-anh.xlsx`.
-- **25 authentic C1/C2 *Chuyên Anh* entries across 2 sheets** (demonstrating multi-sheet selector + both Vietnamese & English header auto-mapping):
-  - Sheet 1: `Từ vựng C1-C2` (18 entries spanning academic vocab, collocations, word formation). Vietnamese headers: `Từ vựng`, `Phiên âm (IPA)`, `Loại từ`, `Nghĩa tiếng Việt`, `Định nghĩa tiếng Anh`, `Ví dụ`, `Collocations`, `Họ từ`, `Đồng nghĩa`, `Trái nghĩa`, `Ghi chú`, `Chủ đề`. Mix explicit `{{cloze}}` markers and plain sentences.
-  - Sheet 2: `Thành ngữ & Cụm động từ` (7 idioms & phrasal verbs). English headers: `Term`, `IPA`, `POS`, `Meaning`, `Definition`, `Example`, `Synonyms`, `Notes`, `Tags`.
+- `postcss.config.mjs`: `{ plugins: { tailwindcss: {}, autoprefixer: {} } }`.
+- `vitest.config.ts`: `test: { environment: 'node', include: ['tests/**/*.test.ts'] }`, `resolve: { alias: { '@': path.resolve(__dirname, 'src') } }`.
+- `scripts/generate-sample-xlsx.mjs`: emits `public/mau-tu-vung-chuyen-anh.xlsx` with **25 authentic C1/C2 entries across 2 sheets**:
+  - Sheet 1: `Từ vựng C1-C2` (18 entries, Vietnamese headers: `Từ vựng`, `Phiên âm (IPA)`, `Loại từ`, `Nghĩa tiếng Việt`, `Định nghĩa tiếng Anh`, `Ví dụ`, `Collocations`, `Họ từ`, `Đồng nghĩa`, `Trái nghĩa`, `Ghi chú`, `Chủ đề`; mixes explicit `{{cloze}}` and plain examples).
+  - Sheet 2: `Thành ngữ & Cụm động từ` (7 entries, English headers: `Term`, `IPA`, `POS`, `Meaning`, `Definition`, `Example`, `Synonyms`, `Notes`, `Tags`).
 
 ---
 
@@ -80,66 +89,104 @@ Target runtime verified: Node `v22.23.5`, npm `10.9.9`.
 ```text
 AeroMech Lexicon/
 ├── AGENTS.md
+├── .gitignore                        # add .next/ and data/
+├── next.config.ts                    # serverExternalPackages + HTTP security headers
+├── package.json
+├── tsconfig.json                     # @/* alias + next plugin
+├── tailwind.config.ts
+├── postcss.config.mjs
+├── vitest.config.ts                  # @/* alias + node env
 ├── docs/
 │   ├── PLAN.md
-│   ├── TEST_REPORT.md            # created by tester
-│   ├── REVIEW_ROUND_1.md         # created by reviewer-1
-│   ├── SECURITY_AUDIT.md         # created by security-auditor
-│   └── REVIEW_ROUND_2.md         # created by reviewer-2
-├── CHANGELOG.md                  # created by changelog-writer
-├── index.html
-├── package.json
-├── tsconfig.json
-├── vite.config.ts
-├── vitest.config.ts
-├── tailwind.config.js
-├── postcss.config.js
+│   ├── TEST_REPORT.md                # tester
+│   ├── REVIEW_ROUND_1.md             # reviewer-1
+│   ├── SECURITY_AUDIT.md             # security-auditor
+│   └── REVIEW_ROUND_2.md             # reviewer-2
+├── CHANGELOG.md                      # changelog-writer
+├── data/                             # gitignored; runtime SQLite lexicon.db (+ WAL/SHM)
+├── public/
+│   └── mau-tu-vung-chuyen-anh.xlsx   # generated by npm run generate:sample
 ├── scripts/
 │   └── generate-sample-xlsx.mjs
-├── public/
-│   └── mau-tu-vung-chuyen-anh.xlsx
 ├── src/
-│   ├── main.tsx                  # pre-render theme sync + React mount
-│   ├── index.css                 # Tailwind directives, :root & .dark tokens, reduced-motion
-│   ├── App.tsx                   # top-level shell, view routing state, modals, toasts
-│   ├── core/                     # PURE TS — ZERO React/DOM imports
-│   │   ├── types.ts              # interfaces, union types, field metadata, constants
-│   │   ├── cloze.ts              # normalizeForCompare, splitListField, parseClozeSegments
-│   │   ├── srs.ts                # SM-2 engine, preview intervals, queue builder, undo helpers
-│   │   ├── stats.ts              # local date key, streak, daily progress, deck stats, heatmap
-│   │   ├── storage.ts            # validation guards, prototype-pollution check, storage & backup
-│   │   ├── excel.ts              # SheetJS parser, auto-mapper, preview/duplicate logic, safe export
-│   │   └── seed.ts               # built-in starter decks (2 decks, 14–16 C1/C2 cards)
+│   ├── app/
+│   │   ├── globals.css               # ALREADY EXISTS — preserve tokens & animations
+│   │   ├── layout.tsx                # Server Component: cookies() theme class + offline-safe fonts link
+│   │   ├── page.tsx                  # Server Component (force-dynamic): initial SQLite snapshot
+│   │   └── api/
+│   │       ├── health/route.ts
+│   │       ├── bootstrap/route.ts
+│   │       ├── decks/
+│   │       │   ├── route.ts          # GET, POST
+│   │       │   └── [id]/
+│   │       │       ├── route.ts      # PATCH, DELETE
+│   │       │       └── export/route.ts # GET (.xlsx stream)
+│   │       ├── cards/
+│   │       │   ├── route.ts          # GET, POST
+│   │       │   └── [id]/
+│   │       │       ├── route.ts      # PATCH, DELETE
+│   │       │       └── reset/route.ts # POST
+│   │       ├── study/
+│   │       │   ├── queue/route.ts    # GET
+│   │       │   ├── review/route.ts   # POST
+│   │       │   └── undo/route.ts     # POST
+│   │       ├── stats/route.ts        # GET
+│   │       ├── settings/route.ts     # GET, PATCH (sets lexicon_theme cookie)
+│   │       ├── import/
+│   │       │   ├── preview/route.ts  # POST (multipart/form-data)
+│   │       │   └── commit/route.ts   # POST (multipart/form-data, re-validated in TX)
+│   │       ├── backup/
+│   │       │   ├── route.ts          # GET (.json download)
+│   │       │   └── restore/route.ts  # POST (JSON in TX)
+│   │       └── reset-seed/route.ts   # POST (TX)
+│   ├── core/                         # PURE TS — ZERO React/DOM/next/*/node:sqlite imports
+│   │   ├── types.ts                  # domain types, API DTOs, field metadata, constants
+│   │   ├── cloze.ts                  # normalizeForCompare, splitListField, escapeRegExp, parseClozeSegments
+│   │   ├── srs.ts                    # deterministic SM-2 scheduler, queue builder, formatIntervalVi
+│   │   ├── stats.ts                  # getLocalDateKey, streak, daily progress, deck stats, 12w heatmap
+│   │   ├── validation.ts             # JSON safety, prototype-pollution guard, runtime validators, backup helpers
+│   │   ├── excel.ts                  # SheetJS parser, EN/VI auto-mapper, preview/dup logic, safe export
+│   │   └── seed.ts                   # starter decks (2 decks, 14–16 authentic C1/C2 cards)
+│   ├── server/                       # SERVER-ONLY — never imported by 'use client' files
+│   │   ├── db.ts                     # SQLite DatabaseSync init, schema DDL, PRAGMAs, globalThis singleton
+│   │   ├── repository.ts             # createLexiconRepository(dbPathOrMemory) + transactions
+│   │   └── http.ts                   # assertSameOrigin, readJsonBody, readMultipartFile, error/headers helpers
 │   ├── utils/
-│   │   └── download.ts           # tiny browser Blob download helper (.xlsx / .json)
+│   │   └── download.ts               # tiny browser Blob download helper + filename sanitizer
 │   ├── hooks/
-│   │   ├── useLexiconStore.ts    # AppState, persistence warnings, CRUD, import, undo stack, theme
-│   │   └── useSpeech.ts          # Web Speech API wrapper (en-GB / en-US, fallback)
-│   └── components/
-│       ├── AppHeader.tsx         # nav tabs, theme toggle, settings button
-│       ├── DeckDashboard.tsx     # stats ribbon, heatmap, deck cards, CRUD/export, sample CTA
-│       ├── ReviewHeatmap.tsx     # crisp 12-week accessible SVG heatmap
-│       ├── StudySession.tsx      # flip/reverse/cloze study flow, ratings, undo, shortcuts
-│       ├── CardBrowser.tsx       # diacritic-aware search, filters, list/table, card actions
-│       ├── CardFormModal.tsx     # add/edit card modal with validation & {{cloze}} hint
-│       ├── ImportWizard.tsx      # dropzone, sheet/header/mapping UI, preview, dup policy, commit
-│       ├── SettingsModal.tsx     # daily limits, theme, accent, JSON backup/restore, reset seed
-│       ├── ConfirmDialog.tsx     # reusable accessible confirmation dialog (no window.confirm)
-│       ├── ClozeText.tsx         # safe token renderer (no dangerouslySetInnerHTML)
-│       └── ToastHost.tsx         # accessible Vietnamese toast queue
+│   │   ├── useLexiconApi.ts          # client state + REST mutations hydrated from SSR snapshot
+│   │   └── useSpeech.ts              # Web Speech API pronunciation wrapper (en-GB / en-US, fallback)
+│   └── components/                   # 'use client' only where hooks/interactivity are needed
+│       ├── LexiconApp.tsx            # main interactive shell hydrated with initialBootstrap
+│       ├── AppHeader.tsx
+│       ├── DeckDashboard.tsx
+│       ├── ReviewHeatmap.tsx
+│       ├── StudySession.tsx
+│       ├── CardBrowser.tsx
+│       ├── CardFormModal.tsx
+│       ├── ImportWizard.tsx
+│       ├── SettingsModal.tsx
+│       ├── ConfirmDialog.tsx
+│       ├── ClozeText.tsx
+│       └── ToastHost.tsx
 └── tests/
     ├── cloze.test.ts
     ├── srs.test.ts
     ├── stats.test.ts
-    ├── storage.test.ts
-    └── excel.test.ts
+    ├── validation.test.ts
+    ├── excel.test.ts
+    ├── repository.test.ts            # :memory: SQLite tests
+    └── http.test.ts                  # CSRF/Origin, body cap, Content-Disposition tests
 ```
 
-*Boundary rule*: `src/core/srs.ts`, `src/core/excel.ts`, `src/core/cloze.ts`, `src/core/storage.ts`, `src/core/stats.ts`, and `src/core/seed.ts` MUST NOT import React, `window`, `document`, `File`, or `localStorage` directly.
+*Strict boundaries*:
+- `src/core/*`: ZERO imports from React, DOM, `next/*`, or `node:sqlite`.
+- `src/server/*`: imported ONLY from `src/app/page.tsx`, `src/app/api/**/route.ts`, and `tests/repository.test.ts`.
+- Every `src/app/api/**/route.ts` touching SQLite or SheetJS exports `export const runtime = 'nodejs';` and `export const dynamic = 'force-dynamic';`. `src/app/page.tsx` also exports `export const dynamic = 'force-dynamic';`.
 
 ---
 
-## 4. Core Data Model & Storage Schema
+## 4. Core Data Model, Validation & Shared DTOs
 
 ### `src/core/types.ts`
 
@@ -158,12 +205,12 @@ export type CardFieldKey =
 export interface SrsState {
   state: CardState;
   easeFactor: number;            // finite, >= 1.3, default 2.5
-  intervalDays: number;          // integer >= 0 (always >= 1 in 'review' and stored post-relearn interval)
+  intervalDays: number;          // integer >= 0 (>= 1 in 'review' and stored post-relearn)
   reps: number;                  // integer >= 0
   lapses: number;                // integer >= 0; increments on Again from 'review'
-  stepIndex: number;             // index in LEARNING_STEPS_MINUTES / RELEARNING_STEPS_MINUTES
+  stepIndex: number;
   dueAt: number;                 // epoch ms
-  lastReviewedAt: number | null; // epoch ms or null
+  lastReviewedAt: number | null;
 }
 
 export interface Card {
@@ -175,12 +222,12 @@ export interface Card {
   meaningVi: string;
   definitionEn: string;
   example: string;
-  collocations: string;          // plain string; ';' or '|' split into chips in UI
+  collocations: string;          // ';' or '|' split into chips in UI
   wordFamily: string;            // kept as string to preserve parenthetical commas
   synonyms: string;
   antonyms: string;
   notes: string;
-  tags: string[];                // split on ',' or ';' during import/edit
+  tags: string[];                // max 20 tags, <= 60 chars each
   suspended: boolean;
   srs: SrsState;
   createdAt: number;
@@ -195,6 +242,18 @@ export interface Deck {
   updatedAt: number;
 }
 
+export interface ReviewLogSnapshot {
+  state: CardState;
+  easeFactor: number;
+  intervalDays: number;
+  reps: number;
+  lapses: number;
+  stepIndex: number;
+  dueAt: number;
+  lastReviewedAt: number | null;
+  updatedAt: number;
+}
+
 export interface ReviewLog {
   id: string;
   cardId: string;
@@ -203,8 +262,8 @@ export interface ReviewLog {
   reviewedAt: number;
   dayKey: string;                // local 'YYYY-MM-DD'
   prevState: CardState;
+  prevSnapshot: ReviewLogSnapshot;
   newState: CardState;
-  prevIntervalDays: number;
   newIntervalDays: number;
 }
 
@@ -224,12 +283,12 @@ export interface AppState {
   settings: StudySettings;
 }
 
-export interface UndoEntry {
-  cardId: string;
-  previousSrs: SrsState;
-  previousUpdatedAt: number;
+export interface UndoSummary {
   logId: string;
+  cardId: string;
   deckId: string;
+  term: string;
+  rating: Rating;
 }
 
 export interface CardContentInput {
@@ -246,422 +305,326 @@ export interface CardContentInput {
   notes?: string;
   tags?: string[];
 }
-```
 
-- **Daily limit scope decision (YAGNI)**: Global limits in `StudySettings` (`dailyNewLimit: 20`, `dailyReviewLimit: 200`), satisfying `AGENTS.md` ("per-deck or global") without adding per-deck override UI complexity.
-- **`CARD_FIELD_META`**: Ordered constant array mapping every `CardFieldKey` to `{ key, labelVi, required, exportHeader }` (single source of truth for `ImportWizard` dropdowns and `exportDeckToXlsx` headers).
-- **`LEECH_THRESHOLD = 8`**, **`MAX_BACKUP_BYTES = 20 * 1024 * 1024`**.
-
-### `src/core/storage.ts`
-
-```ts
-export const STORAGE_KEY = 'lexicon_state_v1';
-export const SCHEMA_VERSION = 1;
-
-export interface KeyValueStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
+export interface DeckWithStats extends Deck {
+  stats: DeckStats;
 }
 
-export type LoadResult =
-  | { status: 'ok'; state: AppState }
-  | { status: 'empty' }
-  | { status: 'recovered'; state: AppState; warning: string };
+export interface StatsSummary {
+  daily: DailyProgress;
+  streak: number;
+  heatmap: HeatmapDay[];         // 84 cells (12 weeks Mon–Sun)
+  totalCards: number;
+  totalDue: number;
+}
 
-export type SaveResult =
-  | { ok: true }
-  | { ok: false; reason: 'quota' | 'unknown'; error: string };
+export interface BootstrapSnapshot {
+  decks: DeckWithStats[];
+  stats: StatsSummary;
+  settings: StudySettings;
+  allTags: string[];
+  latestUndo: UndoSummary | null;
+  serverNow: number;
+}
+```
 
-export type BackupParseResult =
-  | { ok: true; state: AppState }
-  | { ok: false; error: string };
+- `CARD_FIELD_META`: ordered constant array mapping every `CardFieldKey` to `{ key, labelVi, required, exportHeader }` (single source of truth for `ImportWizard` dropdowns and `exportDeckToXlsx`).
+- Constants: `LEECH_THRESHOLD = 8`, `THEME_COOKIE_NAME = 'lexicon_theme'`, `MAX_CELL_LENGTH = 2_000`, `MAX_TAGS_PER_CARD = 20`, `MAX_TAG_LENGTH = 60`, `MAX_BACKUP_BYTES = 20 * 1024 * 1024`.
+
+### `src/core/validation.ts` (replaces browser `localStorage` adapter)
+
+```ts
+export const SCHEMA_VERSION = 1;
+export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+export type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export function hasDangerousObjectKey(value: unknown): boolean;
-export function parseJsonSafe(raw: string): { ok: true; data: unknown } | { ok: false; error: string };
-export function validateAppState(raw: unknown, options?: { strict?: boolean }):
-  { ok: true; state: AppState; repairedCount: number } | { ok: false; error: string };
-export function loadState(storage: KeyValueStorage, fallbackFactory: () => AppState): LoadResult;
-export function saveState(storage: KeyValueStorage, state: AppState): SaveResult;
+export function parseJsonSafe(raw: string): ValidationResult<unknown>;
+export function validateDeckCreate(raw: unknown): ValidationResult<{ name: string; description: string }>;
+export function validateDeckUpdate(raw: unknown): ValidationResult<{ name?: string; description?: string }>;
+export function validateCardCreate(raw: unknown): ValidationResult<CardContentInput & { deckId: string; suspended?: boolean }>;
+export function validateCardUpdate(raw: unknown): ValidationResult<Partial<CardContentInput> & { deckId?: string; suspended?: boolean }>;
+export function validateSettingsPatch(raw: unknown): ValidationResult<Partial<StudySettings>>;
+export function validateReviewRequest(raw: unknown): ValidationResult<{ cardId: string; rating: Rating }>;
+export function validateUndoRequest(raw: unknown): ValidationResult<{ logId?: string; deckId?: string }>;
+export function validateColumnMapping(raw: unknown, maxCols: number): ValidationResult<Array<CardFieldKey | null>>;
+export function validateAppState(raw: unknown, options?: { strict?: boolean }): ValidationResult<{ state: AppState; repairedCount: number }>;
 export function serializeBackup(state: AppState, now: number): string;
-export function parseAndValidateBackup(jsonText: string): BackupParseResult;
+export function parseAndValidateBackup(jsonText: string): ValidationResult<AppState>;
 ```
 
-**Invariants & Guards**
-- `parseJsonSafe` uses a `JSON.parse` reviver that rejects `'__proto__'`, `'constructor'`, and `'prototype'` keys immediately (prevents prototype pollution even before validation runs).
-- `validateAppState` checks plain objects via `Object.prototype.toString`, uses `Set` for `deckIds`/`seenIds`, validates required string/number/enum fields, deduplicates or rejects duplicate IDs, drops or rejects orphan cards whose `deckId` is absent, enforces tag caps (`<= 20` tags/card, `<= 60` chars/tag), and clamps minor numeric drift (`easeFactor >= 1.3`, integer `intervalDays >= 0`, `dailyNewLimit` in `[1, 500]`, `dailyReviewLimit` in `[1, 2000]`).
-- `loadState` uses lenient mode (`strict: false`): corrupt JSON or invalid root schema never throws and never blank-screens; returns `{ status: 'recovered', state: fallbackFactory(), warning }` with a clear Vietnamese message (and does NOT overwrite the corrupt raw value until the user makes a change or restores).
-- `parseAndValidateBackup` uses strict mode (`strict: true`): rejects unsupported `schemaVersion !== 1`, missing `decks`/`cards`, malformed entries, or dangerous keys with actionable Vietnamese errors.
-- `saveState` wraps `setItem` in `try/catch` and detects `QuotaExceededError` (`name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || code === 22 || code === 1014`).
+- `parseJsonSafe` uses a `JSON.parse` reviver rejecting `'__proto__'`, `'constructor'`, `'prototype'` immediately.
+- `validateCard*` trims strings, normalizes `NFC`, requires non-empty `term` & `meaningVi`, caps text fields at `MAX_CELL_LENGTH` (`2,000`), caps `tags` at `20` items (`<= 60` chars each).
+- `validateSettingsPatch` enforces `dailyNewLimit` integer `[1, 500]`, `dailyReviewLimit` integer `[1, 2000]`, enum checks for `accent`/`theme`/`defaultStudyMode`.
+- `parseAndValidateBackup` rejects payloads `> 20 MB`, invalid JSON, prototype-pollution keys, `schemaVersion !== 1`, duplicate IDs, orphan `deckId`s, and malformed SRS numbers (`strict: true`). Uses `Set`/`Map` for all ID tracking.
 
 ---
 
-## 5. SM-2 SRS Engine Spec (`src/core/srs.ts`)
+## 5. SQLite Schema & Repository Layer (`src/server/`)
 
-**Constants**
-- `MIN_EASE_FACTOR = 1.3`, `DEFAULT_EASE_FACTOR = 2.5`
-- `LEARNING_STEPS_MINUTES = [1, 10] as const`
-- `RELEARNING_STEPS_MINUTES = [10] as const`
-- `GRADUATING_INTERVAL_DAYS = 1`, `EASY_INTERVAL_DAYS = 4`, `MAX_INTERVAL_DAYS = 3650`
-- `LEECH_THRESHOLD = 8`
-- `MS_PER_MINUTE = 60_000`
+### `src/server/db.ts`
+- Uses `import { DatabaseSync } from 'node:sqlite'`.
+- Default DB path: `path.join(process.cwd(), 'data', 'lexicon.db')` (creates `data/` directory recursively if missing when not `':memory:'`).
+- Applies on every opened connection:
+  - `PRAGMA foreign_keys = ON;`
+  - `PRAGMA busy_timeout = 5000;`
+  - `PRAGMA journal_mode = WAL;` (skipped safely if `:memory:`)
+- Caches default file-backed instance on `globalThis.__lexiconDb` to survive Next.js dev HMR without handle leaks.
+- **DDL**:
 
-**Day-Boundary Rule (DST-safe)**
-- `addLocalDaysStartMs(now: number, days: number): number` returns local midnight `00:00:00.000` of `(localYear, localMonth, localDate + days)`.
-- Learning / relearning steps schedule at exact `now + minutes * MS_PER_MINUTE`.
-- Review cards (`intervalDays >= 1`) schedule at `addLocalDaysStartMs(now, intervalDays)`, so a card rated `Good (1 ngày)` at `23:55` becomes due at `00:00` the next local day and never drifts across DST transitions.
+```sql
+CREATE TABLE IF NOT EXISTS app_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 
-**Deterministic State Transitions (`scheduleCard(srs, rating, now)`)**
+CREATE TABLE IF NOT EXISTS decks (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 
-| Current State | `1` Again (Quên) | `2` Hard (Khó) | `3` Good (Nhớ) | `4` Easy (Dễ) |
-|---------------|------------------|----------------|----------------|---------------|
-| `new` | `learning`, step `0`, `+1m`, `interval=0`, ease unchanged | `learning`, step `0`, `+6m`, `interval=0`, ease unchanged | `learning`, step `1`, `+10m`, `interval=0`, ease unchanged | `review`, step `0`, `4d` (local midnight), `reps=1`, `ease+0.15` |
-| `learning` (step `0`) | `learning`, step `0`, `+1m` | `learning`, step `0`, `+6m` | `learning`, step `1`, `+10m` | `review`, step `0`, `4d`, `reps+1`, `ease+0.15` |
-| `learning` (step `1`) | `learning`, step `0`, `+1m` | `learning`, step `1`, `+15m` | `review`, step `0`, `1d`, `reps+1` | `review`, step `0`, `4d`, `reps+1`, `ease+0.15` |
-| `review` (`base = max(1, round(interval))`) | `relearning`, step `0`, `+10m`, `interval=max(1, round(base*0.25))`, `lapses+1`, `reps=0`, `ease-0.20` | `review`, `max(base+1, round(base*1.2))d`, `reps+1`, `ease-0.15` | `review`, `max(base+1, round(base*ease))d`, `reps+1` | `review`, `max(good+1, round(base*ease*1.3))d`, `reps+1`, `ease+0.15` |
-| `relearning` | `relearning`, step `0`, `+10m`, `interval` kept (`>=1`) | `relearning`, step `0`, `+15m`, `interval` kept (`>=1`) | `review`, step `0`, `max(1, round(interval))d`, `reps=1` | `review`, step `0`, `max(2, round(interval)+1)d`, `reps=1`, `ease+0.15` |
+CREATE TABLE IF NOT EXISTS cards (
+  id TEXT PRIMARY KEY,
+  deck_id TEXT NOT NULL,
+  term TEXT NOT NULL,
+  norm_term TEXT NOT NULL,
+  ipa TEXT NOT NULL DEFAULT '',
+  pos TEXT NOT NULL DEFAULT '',
+  meaning_vi TEXT NOT NULL,
+  definition_en TEXT NOT NULL DEFAULT '',
+  example TEXT NOT NULL DEFAULT '',
+  collocations TEXT NOT NULL DEFAULT '',
+  word_family TEXT NOT NULL DEFAULT '',
+  synonyms TEXT NOT NULL DEFAULT '',
+  antonyms TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  suspended INTEGER NOT NULL DEFAULT 0 CHECK (suspended IN (0, 1)),
+  state TEXT NOT NULL CHECK (state IN ('new', 'learning', 'review', 'relearning')),
+  ease_factor REAL NOT NULL CHECK (ease_factor >= 1.3),
+  interval_days INTEGER NOT NULL CHECK (interval_days >= 0),
+  reps INTEGER NOT NULL CHECK (reps >= 0),
+  lapses INTEGER NOT NULL CHECK (lapses >= 0),
+  step_index INTEGER NOT NULL CHECK (step_index >= 0),
+  due_at INTEGER NOT NULL,
+  last_reviewed_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (deck_id) REFERENCES decks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_cards_deck_id ON cards(deck_id);
+CREATE INDEX IF NOT EXISTS idx_cards_deck_norm ON cards(deck_id, norm_term);
+CREATE INDEX IF NOT EXISTS idx_cards_due ON cards(suspended, state, due_at);
 
-*Notes*:
-- `clampEase(ef)`: non-finite → `DEFAULT_EASE_FACTOR`; otherwise `Math.round(Math.max(1.3, ef) * 10000) / 10000`.
-- `clampInterval(days)`: non-finite or `< 1` → `1`; otherwise `Math.min(MAX_INTERVAL_DAYS, Math.round(days))`.
-- `isLeech(srs)`: `srs.lapses >= LEECH_THRESHOLD`.
-- `easeFactor` is only decremented in `review` to avoid "ease hell" before graduation; `Easy` boosts ease by `+0.15` on graduation and review.
+CREATE TABLE IF NOT EXISTS review_logs (
+  id TEXT PRIMARY KEY,
+  card_id TEXT NOT NULL,
+  deck_id TEXT NOT NULL,
+  rating INTEGER NOT NULL CHECK (rating IN (1, 2, 3, 4)),
+  reviewed_at INTEGER NOT NULL,
+  day_key TEXT NOT NULL,
+  prev_state TEXT NOT NULL CHECK (prev_state IN ('new', 'learning', 'review', 'relearning')),
+  prev_ease_factor REAL NOT NULL,
+  prev_interval_days INTEGER NOT NULL,
+  prev_reps INTEGER NOT NULL,
+  prev_lapses INTEGER NOT NULL,
+  prev_step_index INTEGER NOT NULL,
+  prev_due_at INTEGER NOT NULL,
+  prev_last_reviewed_at INTEGER,
+  prev_updated_at INTEGER NOT NULL,
+  new_state TEXT NOT NULL CHECK (new_state IN ('new', 'learning', 'review', 'relearning')),
+  new_interval_days INTEGER NOT NULL,
+  FOREIGN KEY (card_id) REFERENCES cards(id) ON DELETE CASCADE,
+  FOREIGN KEY (deck_id) REFERENCES decks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_logs_day_key ON review_logs(day_key);
+CREATE INDEX IF NOT EXISTS idx_logs_reviewed_at ON review_logs(reviewed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_logs_card_id ON review_logs(card_id);
 
-**Public Signatures**
-
-```ts
-export function createInitialSrs(now?: number): SrsState;
-export function isLeech(srs: SrsState): boolean;
-export function addLocalDaysStartMs(now: number, days: number): number;
-export function scheduleCard(srs: SrsState, rating: Rating, now: number): SrsState;
-export function applyReview(
-  card: Card,
-  rating: Rating,
-  now: number,
-  logId: string,
-): { updatedCard: Card; log: ReviewLog; undo: UndoEntry };
-export function revertReview(
-  cards: readonly Card[],
-  logs: readonly ReviewLog[],
-  undo: UndoEntry,
-): { cards: Card[]; logs: ReviewLog[] };
-export function getProjectedIntervals(srs: SrsState, now: number): Record<Rating, string>;
-export function formatIntervalVi(srs: SrsState, now: number): string;
-
-export interface StudyQueueResult {
-  queue: Card[];
-  dueLearningCount: number;
-  pendingLearningCards: Card[];  // learning/relearning cards with dueAt > now
-  nextLearningDueAt: number | null;
-  remainingNew: number;
-  remainingReviews: number;
-  limitReachedNew: boolean;
-  limitReachedReview: boolean;
-}
-
-export function buildStudyQueue(
-  cards: readonly Card[],
-  logs: readonly ReviewLog[],
-  settings: StudySettings,
-  now: number,
-  deckId?: string,
-): StudyQueueResult;
+CREATE TABLE IF NOT EXISTS settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  daily_new_limit INTEGER NOT NULL DEFAULT 20 CHECK (daily_new_limit BETWEEN 1 AND 500),
+  daily_review_limit INTEGER NOT NULL DEFAULT 200 CHECK (daily_review_limit BETWEEN 1 AND 2000),
+  accent TEXT NOT NULL DEFAULT 'en-GB' CHECK (accent IN ('en-GB', 'en-US')),
+  theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'system')),
+  default_study_mode TEXT NOT NULL DEFAULT 'standard' CHECK (default_study_mode IN ('standard', 'reverse', 'cloze'))
+);
+INSERT OR IGNORE INTO settings (id) VALUES (1);
 ```
 
-**Queue & Daily Limit Rules**
-- Suspended cards (`card.suspended === true`) are always excluded.
-- Priority order:
-  1. Due `learning` / `relearning` (`dueAt <= now`), sorted by `dueAt ASC, createdAt ASC` (never capped by review limit).
-  2. Due `review` (`dueAt <= now`), sorted by `dueAt ASC, createdAt ASC`, capped by `remainingReviews = max(0, dailyReviewLimit - reviewsUsedToday)`.
-  3. `new` cards, sorted by `createdAt ASC, id ASC`, capped by `remainingNew = max(0, dailyNewLimit - newUsedToday)`.
-- Daily usage counted **globally** across all decks for `dayKey === getLocalDateKey(now)`:
-  - `newUsedToday` = logs where `prevState === 'new'`.
-  - `reviewsUsedToday` = logs where `prevState === 'review'`.
-- `formatIntervalVi`:
-  - `learning`/`relearning`: `diffMin = (dueAt - now) / 60_000`; `< 1` → `'< 1 phút'`; `< 60` → `` `${Math.round(diffMin)} phút` ``; `< 1440` → `` `${Math.round(diffMin / 60)} giờ` ``. (Note: exact `1m` displays `'1 phút'`; `0` or `< 60s` displays `'< 1 phút'`.)
-  - `review`: format from `intervalDays` (independent of clock hour): `< 30` → `` `${d} ngày` ``; `< 365` → `` `${oneDecTrim(d / 30)} tháng` ``; `>= 365` → `` `${oneDecTrim(d / 365)} năm` ``.
+- **One-time auto-seed**: Check `SELECT value FROM app_meta WHERE key = 'seeded'`. Only if missing (fresh DB), insert `createSeedState(now)` decks/cards and `INSERT INTO app_meta (key, value) VALUES ('seeded', '1')` inside `BEGIN IMMEDIATE` — deleting all decks later will NOT resurrect starter decks.
+
+### `src/server/repository.ts`
+- **Testability**: Exports `createLexiconRepository(dbPathOrMemory?: string)` and `getRepository()` (singleton for app runtime). All SQL uses **parameterized prepared statements (`?`) exclusively** — zero string interpolation.
+- **Transactions**: Helper `runInTransaction<T>(fn: () => T): T` executing `BEGIN IMMEDIATE` → `fn()` → `COMMIT`, and `ROLLBACK` on any thrown error (rethrows).
+- **Row guards**: Validate/coerce SQLite rows via explicit type-safe mappers (`mapDeckRow`, `mapCardRow`, `mapReviewLogRow`, `mapSettingsRow`) without `any` or blind casts.
+- **Key Methods**:
+  - `healthCheck(): { ok: boolean; deckCount: number; cardCount: number }`
+  - `getBootstrap(now: number): BootstrapSnapshot`
+  - `listDecks(now: number): DeckWithStats[]`, `getDeck(id: string): Deck | null`, `createDeck(input, now): Deck`, `updateDeck(id, patch, now): Deck | null`, `deleteDeck(id): boolean` (TX; cascade removes cards/logs)
+  - `listCards(filters: { deckId?: string; search?: string; state?: CardState; leech?: boolean; tag?: string }): Card[]` (diacritic-aware JS filter via `normalizeForCompare` for `search`/`tag` so Vietnamese NFC/NFD searches work accurately)
+  - `listCardsByDeck(deckId: string): Card[]`, `getCard(id: string): Card | null`, `createCard(input, now): Card`, `updateCard(id, patch, now): Card | null`, `deleteCard(id): boolean`, `resetCardProgress(id, now): Card | null`
+  - `getStudyQueue(now: number, deckId?: string): StudyQueueResult & { latestUndo: UndoSummary | null }`
+  - `submitReview(cardId: string, rating: Rating, now: number): { card: Card; log: ReviewLog; stats: StatsSummary; latestUndo: UndoSummary } | null` (**TX**: load card → `applyReview` → update `cards` → insert `review_logs` with full `prevSnapshot`)
+  - `undoLastReview(options: { logId?: string; deckId?: string }): { restoredCard: Card; undoneLogId: string; latestUndo: UndoSummary | null; stats: StatsSummary } | null` (**TX**: find latest matching `review_logs` row by `reviewed_at DESC, rowid DESC` → restore `cards` SRS columns from `prev_*` → delete `review_logs` row)
+  - `getStats(now: number): StatsSummary`, `getAllTags(): string[]`
+  - `getSettings(): StudySettings`, `updateSettings(patch: Partial<StudySettings>): StudySettings`
+  - `commitImport(params: { fileBytes: Uint8Array; fileName: string; sheetName: string; hasHeader: boolean; mapping: ColumnMapping; strategy: DuplicateStrategy; deckId?: string; newDeckName?: string; now: number }): ImportCommitResult` (**TX**: create new deck if needed OR verify `deckId` exists → re-parse workbook server-side → fetch live target deck cards → run `buildImportPreview` + `planImportCommit` → insert/update inside TX; rolls back if anything fails)
+  - `exportFullState(): AppState`, `restoreFullState(state: AppState): { deckCount: number; cardCount: number; logCount: number }` (**TX**: wipe `review_logs`, `cards`, `decks` → insert restored rows → upsert `settings` → mark `seeded='1'`)
+  - `resetToSeed(now: number): BootstrapSnapshot` (**TX**: wipe user rows → insert `createSeedState(now)` → keep `seeded='1'`)
+  - `close(): void` (used in `tests/repository.test.ts` `afterEach`)
+
+### `src/server/http.ts`
+- `assertSameOrigin(request: Request): NextResponse | null`:
+  - On mutating requests (`POST`, `PATCH`, `DELETE`): reject `403` if `Sec-Fetch-Site === 'cross-site'`; if `Origin` header is present, compare `new URL(origin).host === (request.headers.get('host') ?? new URL(request.url).host)`, returning `403` on mismatch. Requests without `Origin`/`Sec-Fetch-Site` (local CLI/tests) pass.
+- `readJsonBody(request: Request, maxBytes: number): Promise<ValidationResult<unknown>>`: checks `Content-Length` and streams/counts raw bytes before `parseJsonSafe()`, returning `413` / `400` metadata cleanly.
+- `readMultipartUpload(request: Request, maxBytes: number)`: enforces `Content-Length <= maxBytes + 256 KB` overhead and verifies `file instanceof File`, `file.size > 0`, `file.size <= MAX_FILE_SIZE_BYTES`.
+- `makeContentDisposition(fileName: string): string`: builds safe ASCII fallback (`filename="..."`) + `filename*=UTF-8''...` stripping CR/LF/quotes/path separators.
+- `apiError(status: number, message: string): NextResponse`: returns `{ error: message }` — **never** leaks stack traces, SQL errors, or filesystem paths.
 
 ---
 
-## 6. Excel Import & Export Spec (`src/core/excel.ts`)
+## 6. REST Route Handler Contract (`src/app/api/**`)
 
-**Constants**: `SUPPORTED_EXTENSIONS = ['.xlsx', '.xls', '.csv']`, `MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024`, `MAX_ROWS_PER_SHEET = 10_000`, `MAX_COLUMNS_PER_SHEET = 100`, `MAX_CELL_LENGTH = 2_000`, `PREVIEW_ROW_LIMIT = 10`.
+Every mutating handler (`POST`/`PATCH`/`DELETE`) calls `assertSameOrigin(req)` first. Every handler exports `runtime = 'nodejs'` and `dynamic = 'force-dynamic'`. Dynamic routes use Next.js 16 async params signature `(request: Request, context: { params: Promise<{ id: string }> })` and `const { id } = await context.params`.
 
-**Public Signatures**
+| Method & Path | Request | Success Response | Error Codes |
+|---------------|---------|------------------|-------------|
+| `GET /api/health` | — | `200 { ok: true, db: 'sqlite', deckCount, cardCount }` | `500` |
+| `GET /api/bootstrap` | — | `200 BootstrapSnapshot` | `500` |
+| `GET /api/decks` | — | `200 { decks: DeckWithStats[] }` | `500` |
+| `POST /api/decks` | JSON `{ name, description? }` (`<= 64 KB`) | `201 { deck }` | `400, 403, 413` |
+| `PATCH /api/decks/[id]` | JSON `{ name?, description? }` | `200 { deck }` | `400, 403, 404` |
+| `DELETE /api/decks/[id]` | — | `200 { deleted: true, id }` | `403, 404` |
+| `GET /api/decks/[id]/export` | — | `200` `.xlsx` bytes (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`) | `404` |
+| `GET /api/cards` | `?deckId=&search=&state=&leech=&tag=` | `200 { cards: Card[], total }` | `400` |
+| `POST /api/cards` | JSON `CardContentInput & { deckId, suspended? }` (`<= 64 KB`) | `201 { card }` | `400, 403, 404, 413` |
+| `PATCH /api/cards/[id]` | JSON partial card fields | `200 { card }` | `400, 403, 404, 413` |
+| `DELETE /api/cards/[id]` | — | `200 { deleted: true, id }` | `403, 404` |
+| `POST /api/cards/[id]/reset` | — | `200 { card }` | `403, 404` |
+| `GET /api/study/queue` | `?deckId=` | `200 StudyQueueResult & { latestUndo }` | `404` |
+| `POST /api/study/review` | JSON `{ cardId, rating }` | `200 { card, log, stats, latestUndo }` | `400, 403, 404` |
+| `POST /api/study/undo` | JSON `{ logId?, deckId? }` | `200 { restoredCard, undoneLogId, latestUndo, stats }` | `400, 403, 404` |
+| `GET /api/stats` | — | `200 StatsSummary` | `500` |
+| `GET /api/settings` | — | `200 { settings }` | `500` |
+| `PATCH /api/settings` | JSON partial `StudySettings` | `200 { settings }` + `Set-Cookie: lexicon_theme=<theme>; Path=/; Max-Age=31536000; SameSite=Lax` | `400, 403` |
+| `POST /api/import/preview` | `multipart/form-data` (`file`, `sheetName?`, `hasHeader?`, `deckId?`, `mapping?`) | `200 { fileName, sheetNames, selectedSheet, hasHeader, headers, rawHeaders, mapping, truncatedCellCount, preview }` | `400, 403, 413` |
+| `POST /api/import/commit` | `multipart/form-data` (`file`, `sheetName`, `hasHeader`, `mapping`, `strategy`, `deckId \| newDeckName`) | `200 { deck, insertedCount, updatedCount, skippedCount, invalidCount, truncatedCellCount }` | `400, 403, 404, 413` |
+| `GET /api/backup` | — | `200` `.json` attachment (`lexicon-backup-YYYY-MM-DD.json`) | `500` |
+| `POST /api/backup/restore` | JSON backup (`<= 20 MB`) | `200 { restored: true, deckCount, cardCount, logCount, bootstrap }` | `400, 403, 413` |
+| `POST /api/reset-seed` | — | `200 { bootstrap }` | `403, 500` |
 
-```ts
-export type SupportedExtension = '.xlsx' | '.xls' | '.csv';
-export type ColumnMapping = Array<CardFieldKey | null>; // index = column index
-
-export interface ParsedWorkbook {
-  fileName: string;
-  extension: SupportedExtension;
-  sheetNames: string[];
-  defaultSheetName: string;
-  sheets: Map<string, string[][]>;    // Map immune to '__proto__' / 'constructor' sheet names
-  truncatedCellCount: number;         // count of cells capped at MAX_CELL_LENGTH
-}
-
-export interface SheetTable {
-  sheetName: string;
-  hasHeader: boolean;
-  headers: string[];                  // disambiguated display labels ("Tag", "Tag (2)", "Cột 3")
-  rawHeaders: string[];               // raw header text for auto-mapping
-  rows: string[][];                   // normalized width = headers.length
-}
-
-export type ImportRowStatus = 'valid' | 'invalid' | 'duplicate-existing' | 'duplicate-in-file';
-
-export interface PreviewRow {
-  rowNumber: number;                  // 1-based data row index for UI display
-  fields: Partial<Record<CardFieldKey, string>>;
-  status: ImportRowStatus;
-  reason?: string;
-}
-
-export interface ImportPreview {
-  missingRequiredFields: Array<'term' | 'meaningVi'>;
-  totalRows: number;
-  validCount: number;
-  invalidCount: number;
-  duplicateExistingCount: number;
-  duplicateInFileCount: number;
-  duplicateCount: number;
-  previewRows: PreviewRow[];          // first 10 rows
-  allRows: PreviewRow[];
-}
-
-export interface ImportCommitPlan {
-  toInsert: Card[];
-  toUpdate: Card[];
-  skippedCount: number;
-  invalidCount: number;
-}
-
-export function validateImportFile(fileName: string, byteLength: number):
-  { ok: true; ext: SupportedExtension } | { ok: false; error: string };
-export function parseWorkbookBytes(bytes: Uint8Array, fileName: string):
-  { ok: true; workbook: ParsedWorkbook } | { ok: false; error: string };
-export function extractSheetTable(workbook: ParsedWorkbook, sheetName: string, hasHeader: boolean):
-  { ok: true; table: SheetTable } | { ok: false; error: string };
-export function normalizeHeader(raw: string): string;
-export function autoMapColumns(rawHeaders: readonly string[]): ColumnMapping;
-export function buildImportPreview(
-  table: SheetTable,
-  mapping: ColumnMapping,
-  existingDeckCards: readonly Card[],
-): ImportPreview;
-export function planImportCommit(
-  preview: ImportPreview,
-  existingDeckCards: readonly Card[],
-  deckId: string,
-  strategy: DuplicateStrategy,
-  now: number,
-  createId: () => string,
-): ImportCommitPlan;
-export function sanitizeSpreadsheetCell(value: string): string;
-export function sanitizeSheetName(name: string): string;
-export function exportDeckToXlsx(deck: Deck, cards: readonly Card[]): Uint8Array;
-```
-
-**Critical Parsing & Security Details**
-- **CSV UTF-8 safety**: For `.csv`, decode `bytes` via `new TextDecoder('utf-8', { fatal: false }).decode(bytes)`, strip leading `\uFEFF`, then call `XLSX.read(text, { type: 'string', cellFormula: false, cellHTML: false, cellStyles: false, raw: false })` — prevents SheetJS `0.18.5` from mis-decoding Vietnamese UTF-8 without BOM as Latin-1.
-- **`.xlsx`/`.xls`**: Call `XLSX.read(bytes, { type: 'array', cellFormula: false, cellHTML: false, cellStyles: false, raw: false })`. Never evaluate workbook formulas/macros/HTML.
-- **Leading blank rows & widths**: Use `sheet_to_json(sheet, { header: 1, defval: '', raw: false, blankrows: false })`, stringify every cell safely + `.normalize('NFC').trim()`. Pad ragged rows to `maxCols`.
-- **Duplicate header disambiguation**: Track seen normalized labels; repeat becomes `"Tag (2)"`, `"Tag (3)"`; blank header becomes `"Cột N"`.
-- **Headerless toggle**: When `hasHeader === false`, headers become `["Cột 1", "Cột 2", ...]` and row 0 stays in `rows`.
-- **Multi-sheet**: `defaultSheetName` picks the first sheet with at least 1 non-empty row; switching sheets re-runs `extractSheetTable`, `autoMapColumns`, and `buildImportPreview`.
-- **Row/Column/Cell caps**: Reject sheets with data row count `> 10_000` or column count `> 100` (prevents sparse-range OOM like `XFD1048576`) with an explicit Vietnamese error. Cap individual cell strings at `MAX_CELL_LENGTH = 2_000` chars (incrementing `truncatedCellCount` and showing a non-blocking warning banner in `ImportWizard`).
-- **Prototype-safe containers**: Use `Map` / `Set` (or `Object.create(null)`) for `ParsedWorkbook.sheets`, `seenHeaders`, `seenTerms`, `existingByNormTerm`, and `autoMapColumns` tracking — terms or sheet names literally equal to `__proto__`, `constructor`, `toString`, or `hasOwnProperty` never collide with `Object.prototype`.
-- **Header normalization**: `raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()`.
-- **Auto-mapping priority**: Check `definitionEn` aliases **before** `meaningVi` aliases so `"định nghĩa tiếng anh"` / `"definition"` never map to `meaningVi`. Each `CardFieldKey` can be auto-assigned at most once (first column wins).
-  - Core EN/VI aliases cover: `term`/`word`/`tu`/`tu vung`/`vocabulary`/`phrase`/`idiom`; `ipa`/`phien am`/`pronunciation`/`phonetic`; `pos`/`loai tu`/`tu loai`/`part of speech`/`word class`; `meaningVi`/`meaning`/`nghia`/`nghia tieng viet`/`dinh nghia vi`/`vietnamese`/`translation`/`gloss`; `definitionEn`/`definition`/`english definition`/`dinh nghia anh`/`dinh nghia tieng anh`/`en def`; `example`/`vi du`/`sentence`/`context`; `collocations`/`collocation`/`cum tu`/`cum tu di kem`; `wordFamily`/`word family`/`ho tu`/`derivatives`/`gia dinh tu`; `synonyms`/`synonym`/`dong nghia`; `antonyms`/`antonym`/`trai nghia`; `notes`/`note`/`ghi chu`/`exam tip`/`luu y`/`meo`; `tags`/`tag`/`chu de`/`nguon`/`source`/`topic`/`unit`.
-- **Duplicate matching**: `normalizeForCompare(term)` against existing target deck cards (`duplicate-existing`) and earlier valid rows in the same file (`duplicate-in-file`).
-  - `skip`: ignore all duplicates.
-  - `update`: update mapped **non-empty** fields of existing card while preserving `id`, `srs`, `createdAt`, `suspended`, and any unmapped/blank fields. Repeated in-file rows for the same `term` fold into the same update (later non-empty wins) rather than inserting duplicates.
-  - `keep`: insert all rows that have non-empty `term` and `meaningVi`.
-- **Formula-injection sanitization**: `sanitizeSpreadsheetCell(value)` prefixes `'` if `/^[=+\-@\t\r]/.test(value) || /^\s+[=+\-@]/.test(value)`. Applied to every string cell in `exportDeckToXlsx`.
-- **Sheet & download filename sanitization**: `sanitizeSheetName` strips `[:\\/?*\[\]]`, trims, fallback `'Lexicon'`, max 31 chars. `src/utils/download.ts` sanitizes download filenames (`[<>:"/\\|?*\x00-\x1f]` → `_`, trim dots/spaces, max 80 chars, fallback `'lexicon-export'`) and revokes object URLs via `setTimeout` after anchor click.
-- **Export round-trip**: Uses `CARD_FIELD_META.map(f => f.exportHeader)` so re-importing an exported `.xlsx` auto-maps all 12 fields.
+**Stateless Import Choice**: `POST /api/import/commit` re-submits the `File` held in client React state via `FormData` instead of persisting temporary files on disk or trusting client-submitted preview counts. The server re-parses, enforces all caps, validates `mapping`, checks duplicates against live SQLite inside `BEGIN IMMEDIATE`, and commits atomically (zero orphan temp files, zero client-tampering risk).
 
 ---
 
-## 7. Cloze & Text Helper Spec (`src/core/cloze.ts`)
+## 7. Pure Domain Specs (`src/core/`)
 
-```ts
-export interface ClozeSegment {
-  type: 'text' | 'blank';
-  value: string;
-}
+### A. SM-2 SRS Engine (`src/core/srs.ts`)
+- Constants: `MIN_EASE_FACTOR = 1.3`, `DEFAULT_EASE_FACTOR = 2.5`, `LEARNING_STEPS_MINUTES = [1, 10]`, `RELEARNING_STEPS_MINUTES = [10]`, `GRADUATING_INTERVAL_DAYS = 1`, `EASY_INTERVAL_DAYS = 4`, `MAX_INTERVAL_DAYS = 3650`, `LEECH_THRESHOLD = 8`.
+- **Day-boundary rule (DST-safe)**: learning/relearning schedule at `now + minutes * 60_000`; `review` cards (`intervalDays >= 1`) schedule at `addLocalDaysStartMs(now, intervalDays)` (local `00:00:00.000` of day + `intervalDays`).
+- **State transitions (`scheduleCard(srs, rating, now)`)**:
 
-export interface ClozeResult {
-  segments: ClozeSegment[];
-  matched: boolean;
-  mode: 'explicit' | 'auto' | 'none';
-}
+| State | `1` Again | `2` Hard | `3` Good | `4` Easy |
+|-------|-----------|----------|----------|----------|
+| `new` | `learning` step `0`, `+1m` | `learning` step `0`, `+6m` | `learning` step `1`, `+10m` | `review`, `4d`, `reps=1`, `ease+0.15` |
+| `learning` (0) | step `0`, `+1m` | step `0`, `+6m` | step `1`, `+10m` | `review`, `4d`, `reps+1`, `ease+0.15` |
+| `learning` (1) | step `0`, `+1m` | step `1`, `+15m` | `review`, `1d`, `reps+1` | `review`, `4d`, `reps+1`, `ease+0.15` |
+| `review` (`base = max(1, round(interval))`) | `relearning` step `0`, `+10m`, `interval=max(1, round(base*0.25))`, `lapses+1`, `reps=0`, `ease-0.20` | `review`, `max(base+1, round(base*1.2))d`, `reps+1`, `ease-0.15` | `review`, `max(base+1, round(base*ease))d`, `reps+1` | `review`, `max(good+1, round(base*ease*1.3))d`, `reps+1`, `ease+0.15` |
+| `relearning` | step `0`, `+10m` | step `0`, `+15m` | `review`, `max(1, round(interval))d`, `reps=1` | `review`, `max(2, round(interval)+1)d`, `reps=1`, `ease+0.15` |
 
-export function normalizeForCompare(value: string): string;
-export function splitListField(value: string): string[];
-export function escapeRegExp(value: string): string;
-export function parseClozeSegments(sentence: string, targetTerm: string): ClozeResult;
-```
+- `clampEase`: non-finite → `2.5`; else `Math.round(Math.max(1.3, ef) * 10000) / 10000`.
+- `buildStudyQueue(cards, logs, settings, now, deckId?)`: excludes `suspended`; priority: due `learning`/`relearning` (uncapped) → due `review` (capped by `remainingReviews`) → `new` (capped by `remainingNew`). Global daily usage from `logs` matching `todayKey`: `prevState === 'new'` burns new cap, `prevState === 'review'` burns review cap. Returns `pendingLearningCards`, `nextLearningDueAt`, `limitReachedNew`, `limitReachedReview`.
+- `applyReview(card, rating, now, logId)`: produces `{ updatedCard, log }` where `log.prevSnapshot` captures full pre-review SRS + `updatedAt`.
+- `formatIntervalVi(srs, now)`: `< 1 phút`, `N phút`, `N giờ`, `N ngày`, `X tháng` (trim `.0`), `X năm` (trim `.0`). Format `review` from `intervalDays` so labels stay clock-hour independent.
 
-- `normalizeForCompare`: `value.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()` — **preserves Vietnamese diacritics** while unifying NFC/NFD.
-- `splitListField`: split on `;` or `|`, trim, drop empty strings (preserves commas inside phrases).
-- `parseClozeSegments`:
-  1. Empty sentence → `{ segments: [], matched: false, mode: 'none' }`.
-  2. Explicit `{{...}}` markers (`/\{\{([^{}]+)\}\}/g`) with non-empty trimmed inner text take priority → `mode: 'explicit'`.
-  3. Auto fallback: skip auto-regex if `targetTerm.trim()` is empty or `> 120` chars (prevents pathological regex work); escape `targetTerm` with `escapeRegExp`. Use flat non-backtracking patterns only (zero nested quantifiers — ReDoS-safe). If term starts/ends with Unicode letter/digit, wrap with `(?<![\p{L}\p{N}])` / `(?![\p{L}\p{N}])` (single-word terms length `>= 3` allow simple inflection suffix `(?:s|es|ed|ing|d)?`); if term has leading/trailing punctuation (e.g., `a.k.a.`, `C++`, `(one's)`), match case-insensitively without `\b` so metacharacters never break or throw.
-  4. No match → single `{ type: 'text', value: sentence }`, `matched: false`, `mode: 'none'`.
-  5. **Security**: pure token array — zero HTML strings, rendered exclusively via `ClozeText.tsx` text nodes.
+### B. Excel Import & Export (`src/core/excel.ts`)
+- Caps: `SUPPORTED_EXTENSIONS = ['.xlsx', '.xls', '.csv']`, `MAX_FILE_SIZE_BYTES = 10 MB`, `MAX_ROWS_PER_SHEET = 10_000`, `MAX_COLUMNS_PER_SHEET = 100`, `MAX_CELL_LENGTH = 2_000`, `PREVIEW_ROW_LIMIT = 10`.
+- Parsing flags: `cellFormula: false, cellHTML: false, cellStyles: false, raw: false`. **CSV UTF-8 safety**: decode bytes with `new TextDecoder('utf-8', { fatal: false })`, strip optional `\uFEFF`, pass `{ type: 'string' }` to `XLSX.read`.
+- Leading blank rows skipped (`blankrows: false`), ragged rows padded, duplicate headers disambiguated (`Tag`, `Tag (2)`, `Cột 3`), headerless toggle keeps row 0 as data.
+- `normalizeHeader`: NFD strip combining marks + `[đĐ] → d` + lowercase + non-alnum collapse. `autoMapColumns`: check `definitionEn` before `meaningVi` so `"Định nghĩa tiếng Anh"` never misroutes; first match wins per `CardFieldKey`.
+- `Map`/`Set` for `sheets` (`Map<string, string[][]>`), `seenHeaders`, `seenTerms`, `existingByNormTerm`.
+- Duplicate strategies: `skip`, `update` (preserves `id`, `srs`, `createdAt`, `suspended`, and unmapped/empty optional fields; folds repeated in-file terms), `keep`.
+- Formula injection: `sanitizeSpreadsheetCell` prefixes `'` if `/^[=+\-@\t\r]/.test(value) || /^\s+[=+\-@]/.test(value)`.
+- `sanitizeSheetName`: strip `[:\\/?*\[\]]`, trim, fallback `'Lexicon'`, max 31 chars.
+- Export uses `CARD_FIELD_META.map(f => f.exportHeader)` so re-import auto-maps 12/12 fields.
 
----
+### C. Cloze (`src/core/cloze.ts`)
+- `normalizeForCompare`: `value.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()` (preserves Vietnamese diacritics).
+- `splitListField`: split on `;` or `|`, trim, drop empties.
+- `parseClozeSegments`: explicit `{{...}}` first → auto fallback via `escapeRegExp`, flat non-backtracking regex, skip auto-regex if `targetTerm.length > 120` → punctuation-safe match for `C++`, `a.k.a.`, `(one's)` → fallback `mode: 'none'`. Pure `ClozeSegment[]` tokens (zero HTML strings).
 
-## 8. Stats Helper Spec (`src/core/stats.ts`)
-
-```ts
-export interface DailyProgress {
-  todayKey: string;
-  newIntroduced: number;
-  reviewsDone: number;
-  totalRatings: number;
-  remainingNew: number;
-  remainingReviews: number;
-}
-
-export interface DeckStats {
-  total: number;
-  newCount: number;
-  learningCount: number;
-  dueLearningCount: number;
-  dueReviewCount: number;
-  masteredCount: number;       // state === 'review' && intervalDays >= 21 && !suspended
-  suspendedCount: number;
-  leechCount: number;          // srs.lapses >= LEECH_THRESHOLD
-}
-
-export interface HeatmapDay {
-  dayKey: string;
-  count: number;
-  level: 0 | 1 | 2 | 3 | 4;    // 0, 1-5, 6-15, 16-30, 31+
-  isFuture: boolean;
-}
-
-export function getLocalDateKey(timestamp: number): string;
-export function computeDailyProgress(logs: readonly ReviewLog[], settings: StudySettings, now: number): DailyProgress;
-export function computeStreak(logs: readonly ReviewLog[], now: number): number;
-export function computeDeckStats(deckId: string, cards: readonly Card[], now: number): DeckStats;
-export function buildHeatmapSeries(logs: readonly ReviewLog[], now: number, weeks?: number): HeatmapDay[];
-```
-
-- `computeStreak`: steps backward via local calendar dates `new Date(y, m, d - 1)` (DST-safe); keeps yesterday's streak alive if today has 0 reviews yet.
-- `buildHeatmapSeries`: defaults to `weeks = 12` (84 cells), Mon–Sun week-aligned ending on the week containing `now`, using a `Map<string, number>` for day counts and flagging cells after today with `isFuture: true`.
+### D. Stats (`src/core/stats.ts`)
+- `getLocalDateKey(ts)` (`YYYY-MM-DD`), `computeDailyProgress`, `computeStreak` (DST-safe `new Date(y, m, d - 1)`, preserves yesterday's streak before today's first review), `computeDeckStats` (`mastered` = `review && intervalDays >= 21 && !suspended`), `buildHeatmapSeries(logs, now, weeks = 12)` (84 Mon–Sun cells, `Map<string, number>`, `isFuture`, levels `0–4`).
 
 ---
 
-## 9. UI Architecture & Editorial Scholarly Design Tokens
+## 8. UI Architecture, Theme SSR & Accessibility
 
-### Design Tokens (`src/index.css`) — all text pairs `>= 4.5:1` WCAG AA
-
-| Token | Light (`:root`) | Dark (`.dark`) | Usage |
-|-------|-----------------|----------------|-------|
-| `--bg-canvas` | `#F8F6F1` | `#0F1419` | Page canvas |
-| `--bg-surface` | `#FFFFFF` | `#182028` | Card & modal surface |
-| `--bg-subtle` | `#F0ECE3` | `#202B36` | Toolbar / chips / hover |
-| `--text-primary` | `#1A1D21` | `#F1F5F9` | Primary ink (~17:1 / ~14.8:1) |
-| `--text-secondary` | `#525B66` | `#94A3B8` | Muted text (~6.9:1 / ~6.0:1) |
-| `--border` | `#E5E0D6` | `#27323E` | Subtle hairline borders |
-| `--accent` | `#1E3A5F` | `#7FB3D5` | Primary brand/buttons |
-| `--accent-contrast` | `#FFFFFF` | `#0F1419` | Ink on solid `--accent` (~11.4:1 / ~8.4:1) |
-| `--rating-again` / soft | `#B91C1C` / `#FEF2F2` | `#FCA5A5` / `#3B181C` | Again (`1`) |
-| `--rating-hard` / soft | `#B45309` / `#FFFBEB` | `#FCD34D` / `#3A2A10` | Hard (`2`) |
-| `--rating-good` / soft | `#15803D` / `#F0FDF4` | `#86EFAC` / `#132F21` | Good (`3`) |
-| `--rating-easy` / soft | `#1D4ED8` / `#EFF6FF` | `#93C5FD` / `#172540` | Easy (`4`) |
-
-### Views & Responsibilities
-1. **Bộ thẻ (`DeckDashboard.tsx`)**: Compact stats ribbon (today's reviewed vs limit, new introduced, streak, due total), 12-week SVG `ReviewHeatmap`, deck cards grid (new / learning / due / mastered counts, quick **Học ngay** button, rename/delete/export `.xlsx`), create deck inline form/modal, CTA to download `mau-tu-vung-chuyen-anh.xlsx` or jump to **Nhập Excel**.
-2. **Phòng ôn tập (`StudySession.tsx`)**: Distraction-free centered flashcard, mode switcher (`Tiêu chuẩn` / `Đảo chiều` / `Điền khuyết Cloze`), pronunciation button (`useSpeech`, hidden/disabled gracefully if unsupported), progress bar + **Hoàn tác** button, structured *Chuyên Anh* reveal (IPA in `font-ipa`, POS pill, Vietnamese meaning, English nuance definition, `ClozeText` example, collocations chips, word family, synonyms/antonyms, exam notes, tags, leech warning banner when `lapses >= 8`), rating bar `1`–`4` displaying live `getProjectedIntervals()`, shortcut strip (`Space`/`1–4`/`Z`/`A`/`Esc`). Three distinct empty/done states:
-   - Waiting on short learning step (`nextLearningDueAt !== null`) with auto-refresh timer + **Ôn sớm** option.
-   - Daily cap reached (`limitReachedNew || limitReachedReview`) with link to Settings.
-   - All due cards complete.
-3. **Quản lý thẻ (`CardBrowser.tsx`)**: Diacritic-aware search (`term`, `meaningVi`, `notes`, `tags`), filters (deck, state, leech only, tag), responsive table (with horizontal scroll wrapper on small screens), add/edit via `CardFormModal`, delete via `ConfirmDialog`, suspend/unsuspend, reset SRS progress.
-4. **Nhập Excel (`ImportWizard.tsx`)**: Drag-and-drop / file picker (`.xlsx`/`.xls`/`.csv`), sample `.xlsx` download link, multi-sheet selector, **"Hàng đầu tiên là tiêu đề"** toggle, interactive column mapping table (each column → field dropdown or `Không dùng`), inline notice if `term`/`meaningVi` unmapped, live 10-row preview table with status badges & summary counts (`Hợp lệ`, `Thiếu trường`, `Trùng lặp`), duplicate policy radios (`Bỏ qua trùng` / `Cập nhật nội dung, giữ lịch SRS` / `Thêm mới cả hai`), target deck selector or inline new-deck input, commit button + result toast.
-5. **Cài đặt & Sao lưu (`SettingsModal.tsx`)**: Global `dailyNewLimit` & `dailyReviewLimit`, theme selector (`Sáng` / `Tối` / `Hệ thống`), pronunciation accent (`en-GB` / `en-US`), JSON backup export & validated restore file picker, reset starter data (behind `ConfirmDialog`).
-
-### Keyboard & Accessibility Rules
-- Active **only** in `StudySession`; ignored when focus is in `input`, `textarea`, `select`, or `[contenteditable]` (and ignored with `Ctrl`/`Meta`/`Alt`, except `Ctrl+Z`/`Cmd+Z` for Undo).
-- `Space` / `Enter`: reveal answer (skip when active element is a `button`, `a`, or summary to prevent double-trigger).
-- `1`–`4`: rate (only when answer revealed).
-- `Z` / `Ctrl+Z` / `Cmd+Z`: undo last rating.
-- `A`: pronounce term.
-- `Esc`: close open modal first; otherwise exit study view.
-- `aria-hidden="true"` on decorative Lucide icons beside text; `aria-label` on all icon-only buttons; `aria-live="polite"` on toast host & interval/card announcements; visible focus rings; `@media (prefers-reduced-motion: reduce)` suppresses flip/scale animations.
-- Zero `dangerouslySetInnerHTML`, `innerHTML`, `eval`, or `window.confirm`.
+- **Existing Design Tokens**: Reuse [`src/app/globals.css`](../src/app/globals.css) as-is (`#F8F6F1`/`#FFFFFF`/`#1E3A5F` light; `#0F1419`/`#182028`/`#7FB3D5` with `#0F1419` contrast ink dark; semantic ratings & `--heat-0..4` all `>= 4.5:1` WCAG AA).
+- **Zero-FOUC SSR Theme**: `src/app/layout.tsx` reads `await cookies()` for `lexicon_theme` and sets `className="dark"` on `<html lang="vi">` when value is `'dark'` (zero inline `<script>`). For `'system'`, `useLexiconApi` syncs `.dark` via `matchMedia('(prefers-color-scheme: dark)')` on client mount. Fonts loaded via `<link>` to Google Fonts with offline-safe system fallbacks (`Georgia`, `system-ui`, `Noto Sans`, `ui-monospace`).
+- **Views & Components**:
+  - `AppHeader.tsx`: nav tabs (`Bộ thẻ`, `Quản lý thẻ`, `Nhập Excel`), theme toggle, settings button.
+  - `DeckDashboard.tsx`: stats ribbon, 12-week SVG `ReviewHeatmap`, deck grid with due/learning/new/mastered counts, create/rename/delete/export `.xlsx`, sample download (`/mau-tu-vung-chuyen-anh.xlsx`).
+  - `StudySession.tsx`: distraction-free flashcard, mode switcher (`Tiêu chuẩn`/`Đảo chiều`/`Cloze`), Web Speech pronunciation (`useSpeech`), `ClozeText` & structured *Chuyên Anh* breakdown, leech badge (`lapses >= 8`), live rating intervals (`1`–`4`), DB-persisted Undo button, shortcut strip, 3 distinct completion states (waiting on learning step w/ auto-refresh & **Ôn sớm**, daily cap reached, all done).
+  - `CardBrowser.tsx`: server-backed search/filter (`deckId`, `state`, `leech`, `tag`), responsive scroll table, `CardFormModal`, `ConfirmDialog`, suspend/unsuspend, reset SRS.
+  - `ImportWizard.tsx`: drag-and-drop/picker `.xlsx`/`.xls`/`.csv`, hits `POST /api/import/preview` live on sheet/header/mapping/deck change, 10-row preview + status counts, duplicate policy radios, target deck/inline new deck, commits via `POST /api/import/commit`.
+  - `SettingsModal.tsx`: daily limits, theme (`Sáng`/`Tối`/`Hệ thống`), accent (`en-GB`/`en-US`), JSON backup download (`/api/backup`) & restore (`POST /api/backup/restore`), reset starter data (`POST /api/reset-seed` behind `ConfirmDialog`).
+- **Shortcuts (Study view only, ignored in form fields & with Ctrl/Meta/Alt except Ctrl/Cmd+Z)**: `Space`/`Enter` reveal (skip on button/link/summary), `1`–`4` rate (after reveal), `Z`/`Ctrl+Z`/`Cmd+Z` undo, `A` pronounce, `Esc` close modal or exit study.
+- **Accessibility**: `lucide-react` only (zero structural emojis), `aria-hidden="true"` on decorative icons, `aria-label` on icon-only buttons, `aria-live="polite"` on toasts, `prefers-reduced-motion` already wired in `globals.css`, responsive `375px–1440px`.
 
 ---
 
-## 10. Security-Hardening Posture (for `coder` & `security-auditor`)
+## 9. Security-Hardening Posture (for `coder` & `security-auditor`)
 
 | Threat Surface | Control & Requirement |
 |----------------|-----------------------|
-| XSS / HTML injection | Zero `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, `eval`, or `new Function`. `ClozeText.tsx` renders plain React text nodes from `ClozeSegment[]`. No dynamic `href`/`src` constructed from imported cell data. |
-| Spreadsheet formula injection | `sanitizeSpreadsheetCell()` prefixes `'` on strings matching `/^[=+\-@\t\r]/` or `/^\s+[=+\-@]/` for every exported `.xlsx` cell. |
-| Prototype pollution | `parseJsonSafe()` rejects `'__proto__'`, `'constructor'`, `'prototype'` inside the `JSON.parse` reviver. All untrusted-key lookups (`sheets`, `seenHeaders`, `seenTerms`, `existingByNormTerm`, `deckIds`, `dayCounts`) use `Map` / `Set` (or `Object.create(null)`). |
-| DoS / resource exhaustion | File cap `10 MB`, sheet row cap `10_000`, column cap `100`, cell length cap `2_000` chars (with warning), backup JSON cap `20 MB`, `tags` cap (`<= 20` tags/card, `<= 60` chars/tag). |
-| ReDoS & regex injection | `escapeRegExp()` on all user terms in `cloze.ts`; flat non-backtracking regexes only; skip auto-regex fallback when `term.length > 120`. |
-| SheetJS (`xlsx`) parser hardening | `cellFormula: false`, `cellHTML: false`, `cellStyles: false`, `raw: false`; CSV decoded explicitly via `TextDecoder('utf-8')`. Note for `security-auditor`: npm `xlsx@0.18.5` carries published SheetJS advisories resolved in SheetJS CDN `0.20.x`; document compensating controls and evaluate tarball upgrade only if build environment permits. |
-| Storage tampering / quota | Runtime schema guards on every `localStorage` read and JSON backup restore; lenient recovery (never blank-screen) on load, strict rejection on backup import; `QuotaExceededError` caught and surfaced in Vietnamese. |
-| CSP & security headers | Production-only `<meta http-equiv="Content-Security-Policy">` injected by `vite.config.ts` (`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'`). No inline `<script>` in `index.html`. Note `frame-ancestors 'none'` / `X-Content-Type-Options: nosniff` require host HTTP headers (out of static HTML `<meta>` scope). |
-| Filename safety | `download.ts` strips path/control/reserved characters and revokes Blob URLs after download; `sanitizeSheetName` enforces Excel's 31-char safe subset. |
+| SQL injection | 100% parameterized prepared statements (`?` placeholders) in `src/server/repository.ts`. Zero SQL template interpolation. Literal SQL strings tested in `REP-06`. |
+| CSRF / Cross-origin mutation | `assertSameOrigin()` checks `Sec-Fetch-Site` and `Origin` vs `Host` on every `POST`/`PATCH`/`DELETE` route handler, returning `403` on mismatch. |
+| XSS / HTML injection | Zero `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `eval`, `new Function`, or `window.confirm`. `ClozeText.tsx` renders plain React text nodes. |
+| Formula injection | `sanitizeSpreadsheetCell()` prefixes `'` on `/^[=+\-@\t\r]/` and `/^\s+[=+\-@]/` for every exported `.xlsx` string cell. |
+| Prototype pollution | `parseJsonSafe()` reviver rejects `'__proto__'`, `'constructor'`, `'prototype'`; `Map`/`Set` for untrusted keys (`sheets`, headers, terms, IDs, day counts). |
+| DoS / payload caps | Multipart upload `10 MB`, sheets `10,000` rows / `100` cols / `2,000` chars per cell, JSON mutations `64 KB`, backup JSON `20 MB`, tags `<= 20` / `<= 60` chars. |
+| ReDoS | `escapeRegExp()` + flat patterns + skip auto-regex fallback if `term.length > 120`. |
+| SheetJS (`xlsx@0.18.5`) | `cellFormula: false, cellHTML: false, cellStyles: false, raw: false`; explicit UTF-8 CSV decode. Note for `security-auditor`: document `npm audit` findings for npm `xlsx@0.18.5` alongside compensating controls & evaluate SheetJS CDN `0.20.x` if permitted. |
+| HTTP headers & CSP | `next.config.ts` emits CSP, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`. |
+| Error leakage & filenames | API errors return safe Vietnamese messages only (no stack traces, SQL text, or FS paths). `makeContentDisposition()` & `download.ts` sanitize export filenames. |
+| Server-only boundary | `node:sqlite` and `data/lexicon.db` isolated in `src/server/` (`serverExternalPackages` + `runtime = 'nodejs'`). |
 
 ---
 
-## 11. Test Matrix & Critical Edge Cases (for `coder` & `tester`)
-
-Core suite runs fast in Node (`vitest run`). `tester` may add additional edge-case/integration suites inside `tests/` (strictly without modifying `src/`).
+## 10. Test Matrix (`tests/`)
 
 | ID | Suite | Scenario / Edge Case | Expected Assertion |
 |----|-------|----------------------|--------------------|
-| `CLZ-01` | `tests/cloze.test.ts` | Explicit `{{cloze}}` overrides auto-masking | Returns `mode: 'explicit'`, exact `text`/`blank` segments |
-| `CLZ-02` | `tests/cloze.test.ts` | Regex-special terms (`C++`, `a.k.a.`, `(one's)`, `state-of-the-art`) & `> 120`-char term | Masks cleanly with zero thrown regex errors; `> 120`-char term returns `mode: 'none'` safely |
-| `CLZ-03` | `tests/cloze.test.ts` | XSS payload (`<script>alert(1)</script>`, `{{<b>x</b>}}`) | Kept verbatim as string token values (`text`/`blank`) |
-| `CLZ-04` | `tests/cloze.test.ts` | Vietnamese NFC/NFD & diacritics sensitivity | `normalizeForCompare('từ')` NFC===NFD; `'hào' !== 'hảo'` |
-| `CLZ-05` | `tests/cloze.test.ts` | `splitListField` with `;`, `\|`, and commas inside phrase | Preserves internal commas, trims, drops empty entries |
-| `SRS-01` | `tests/srs.test.ts` | `new` → `Good` (`10m`) → `Good` (`1d`) → `Easy` | Exact state transitions, `intervalDays`, `dueAt` |
-| `SRS-02` | `tests/srs.test.ts` | Repeated `Again` on `review` card | `easeFactor` never `< 1.30`, finite, no float drift; `lapses` increments only from `review`; `isLeech` true at `8` |
-| `SRS-03` | `tests/srs.test.ts` | `Hard` on `1`-day review card | Advances to `2` days (`>= base + 1`), never stalls |
-| `SRS-04` | `tests/srs.test.ts` | `revertReview` undo rollback | Restores exact `previousSrs` & `updatedAt`, removes `ReviewLog`, reverts daily quota |
-| `SRS-05` | `tests/srs.test.ts` | Queue priority, suspended exclusion & global daily caps | Due learning/relearning → overdue review (capped) → new (capped); `pendingLearningCards` & `limitReached*` flags accurate |
-| `SRS-06` | `tests/srs.test.ts` | Local day-boundary rollover (`23:55` → `00:00` Day+1) | `dueAt` equals local midnight Day+1; `formatIntervalVi` matches projected intervals across units (`< 1 phút`, `phút`, `ngày`, `tháng`, `năm`) |
-| `STA-01` | `tests/stats.test.ts` | `computeStreak` across month/year boundary & before today's review | Preserves yesterday's streak; returns `0` after 1-day gap |
-| `STA-02` | `tests/stats.test.ts` | `computeDailyProgress` vs `prevState` distinction | Only `prevState === 'new'` burns new limit; only `'review'` burns review limit |
-| `STA-03` | `tests/stats.test.ts` | `computeDeckStats` & `buildHeatmapSeries(12)` | Accurate `mastered` (`>= 21d`), `leech`, `suspended`; 84 week-aligned cells with `isFuture` and levels `0–4` |
-| `STG-01` | `tests/storage.test.ts` | Round-trip `saveState` / `loadState` & empty storage | Returns `'empty'` first time, `'ok'` after save |
-| `STG-02` | `tests/storage.test.ts` | Corrupt JSON, wrong `schemaVersion`, orphan cards | `loadState` recovers cleanly with Vietnamese warning; does not blank-screen or overwrite raw corrupt key |
-| `STG-03` | `tests/storage.test.ts` | Prototype pollution (`__proto__`, `constructor`, `prototype`) | Rejected by `parseJsonSafe` & `parseAndValidateBackup`; `Object.prototype` untouched |
-| `STG-04` | `tests/storage.test.ts` | Simulated `QuotaExceededError` (both DOMException name & code `22`) | Returns `{ ok: false, reason: 'quota' }` with Vietnamese error |
-| `STG-05` | `tests/storage.test.ts` | Strict JSON backup export/restore & `> 20 MB` cap | Valid backup restores; malformed/oversize/wrong-version backup rejected |
-| `XLS-01` | `tests/excel.test.ts` | UTF-8 Vietnamese `.csv` without BOM + with BOM | Preserves full Vietnamese diacritics (`nghĩa tiếng Việt`, `đồng nghĩa`) |
-| `XLS-02` | `tests/excel.test.ts` | Header normalization (`NFD`, `đ`/`Đ`) & EN/VI priority | `"Định nghĩa tiếng Anh"` → `definitionEn`, `"Nghĩa tiếng Việt"` → `meaningVi`, `"Đồng nghĩa"` → `synonyms` |
-| `XLS-03` | `tests/excel.test.ts` | Leading blank rows, duplicate headers, headerless toggle | Skips blank top rows; `Tag`/`Tag (2)`/`Cột 3`; `hasHeader: false` preserves row 1 |
-| `XLS-04` | `tests/excel.test.ts` | File/sheet/col/cell guardrails & prototype-named sheet/term | Rejects `.pdf`/`.xlsm`/empty/`> 10 MB`/`> 10,000` rows/`> 100` cols; caps `> 2,000`-char cell; sheet/term `__proto__` or `constructor` safe |
-| `XLS-05` | `tests/excel.test.ts` | Duplicate strategies (`skip` / `update` / `keep`) | `update` keeps `id`, `srs`, `createdAt`, `suspended`, and unmapped/empty optional fields; folds repeated in-file terms |
-| `XLS-06` | `tests/excel.test.ts` | Formula injection sanitization & round-trip `.xlsx` export | Prefixes `'` on `=`, `+`, `-`, `@`, `\t`, `\r` and leading-space variants; re-import auto-maps 12/12 headers |
-| `XLS-07` | `tests/excel.test.ts` | Disk smoke test on `public/mau-tu-vung-chuyen-anh.xlsx` | Parses cleanly, 2 sheets, 25 total valid entries, both VI and EN headers auto-map |
-| `INT-01` | `tests/integration.test.ts` (recommended for `tester`) | Import `.xlsx` → study queue → rate → undo → backup JSON → restore | End-to-end state integrity across all pure `src/core/` modules |
+| `CLZ-01..05` | `tests/cloze.test.ts` | Explicit `{{cloze}}`, regex-special terms (`C++`, `a.k.a.`, `(one's)`), `> 120`-char guard, XSS literal tokens, NFC/NFD & diacritic contrast (`hào ≠ hảo`), `splitListField` | Exact token output, zero throws, diacritics preserved |
+| `SRS-01..06` | `tests/srs.test.ts` | `new→Good→Good→Easy`, repeated `Again` ease floor `1.30` & leech at `8`, `Hard` `1d→2d`, queue priority & global daily limits, `23:55` local midnight rollover, `formatIntervalVi` | Deterministic `now` math, finite ints, DST-safe `dueAt` |
+| `STA-01..03` | `tests/stats.test.ts` | Streak across month/year boundary, `prevState` daily cap attribution, deck breakdown (`mastered >= 21d`) & 84-cell heatmap | Exact counts, levels `0–4`, `isFuture` flags |
+| `VAL-01..04` | `tests/validation.test.ts` | Prototype pollution (`__proto__`, `constructor`, `prototype`), strict card/deck/settings validation, backup `> 20 MB` & wrong `schemaVersion`, orphan `deckId` rejection | Clean rejection with Vietnamese errors; `Object.prototype` untouched |
+| `XLS-01..07` | `tests/excel.test.ts` | UTF-8 CSV w/ & w/o BOM, NFD/`đ` EN/VI priority (`definitionEn` vs `meaningVi`), blank top rows/dup headers/headerless toggle, `10 MB`/`10k rows`/`100 cols`/`2k chars` & `__proto__` sheet/term, dup strategies (`skip`/`update`/`keep`), formula neutralization & 12/12 round-trip, disk smoke test on `public/mau-tu-vung-chuyen-anh.xlsx` | Accurate mapping, caps enforced, safe export, 2 sheets / 25 entries valid |
+| `REP-01` | `tests/repository.test.ts` | Deck & card CRUD + `ON DELETE CASCADE` on `:memory:` SQLite | Deleting deck removes child cards & review logs; one-time seed does not resurrect deleted decks |
+| `REP-02` | `tests/repository.test.ts` | Atomic `submitReview` (card update + `review_logs` snapshot) | Both commit together; rollback leaves DB untouched on failure |
+| `REP-03` | `tests/repository.test.ts` | Server-persisted `undoLastReview` across fresh repository handle | Restores exact `srs` + `updatedAt`, removes log row, reverts daily quota |
+| `REP-04` | `tests/repository.test.ts` | Transactional `commitImport` (`skip`/`update`/`keep` + inline `newDeckName`) | `update` preserves SRS & unmapped fields; invalid commit rolls back new deck creation |
+| `REP-05` | `tests/repository.test.ts` | Full backup export/restore & `resetToSeed` | Restores exact state; bad backup leaves existing data intact |
+| `REP-06` | `tests/repository.test.ts` | SQL-injection literal strings (`'; DROP TABLE cards; --`, `" OR 1=1 --`) | Stored & searched verbatim; tables intact |
+| `API-01..02` | `tests/http.test.ts` | `assertSameOrigin` (`cross-site` / mismatched `Origin` → `403`, same-host allowed), `makeContentDisposition` CRLF/quote stripping, `readJsonBody` oversize `413` & invalid JSON `400` | Exact status codes & sanitized headers |
 
 ---
 
-## 12. Step-by-Step Build Tasks for `coder`
+## 11. Step-by-Step Build Tasks for `coder`
 
-1. **Scaffold & Config**: Create `package.json`, `tsconfig.json`, `vite.config.ts` (with production-only CSP `<meta>` hook), `vitest.config.ts`, `tailwind.config.js`, `postcss.config.js`, `index.html`, `src/index.css`; run `npm install`.
-2. **Domain Types & Cloze**: Write `src/core/types.ts`, `src/core/cloze.ts`, and `tests/cloze.test.ts`.
-3. **SRS & Stats**: Write `src/core/srs.ts`, `src/core/stats.ts`, `tests/srs.test.ts`, and `tests/stats.test.ts`.
-4. **Storage & Seed**: Write `src/core/storage.ts`, `src/core/seed.ts` (2 starter decks, 14–16 authentic C1/C2 *Chuyên Anh* cards), and `tests/storage.test.ts`.
-5. **Excel Engine**: Write `src/core/excel.ts` (using `Map`/`Set`, all size/row/col/cell caps, CSV UTF-8 decoding, formula sanitizer) and `tests/excel.test.ts`.
-6. **Sample `.xlsx` & Smoke Test**: Write `scripts/generate-sample-xlsx.mjs`, run `npm run generate:sample` to create `public/mau-tu-vung-chuyen-anh.xlsx` (25 entries, 2 sheets), and add the disk smoke test (`XLS-07`) in `tests/excel.test.ts`.
-7. **Utils & Hooks**: Write `src/utils/download.ts` (filename sanitizer + Blob cleanup), `src/hooks/useSpeech.ts`, and `src/hooks/useLexiconStore.ts`.
-8. **Shared Components**: Write `ToastHost.tsx`, `ConfirmDialog.tsx`, `ClozeText.tsx`, `ReviewHeatmap.tsx`, `AppHeader.tsx`.
-9. **Feature Views**: Write `DeckDashboard.tsx`, `StudySession.tsx`, `CardBrowser.tsx`, `CardFormModal.tsx`, `ImportWizard.tsx`, `SettingsModal.tsx`.
-10. **App Entry**: Wire `src/App.tsx` and `src/main.tsx` (sync saved/system `.dark` class before `createRoot().render()` to avoid flash, with no inline script in `index.html`).
-11. **Verify**: Run `npm run typecheck`, `npm test`, and `npm run build` — all must exit `0`. Confirm `public/mau-tu-vung-chuyen-anh.xlsx` exists, and grep `src/` to verify zero `any`, `@ts-ignore`, `dangerouslySetInnerHTML`, `innerHTML`, `eval`, or `window.confirm`. Then hand off to `tester` → `reviewer-1` → `security-auditor` → `reviewer-2` → `changelog-writer`.
+1. **Scaffold Next.js Configs**: Update `.gitignore` (add `.next/`, `data/`), create `package.json`, `next.config.ts`, `tsconfig.json`, `tailwind.config.ts`, `postcss.config.mjs`, `vitest.config.ts` (keep existing `src/app/globals.css`), install dependencies (`npm install`).
+2. **Core Domain Modules**: Write `src/core/types.ts`, `cloze.ts`, `srs.ts`, `stats.ts`, `validation.ts`, `excel.ts`, `seed.ts`.
+3. **Sample `.xlsx`**: Write `scripts/generate-sample-xlsx.mjs`, run `npm run generate:sample` to generate `public/mau-tu-vung-chuyen-anh.xlsx` (25 authentic entries, 2 sheets).
+4. **Core Unit Tests**: Write `tests/cloze.test.ts`, `srs.test.ts`, `stats.test.ts`, `validation.test.ts`, `excel.test.ts` (including disk smoke test `XLS-07`).
+5. **Server Persistence & HTTP Helpers**: Write `src/server/db.ts`, `src/server/repository.ts`, `src/server/http.ts`, plus `tests/repository.test.ts` (`:memory:` SQLite) and `tests/http.test.ts`.
+6. **REST Route Handlers**: Implement all routes under `src/app/api/**` matching Section 6 (`runtime = 'nodejs'`, `dynamic = 'force-dynamic'`, `assertSameOrigin`, size limits, safe Vietnamese errors, `lexicon_theme` cookie on `PATCH /api/settings`).
+7. **Utils & Client Hooks**: Write `src/utils/download.ts`, `src/hooks/useSpeech.ts`, `src/hooks/useLexiconApi.ts`.
+8. **UI Components**: Write `ToastHost.tsx`, `ConfirmDialog.tsx`, `ClozeText.tsx`, `ReviewHeatmap.tsx`, `AppHeader.tsx`, `DeckDashboard.tsx`, `StudySession.tsx`, `CardBrowser.tsx`, `CardFormModal.tsx`, `ImportWizard.tsx`, `SettingsModal.tsx`, `LexiconApp.tsx`.
+9. **App Router Pages**: Write `src/app/layout.tsx` (SSR cookie theme class + offline-safe Google Fonts `<link>`), `src/app/page.tsx` (`force-dynamic`, initial `getRepository().getBootstrap(Date.now())` snapshot).
+10. **Verify**: Run `npm run typecheck`, `npm test`, and `npm run build` — all must exit `0` (verifying `node:sqlite` + `xlsx` under Next.js 16 Turbopack/Webpack). Also boot `npm start` briefly and verify a live `GET /api/health` request returns `200 { ok: true, db: 'sqlite', ... }` before stopping it cleanly. Confirm `public/mau-tu-vung-chuyen-anh.xlsx` exists, and grep `src/` for zero `any`, `@ts-ignore`, `dangerouslySetInnerHTML`, `innerHTML`, `eval`, or `window.confirm`. Then hand off to `tester` → `reviewer-1` → `security-auditor` → `reviewer-2` → `changelog-writer`.
