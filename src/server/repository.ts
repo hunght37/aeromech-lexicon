@@ -413,10 +413,10 @@ export function createLexiconRepository(
                  SELECT r2.id
                  FROM review_logs r2
                  WHERE r2.card_id = rl.card_id
-                 ORDER BY r2.reviewed_at DESC, r2.rowid DESC
+                 ORDER BY r2.rowid DESC
                  LIMIT 1
                )
-             ORDER BY rl.reviewed_at DESC, rl.rowid DESC
+             ORDER BY rl.rowid DESC
              LIMIT 1`,
           )
           .get(deckId) as SqlRow | undefined)
@@ -430,10 +430,10 @@ export function createLexiconRepository(
                  SELECT r2.id
                  FROM review_logs r2
                  WHERE r2.card_id = rl.card_id
-                 ORDER BY r2.reviewed_at DESC, r2.rowid DESC
+                 ORDER BY r2.rowid DESC
                  LIMIT 1
                )
-             ORDER BY rl.reviewed_at DESC, rl.rowid DESC
+             ORDER BY rl.rowid DESC
              LIMIT 1`,
           )
           .get() as SqlRow | undefined);
@@ -776,10 +776,10 @@ export function createLexiconRepository(
                    SELECT r2.id
                    FROM review_logs r2
                    WHERE r2.card_id = rl.card_id
-                   ORDER BY r2.reviewed_at DESC, r2.rowid DESC
+                   ORDER BY r2.rowid DESC
                    LIMIT 1
                  )
-               ORDER BY rl.reviewed_at DESC, rl.rowid DESC
+               ORDER BY rl.rowid DESC
                LIMIT 1`,
             )
             .get(options.deckId) as SqlRow | undefined;
@@ -794,10 +794,10 @@ export function createLexiconRepository(
                    SELECT r2.id
                    FROM review_logs r2
                    WHERE r2.card_id = rl.card_id
-                   ORDER BY r2.reviewed_at DESC, r2.rowid DESC
+                   ORDER BY r2.rowid DESC
                    LIMIT 1
                  )
-               ORDER BY rl.reviewed_at DESC, rl.rowid DESC
+               ORDER BY rl.rowid DESC
                LIMIT 1`,
             )
             .get() as SqlRow | undefined;
@@ -818,7 +818,7 @@ export function createLexiconRepository(
         if (options.logId) {
           const latestForCard = db
             .prepare(
-              'SELECT id FROM review_logs WHERE card_id = ? ORDER BY reviewed_at DESC, rowid DESC LIMIT 1',
+              'SELECT id FROM review_logs WHERE card_id = ? ORDER BY rowid DESC LIMIT 1',
             )
             .get(log.cardId) as SqlRow | undefined;
           if (!latestForCard || asString(latestForCard['id']) !== log.id) {

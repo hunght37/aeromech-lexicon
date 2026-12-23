@@ -500,7 +500,7 @@ export function ImportWizard({
                 </CardHeader>
                 <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {preview.headers.map((header, idx) => (
-                    <div key={`${header}-${idx}`} className="space-y-1">
+                    <div key={`${header}-${idx}`} className="min-w-0 space-y-1">
                       <Label htmlFor={`map-col-${idx}`} className="truncate block text-muted">
                         Cột: <span className="text-ink font-semibold">{header}</span>
                       </Label>

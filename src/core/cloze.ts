@@ -101,7 +101,10 @@ export function parseClozeSegments(example: string, targetTerm: string): ClozePa
       }
     }
 
-    if (closeIdx === -1) break;
+    if (closeIdx === -1) {
+      searchFrom = start + 2;
+      continue;
+    }
 
     const inner = source.slice(start + 2, closeIdx).trim();
     if (inner.length > 0) {

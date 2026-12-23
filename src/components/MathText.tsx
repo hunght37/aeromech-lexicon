@@ -33,6 +33,7 @@ function KatexNode({ expr, displayMode, className }: KatexNodeProps): React.JSX.
       katex.render(expr, el, {
         displayMode,
         throwOnError: false,
+        errorColor: 'var(--rating-again)',
         trust: false,
         strict: 'ignore',
         maxSize: 10,

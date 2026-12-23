@@ -155,7 +155,7 @@ export function CardFormModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="card-deck">Bộ thẻ *</Label>
@@ -232,7 +232,7 @@ export function CardFormModal({
               />
             </div>
 
-            <div className="space-y-1.5 sm:col-span-2">
+            <div className="min-w-0 space-y-1.5 sm:col-span-2">
               <Label htmlFor="card-formula">
                 Công thức / Phương trình (LaTeX / KaTeX)
               </Label>
@@ -245,7 +245,7 @@ export function CardFormModal({
                 maxLength={2000}
               />
               {formula.trim() ? (
-                <div className="space-y-1 pt-1">
+                <div className="min-w-0 space-y-1 pt-1">
                   <p className="text-[11px] text-muted">Xem trước KaTeX:</p>
                   <FormulaBlock formula={formula} />
                 </div>

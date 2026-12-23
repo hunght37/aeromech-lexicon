@@ -267,7 +267,7 @@ export function CardBrowser({
             </SelectContent>
           </Select>
 
-          <div className="flex items-center justify-between gap-2 sm:col-span-2 lg:col-span-5 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2 lg:col-span-5 pt-1">
             <p className="text-xs text-muted tabular-nums">
               Hiển thị <span className="font-mono font-semibold text-ink">{cards.length}</span> thẻ
             </p>
@@ -307,9 +307,15 @@ export function CardBrowser({
               {cards.map((card) => {
                 const st = STATE_LABEL[card.srs.state];
                 return (
-                  <TableRow key={card.id} className={card.suspended ? 'opacity-60' : undefined}>
+                  <TableRow key={card.id} className={card.suspended ? 'bg-subtle/40' : undefined}>
                     <TableCell className="min-w-[180px]">
-                      <div className="font-serif text-base font-semibold text-ink">
+                      <div
+                        className={
+                          card.suspended
+                            ? 'font-serif text-base font-semibold italic text-muted'
+                            : 'font-serif text-base font-semibold text-ink'
+                        }
+                      >
                         {card.term}
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">

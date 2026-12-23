@@ -5,12 +5,14 @@ import { parseJsonSafe, type ValidationResult } from '@/core/validation';
 const MULTIPART_OVERHEAD_BYTES = 256 * 1024;
 
 function isHttpsRequest(request: Request): boolean {
-  const forwardedProto = request.headers
-    .get('x-forwarded-proto')
-    ?.split(',')[0]
-    ?.trim()
-    .toLowerCase();
-  if (forwardedProto === 'https') return true;
+  if (process.env.TRUST_PROXY === '1') {
+    const forwardedProto = request.headers
+      .get('x-forwarded-proto')
+      ?.split(',')[0]
+      ?.trim()
+      .toLowerCase();
+    if (forwardedProto === 'https') return true;
+  }
   try {
     return new URL(request.url).protocol === 'https:';
   } catch {

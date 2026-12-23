@@ -8,7 +8,7 @@ export const MAX_KATEX_EXPAND = 100;
 
 // Block macro-definition primitives to prevent exponential/matrix expansion bombs inside KaTeX.
 const FORBIDDEN_LATEX_MACRO_RE =
-  /\\(?:gdef|edef|xdef|def|newcommand|renewcommand|providecommand|futurelet|let)(?![a-zA-Z])/;
+  /\\(?:gdef|edef|xdef|def|newcommand|renewcommand|providecommand|newenvironment|renewenvironment|futurelet|let|csname|endcsname|verb|catcode)(?![a-zA-Z])/;
 
 export function hasForbiddenLatexMacro(expr: string): boolean {
   return FORBIDDEN_LATEX_MACRO_RE.test(expr);

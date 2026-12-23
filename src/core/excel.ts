@@ -86,7 +86,10 @@ function validateXlsxZipBounds(bytes: Uint8Array): { ok: true } | { ok: false; e
   const minOffset = Math.max(0, bytes.byteLength - 65557);
   let eocdOffset = -1;
   for (let i = bytes.byteLength - 22; i >= minOffset; i -= 1) {
-    if (view.getUint32(i, true) === 0x06054b50) {
+    if (
+      view.getUint32(i, true) === 0x06054b50 &&
+      i + 22 + view.getUint16(i + 20, true) === bytes.byteLength
+    ) {
       eocdOffset = i;
       break;
     }
@@ -95,15 +98,28 @@ function validateXlsxZipBounds(bytes: Uint8Array): { ok: true } | { ok: false; e
     return { ok: false, error: 'Tệp .xlsx không hợp lệ hoặc bị hỏng cấu trúc ZIP.' };
   }
 
+  const diskNumber = view.getUint16(eocdOffset + 4, true);
+  const cdStartDisk = view.getUint16(eocdOffset + 6, true);
+  const diskEntries = view.getUint16(eocdOffset + 8, true);
   const entryCount = view.getUint16(eocdOffset + 10, true);
   const cdSize = view.getUint32(eocdOffset + 12, true);
   const cdOffset = view.getUint32(eocdOffset + 16, true);
 
-  if (entryCount === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+  if (
+    diskNumber === 0xffff ||
+    cdStartDisk === 0xffff ||
+    diskEntries === 0xffff ||
+    entryCount === 0xffff ||
+    cdSize === 0xffffffff ||
+    cdOffset === 0xffffffff
+  ) {
     return {
       ok: false,
       error: 'Tệp .xlsx sử dụng cấu trúc ZIP64 vượt quá giới hạn an toàn cho phép.',
     };
+  }
+  if (diskNumber !== 0 || cdStartDisk !== 0 || diskEntries !== entryCount) {
+    return { ok: false, error: 'Tệp .xlsx dạng chia nhiều phần không được hỗ trợ.' };
   }
   if (entryCount > MAX_ZIP_ENTRIES) {
     return {
@@ -111,37 +127,75 @@ function validateXlsxZipBounds(bytes: Uint8Array): { ok: true } | { ok: false; e
       error: `Tệp .xlsx chứa quá nhiều mục nội bộ (${entryCount} > ${MAX_ZIP_ENTRIES}).`,
     };
   }
-  if (cdOffset + cdSize > bytes.byteLength) {
+  if (cdOffset > eocdOffset || cdSize > eocdOffset - cdOffset) {
     return { ok: false, error: 'Cấu trúc thư mục tệp .xlsx không hợp lệ.' };
   }
 
+  const cdEnd = cdOffset + cdSize;
   let cursor = cdOffset;
   let totalUncompressed = 0;
   for (let i = 0; i < entryCount; i += 1) {
-    if (cursor + 46 > bytes.byteLength) {
+    if (cursor + 46 > cdEnd) {
       return { ok: false, error: 'Cấu trúc thư mục tệp .xlsx bị cắt cụt.' };
     }
     if (view.getUint32(cursor, true) !== 0x02014b50) {
       return { ok: false, error: 'Cấu trúc mục nội bộ tệp .xlsx không hợp lệ.' };
     }
+    const compressedSize = view.getUint32(cursor + 20, true);
     const uncompressedSize = view.getUint32(cursor + 24, true);
-    if (uncompressedSize === 0xffffffff) {
+    const nameLen = view.getUint16(cursor + 28, true);
+    const extraLen = view.getUint16(cursor + 30, true);
+    const commentLen = view.getUint16(cursor + 32, true);
+    const entryDiskStart = view.getUint16(cursor + 34, true);
+    const localHeaderOffset = view.getUint32(cursor + 42, true);
+
+    if (
+      uncompressedSize === 0xffffffff ||
+      compressedSize === 0xffffffff ||
+      localHeaderOffset === 0xffffffff
+    ) {
       return {
         ok: false,
         error: 'Tệp .xlsx chứa mục giải nén quá lớn vượt giới hạn an toàn.',
       };
     }
-    totalUncompressed += uncompressedSize;
+    if (entryDiskStart !== 0) {
+      return { ok: false, error: 'Tệp .xlsx dạng chia nhiều phần không được hỗ trợ.' };
+    }
+    const entryEnd = cursor + 46 + nameLen + extraLen + commentLen;
+    if (entryEnd > cdEnd) {
+      return { ok: false, error: 'Cấu trúc thư mục tệp .xlsx vượt phạm vi hợp lệ.' };
+    }
+
+    if (localHeaderOffset > cdOffset || cdOffset - localHeaderOffset < 30) {
+      return { ok: false, error: 'Vị trí tiêu đề mục nội bộ tệp .xlsx không hợp lệ.' };
+    }
+    if (view.getUint32(localHeaderOffset, true) !== 0x04034b50) {
+      return { ok: false, error: 'Tiêu đề mục nội bộ tệp .xlsx không hợp lệ.' };
+    }
+    const lfhGpFlag = view.getUint16(localHeaderOffset + 6, true);
+    const lfhUncompressed = view.getUint32(localHeaderOffset + 22, true);
+    const lfhNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const lfhExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    if (lfhNameLen + lfhExtraLen > cdOffset - localHeaderOffset - 30) {
+      return { ok: false, error: 'Độ dài tiêu đề mục nội bộ tệp .xlsx không hợp lệ.' };
+    }
+    const hasDataDescriptor = (lfhGpFlag & 0x08) !== 0;
+    if (lfhUncompressed !== uncompressedSize && !(hasDataDescriptor && lfhUncompressed === 0)) {
+      return {
+        ok: false,
+        error: 'Kích thước giải nén trong tiêu đề tệp .xlsx không khớp hoặc không hợp lệ.',
+      };
+    }
+
+    totalUncompressed += Math.max(uncompressedSize, lfhUncompressed);
     if (totalUncompressed > MAX_XLSX_UNCOMPRESSED_BYTES) {
       return {
         ok: false,
         error: 'Dung lượng giải nén của tệp .xlsx vượt quá giới hạn an toàn 100 MB.',
       };
     }
-    const nameLen = view.getUint16(cursor + 28, true);
-    const extraLen = view.getUint16(cursor + 30, true);
-    const commentLen = view.getUint16(cursor + 32, true);
-    cursor += 46 + nameLen + extraLen + commentLen;
+    cursor = entryEnd;
   }
 
   return { ok: true };
@@ -272,7 +326,7 @@ export function parseSpreadsheetBytes(
       if (declaredRows > MAX_ROWS_PER_SHEET) {
         return {
           ok: false,
-          error: `Trang tính "${sheetName}" có phạm vi ${declaredRows.toLocaleString('vi-VN')} dòng, vượt quá giới hạn ${MAX_ROWS_PER_SHEET.toLocaleString('vi-VN')} dòng.`,
+          error: `Trang tính "${sheetName}" có phạm vi ${declaredRows.toLocaleString('vi-VN')} dòng, vượt quá giới hạn ${MAX_ROWS_PER_SHEET.toLocaleString('vi-VN')} dòng (bao gồm dòng tiêu đề nếu có).`,
         };
       }
       if (declaredCols > MAX_COLUMNS_PER_SHEET) {

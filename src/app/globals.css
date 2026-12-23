@@ -42,7 +42,7 @@
   --color-secondary-foreground: var(--text-primary);
   --color-muted-foreground: var(--text-secondary);
   --color-destructive: var(--rating-again);
-  --color-destructive-foreground: #ffffff;
+  --color-destructive-foreground: var(--accent-contrast);
   --color-border: var(--border);
   --color-input: var(--border);
   --color-ring: var(--focus-ring);

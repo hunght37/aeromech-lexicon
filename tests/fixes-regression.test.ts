@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -6,8 +7,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { POST as decksPost } from '@/app/api/decks/route';
 import { POST as restorePost } from '@/app/api/backup/restore/route';
 import { PATCH as settingsPatch } from '@/app/api/settings/route';
+import { parseClozeSegments } from '@/core/cloze';
 import {
   autoMapColumns,
+  exportDeckToXlsxBytes,
   MAX_SHEETS_PER_WORKBOOK,
   MAX_ZIP_ENTRIES,
   parseSpreadsheetBytes,
@@ -274,5 +277,120 @@ describe('regression tests: security & review fixes', () => {
     expect(sanitizeDownloadFilename(longName)).not.toContain('..');
     expect(makeContentDisposition(longName)).toContain('.xlsx');
     expect(SCHEMA_VERSION).toBe(1);
+  });
+
+  it('R2-01: enforces ZIP CD/EOCD/disk bounds and LFH uncompressedSize match while accepting valid workbooks', () => {
+    function makeSyntheticZip(opts: {
+      diskNumber?: number;
+      cdOffset?: number;
+      cdSize?: number;
+      cdUncompressed?: number;
+      lfhUncompressed?: number;
+      lfhGpFlag?: number;
+      localHeaderOffset?: number;
+    }): Uint8Array {
+      const buf = new Uint8Array(30 + 46 + 22);
+      const dv = new DataView(buf.buffer);
+      // Local File Header at offset 0
+      dv.setUint32(0, 0x04034b50, true);
+      dv.setUint16(6, opts.lfhGpFlag ?? 0, true);
+      dv.setUint32(22, opts.lfhUncompressed ?? 100, true);
+      // Central Directory Header at offset 30
+      dv.setUint32(30, 0x02014b50, true);
+      dv.setUint32(30 + 24, opts.cdUncompressed ?? 100, true);
+      dv.setUint32(30 + 42, opts.localHeaderOffset ?? 0, true);
+      // EOCD at offset 76
+      dv.setUint32(76, 0x06054b50, true);
+      dv.setUint16(76 + 4, opts.diskNumber ?? 0, true);
+      dv.setUint16(76 + 8, 1, true);
+      dv.setUint16(76 + 10, 1, true);
+      dv.setUint32(76 + 12, opts.cdSize ?? 46, true);
+      dv.setUint32(76 + 16, opts.cdOffset ?? 30, true);
+      return buf;
+    }
+
+    expect(
+      parseSpreadsheetBytes(makeSyntheticZip({ cdUncompressed: 100, lfhUncompressed: 99999 }), 'spoof-lfh.xlsx').ok,
+    ).toBe(false);
+    expect(
+      parseSpreadsheetBytes(makeSyntheticZip({ cdSize: 50 }), 'overlap-eocd.xlsx').ok,
+    ).toBe(false);
+    expect(
+      parseSpreadsheetBytes(makeSyntheticZip({ diskNumber: 1 }), 'multidisk.xlsx').ok,
+    ).toBe(false);
+    expect(
+      parseSpreadsheetBytes(makeSyntheticZip({ localHeaderOffset: 30 }), 'bad-lfh-offset.xlsx').ok,
+    ).toBe(false);
+
+    // Valid sample workbook and newly exported SheetJS workbook must still parse cleanly
+    const sampleBytes = new Uint8Array(
+      readFileSync(path.join(process.cwd(), 'public', 'mau-tu-vung-co-khi-hang-khong.xlsx')),
+    );
+    expect(parseSpreadsheetBytes(sampleBytes, 'mau-tu-vung-co-khi-hang-khong.xlsx').ok).toBe(true);
+
+    const seed = createSeedState(1_700_000_000_000);
+    const exported = exportDeckToXlsxBytes(seed.decks[0]!.name, seed.cards.slice(0, 5));
+    expect(parseSpreadsheetBytes(exported, 'exported.xlsx').ok).toBe(true);
+  });
+
+  it('R2-06: recovers past unmatched {{ to parse subsequent valid cloze markers', () => {
+    const res = parseClozeSegments('Set {{a} and test {{lift force}}.', 'drag');
+    expect(res.mode).toBe('explicit');
+    expect(res.blankCount).toBe(1);
+    expect(res.segments).toEqual([
+      { text: 'Set {{a} and test ', isBlank: false },
+      { text: 'lift force', isBlank: true },
+      { text: '.', isBlank: false },
+    ]);
+  });
+
+  it('R2-07: orders Undo by rowid DESC so backward NTP clock jumps still undo the latest review', () => {
+    const t0 = new Date(2026, 5, 10, 10, 0, 0, 0).getTime();
+    const repo = setupTempRepo(t0);
+    const deck = repo.listDecks(t0)[0]!;
+    const card = repo.listCardsByDeck(deck.id)[0]!;
+
+    const rev1 = repo.submitReview(card.id, 3, t0)!;
+    const rev2 = repo.submitReview(card.id, 4, t0 - 5_000)!;
+
+    expect(repo.getLatestUndo(deck.id)?.logId).toBe(rev2.log.id);
+    expect(repo.getLatestUndo()?.logId).toBe(rev2.log.id);
+    expect(repo.undoLastReview({ logId: rev1.log.id }, t0 + 1_000)).toBeNull();
+
+    const undone = repo.undoLastReview({ deckId: deck.id }, t0 + 1_000);
+    expect(undone?.undoneLogId).toBe(rev2.log.id);
+    expect(repo.getCard(card.id)?.srs).toEqual(rev1.card.srs);
+    expect(repo.getLatestUndo(deck.id)?.logId).toBe(rev1.log.id);
+  });
+
+  it('R2-08 + S-05: ignores spoofed X-Forwarded-Proto without TRUST_PROXY and blocks extra LaTeX macro primitives', async () => {
+    setupTempRepo(1_700_000_000_000);
+    const prevTrust = process.env.TRUST_PROXY;
+    delete process.env.TRUST_PROXY;
+    try {
+      const spoofedReq = new Request('http://127.0.0.1:3000/api/settings', {
+        method: 'PATCH',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-proto': 'https',
+        },
+        body: JSON.stringify({ theme: 'dark' }),
+      });
+      const res = await settingsPatch(spoofedReq);
+      expect(res.status).toBe(200);
+      expect((res.headers.get('set-cookie') ?? '').toLowerCase()).not.toContain('secure');
+    } finally {
+      if (prevTrust === undefined) {
+        delete process.env.TRUST_PROXY;
+      } else {
+        process.env.TRUST_PROXY = prevTrust;
+      }
+    }
+
+    expect(hasForbiddenLatexMacro('\\csname foo\\endcsname')).toBe(true);
+    expect(hasForbiddenLatexMacro('\\verb|x|')).toBe(true);
+    expect(hasForbiddenLatexMacro('\\newenvironment{e}{}{}')).toBe(true);
+    expect(hasForbiddenLatexMacro('\\renewenvironment{e}{}{}')).toBe(true);
+    expect(isRenderableFormula('\\Delta p = \\frac{1}{2}\\rho \\vec{v}^2 \\cos\\theta')).toBe(true);
   });
 });
