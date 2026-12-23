@@ -1,0 +1,188 @@
+# Security Audit Report — AeroMech Lexicon
+
+- **Target**: AeroMech Lexicon (Fullstack Next.js `16.5.3` App Router + React `19.3.1` + `node:sqlite` + KaTeX `0.19.1` + SheetJS `xlsx@0.20.3`)
+- **Audit Scope**: All 64 files under `src/`, `scripts/generate-sample-xlsx.mjs`, `public/`, `next.config.ts`, `package.json`, `package-lock.json`, `tsconfig.json`, `vitest.config.ts`, `.gitignore`, and read-only checks on `.next/static` and `data/`
+- **Execution Mode**: Read-only security audit (`npm audit`, `npm audit --omit=dev`, lockfile verification, static pattern scans, in-memory Node PoCs for KaTeX, SheetJS, formula injection, filename sanitization, and recursion depth; no build executed and `data/lexicon.db` untouched)
+- **Overall Security Verdict**: **`APPROVE_WITH_NOTES`**
+
+> Zero **Critical** or **High** vulnerabilities exist in the production application code or production dependencies (`npm audit --omit=dev` reports **0 vulnerabilities** across 74 production packages). Three **Medium** defense-in-depth / DoS hardening items (`S-01`, `S-02`, `S-03`) are recommended prior to any public/shared deployment; `S-01` and `S-02` are small, surgical fixes worth addressing during the hardening pass.
+
+---
+
+## 1. Findings Summary
+
+| ID | Severity | Area | File / Line | Summary |
+|----|----------|------|-------------|---------|
+| `S-01` | **Medium** | Excel / DoS | `src/core/excel.ts:115-175` | No ZIP uncompressed-size pre-check, no sheet-count cap, no `sheetRows` cap, and `sheet_to_json(..., { defval: '' })` runs before checking `!ref` row/col bounds (plus CSV `cellFormula: false` still populates `.f` metadata though unread). |
+| `S-02` | **Medium** | JSON / Availability | `src/core/validation.ts:60-78` & API routes | Recursive `hasDangerousObjectKey()` throws uncaught `RangeError: Maximum call stack size exceeded` on deeply nested JSON (`~36 KB`, depth `6,000`) *after* `parseJsonSafe()` succeeds and *outside* route `try/catch` blocks. |
+| `S-03` | **Medium** | CSP / Headers | `next.config.ts:5-19` | Production `Content-Security-Policy` retains `'unsafe-inline'` in `script-src` (default Next.js App Router hydration trade-off); missing `COOP` / `CORP` headers. |
+| `S-04` | **Low** | Dependencies (dev) | `package.json:45`, `package-lock.json` | `npm audit` flags `vitest@3.2.7`, `tinypool@1.1.1`, and `@vitest/mocker@3.2.7` (`dev: true` only; 0 production impact). |
+| `S-05` | **Low** | KaTeX / Client DoS | `src/components/MathText.tsx:25-33`, `src/core/math.ts:6` | Valid `446`-char `\def` + `\begin{matrix}` payload expands **1,105×** into `492,830` bytes of HTML inside `MAX_MATH_EXPR_LENGTH = 500` with `maxExpand: 1000`. |
+| `S-06` | **Low** | Prototype Guard | `src/core/excel.ts:146-148` | `workbook.Sheets[sheetName]` lookup omits `Object.prototype.hasOwnProperty.call(...)` and `FORBIDDEN_KEYS` check. |
+| `S-07` | **Low** | Cookie Hardening | `src/app/api/settings/route.ts:33-38` | `lexicon_theme` cookie sets `httpOnly: false` (never read by client JS) and omits HTTPS-conditional `secure`. |
+| `S-08` | **Low** | Export / Formula Inj. | `src/core/excel.ts:48-58` | `sanitizeSpreadsheetCell` blocks standard triggers (`= + - @ \t \r \n`, leading space, `\uFEFF`, `\u000B`), but skips `\u200B`, `\u0000`, and fullwidth Unicode (`＝ ＋ － ＠ −`). |
+| `S-09` | **Low** | CSRF / Proxy | `src/server/http.ts:11-44` | `assertSameOrigin` allows requests lacking both `Origin` and `Sec-Fetch-Site` (CLI-friendly) and lacks `Sec-Fetch-Site: same-site` check when `Origin` is absent; proxy `Host` rewriting can cause false `403`. |
+| `S-10` | **Info** | Polish & Privacy | Multiple (see details) | 120-char deck export drops `.xlsx` suffix; no explicit record-count caps inside 20 MB backup; external Google Fonts `<link>` privacy note; unbounded `sheetNameRaw` length; 3× multipart buffer copy. |
+
+**Counts by Severity (Effective Application Risk)**: Critical: **0** · High: **0** · Medium: **3** · Low: **6** · Info: **1**
+
+*(Note: raw `npm audit` reports 2 `critical` and 1 `moderate` advisories — all strictly confined to `dev: true` test tooling `vitest`/`tinypool`/`@vitest/mocker`, tracked accurately in Section 3 and `S-04`.)*
+
+---
+
+## 2. Detailed Findings & Remediation
+
+### `S-01` [Medium] — `.xlsx` Import Decompression-Bomb, Sparse-Range & Multi-Sheet DoS
+- **Location**: `src/core/excel.ts:115-175`
+- **Evidence / Attack Vector**:
+  1. `MAX_FILE_SIZE_BYTES = 10 MB` caps only the *compressed* upload size; there is no `.xlsx` ZIP Central Directory check for total uncompressed size or compression ratio before calling `XLSX.read(bytes, ...)`.
+  2. `workbook.SheetNames.length` is uncapped (an attacker can bundle hundreds of sheets, each up to `10,000 × 100` cells).
+  3. `XLSX.read(bytes, ...)` does not pass `sheetRows: MAX_ROWS_PER_SHEET + 1`.
+  4. `XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', blankrows: false, raw: false })` runs *before* checking `ws['!ref']` bounds (`rawMatrix.length > MAX_ROWS_PER_SHEET` at line `157` and `maxCols > MAX_COLUMNS_PER_SHEET` at line `170` only execute after full materialization).
+  5. **Empirical PoC (Node `v22.23.5`, `xlsx@0.20.3`)**:
+     - Tiny `15,905`-byte sparse `.xlsx` (`!ref: A1:A50000`): took `11 ms` to scan 50,000 rows without `sheetRows`, vs `1 ms` truncated to `A1` when `sheetRows: 10001` is set.
+     - Sparse wide `.xlsx` (`!ref: A1:XFD1`): `sheet_to_json` materialized all `16,384` columns (`8 ms` for 1 row) before the column-limit check ran; a multi-row `A1:XFD10000` sheet with `defval: ''` can stall the event loop / OOM Node.
+  6. **Additional Observation on CSV `cellFormula: false`**: Empirically verified on `xlsx@0.20.3` that `XLSX.read("=1+1,hello", { type: 'string', cellFormula: false, cellHTML: false, cellStyles: false, raw: false })` still attaches `f: '1+1'` metadata on cell `A1` (`{ w: '=1+1', t: 's', f: '1+1', v: '=1+1' }`). Because `sheet_to_json(..., { raw: false })` reads the literal string `'=1+1'` and never evaluates formulas, this does **not** cause formula execution — recorded for accuracy.
+- **Impact**: A crafted small `.xlsx` upload can spike memory or block the single-threaded Node.js event loop (Denial of Service).
+- **Recommended Fix**:
+  1. Before `XLSX.read`, verify total uncompressed size from `.xlsx` ZIP Central Directory headers (reject e.g. `> 100 MB` uncompressed or `> 1,000` ZIP entries).
+  2. Cap `workbook.SheetNames.length` (e.g., `<= 50` sheets).
+  3. Pass `sheetRows: MAX_ROWS_PER_SHEET + 1` to `XLSX.read`.
+  4. Inspect `ws['!ref']` with `XLSX.utils.decode_range(ref)` and reject sheets whose declared row count `> MAX_ROWS_PER_SHEET` or column count `> MAX_COLUMNS_PER_SHEET` **before** calling `sheet_to_json`.
+
+### `S-02` [Medium] — Uncaught `RangeError` (Stack Overflow) via Deeply Nested JSON in `hasDangerousObjectKey`
+- **Location**: `src/core/validation.ts:60-78`
+- **Unprotected Route Callers** (outside `try/catch`):
+  - `src/app/api/decks/route.ts:26` (`validateDeckCreate`)
+  - `src/app/api/decks/[id]/route.ts:24` (`validateDeckUpdate`)
+  - `src/app/api/cards/route.ts:62` (`validateCardCreate`)
+  - `src/app/api/cards/[id]/route.ts:24` (`validateCardUpdate`)
+  - `src/app/api/study/review/route.ts:17` (`validateReviewRequest`)
+  - `src/app/api/study/undo/route.ts:17` (`validateUndoRequest`)
+  - `src/app/api/settings/route.ts:26` (`validateSettingsPatch`)
+  - `src/app/api/backup/restore/route.ts:17` (`validateAppState`)
+- **Evidence / Empirical PoC**:
+  - Payload: `'{"a":'.repeat(6000) + '1' + '}'.repeat(6000)` (`36,001` bytes — well below `MAX_JSON_BODY_BYTES = 65,536`).
+  - Executed directly in Node `v22.23.5`:
+    - `depth 3000 (18,001 bytes)` → `JSON.parse` OK, `hasDangerousObjectKey` returns `false`.
+    - `depth 6000 (36,001 bytes)` → `JSON.parse` OK, `hasDangerousObjectKey` **throws uncaught `RangeError: Maximum call stack size exceeded`**.
+    - `depth 10000 (60,001 bytes)` → `JSON.parse` OK, `hasDangerousObjectKey` **throws uncaught `RangeError: Maximum call stack size exceeded`**.
+- **Impact**: Any mutating endpoint rejects valid HTTP requests only *after* throwing an unhandled exception (HTTP `500` via Next.js fallback instead of clean `400`).
+- **Recommended Fix**: Rewrite `hasDangerousObjectKey()` iteratively using an explicit stack array with a strict nesting cap (e.g., `MAX_OBJECT_DEPTH = 32`, returning `true` to trigger a clean `400`), and optionally keep validation inside route `try/catch` blocks.
+
+### `S-03` [Medium] — Production CSP Keeps `'unsafe-inline'` in `script-src`
+- **Location**: `next.config.ts:5-19`
+- **Current Header (Production)**:
+  ```text
+  default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  ```
+- **Assessment**: Next.js 16 App Router emits inline RSC/hydration scripts (`self.__next_f.push(...)`) unless configured with per-request nonces via `proxy.ts`. Because `src/` has zero `dangerouslySetInnerHTML`, `innerHTML`, `eval`, or `renderToString`, and KaTeX uses `trust: false`, there is **no active XSS vector** today. However, `'unsafe-inline'` removes the browser's CSP backstop if a future DOM injection bug occurs. `style-src 'unsafe-inline'` is also required by Framer Motion, Radix UI inline styles, and KaTeX metric styles (`style="height:..."`).
+- **Recommended Fix**: For defense-in-depth (especially before public hosting), add a Next.js 16 `src/proxy.ts` generating a per-request CSPRNG nonce (`x-nonce`) and switch `script-src` to `'self' 'nonce-<n>' 'strict-dynamic'` (`src/app/page.tsx` already uses `dynamic = 'force-dynamic'`). Also consider adding `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.
+
+### `S-04` [Low] — Dev-Only Advisories in `vitest@3.2.7`, `tinypool@1.1.1`, `@vitest/mocker@3.2.7`
+- **Location**: `package.json:45`, `package-lock.json`
+- **Real-World Exposure**: **Low / Minimal** — all three packages are `dev: true` only and excluded from production (`npm audit --omit=dev`: **0 vulnerabilities**). `npm test` executes `vitest run` CLI against local trusted test files (no exposed Vitest dev/browser mock server). Full exact advisory breakdown is in Section 3.
+- **Recommended Fix**: Upgrade `vitest` to a patched major release (`>=4.1.12` / `5.1.2` as reported by `npm audit`) in a dedicated tooling update and re-run `npm test`.
+
+### `S-05` [Low] — KaTeX Macro / Matrix Expansion Amplification Within 500-Char Limit
+- **Location**: `src/components/MathText.tsx:25-33`, `src/core/math.ts:6`
+- **Empirical Verification (`katex@0.19.1`)**:
+  - `trust: false` **completely blocks** XSS macros (`\href{javascript:alert(1)}{click}`, `\url{...}`, `\htmlClass`, `\htmlStyle`, `\htmlData`, `\htmlId`, `\includegraphics`) — verified exact HTML output of `\href`: `<span class="mord" style="color:#cc0000;">\href</span>` with zero `<a>`/`<img>`/`href=`/`src=` attributes.
+  - `maxSize: 10` clamps `\rule{9999em}{9999em}` to `style="height:10em;"`.
+  - `maxExpand: 1000` halts recursive `\def\a{\a\a}\a` and exponential chains in `1–2 ms`.
+  - Shared `macros` object is **not** passed, preventing `\gdef` persistence across renders.
+  - **Gap found**: A valid `446`-char payload `\def\a{\begin{matrix}1&2&3\\4&5&6\end{matrix}}` + `\a` × 200 (under `MAX_MATH_EXPR_LENGTH = 500`) expands to **`492,830` bytes of HTML (`1,105.0×` amplification, `31 ms`)** with zero parse error! Repeating 3–4 such expressions in `definitionEn` or `notes` (`2,000` chars max) can create ~2 MB of DOM nodes per card and freeze the tab during card view or live preview in `CardFormModal.tsx`.
+- **Recommended Fix**: Reduce `maxExpand` to `100` (or disallow user-defined `\def`/`\gdef`/`\edef`/`\xdef` tokens since no engineering formula in the app needs them), and consider capping total math tokens rendered per field (e.g., `<= 16`).
+
+### `S-06` [Low] — Unchecked Prototype-Key Lookup on `workbook.Sheets[sheetName]`
+- **Location**: `src/core/excel.ts:146-148`
+- **Details**: `workbook.Sheets` is a plain object, not `Object.create(null)`. On a non-standard/crafted workbook containing a sheet name such as `toString`, `workbook.Sheets['toString']` resolves to `Function.prototype.toString` (truthy) instead of `undefined`. `ParsedWorkbook.sheets` itself safely uses `new Map<string, string[][]>()`, so `Object.prototype` is not polluted, but skipping forbidden/inherited keys aligns with `AGENTS.md` §5.
+- **Recommended Fix**:
+  ```ts
+  if (FORBIDDEN_KEYS.has(sheetName) || !Object.prototype.hasOwnProperty.call(workbook.Sheets, sheetName)) {
+    continue;
+  }
+  ```
+
+### `S-07` [Low] — `lexicon_theme` Cookie Missing `HttpOnly` and Conditional `Secure`
+- **Location**: `src/app/api/settings/route.ts:33-38`
+- **Details**: The cookie value is strictly allowlisted (`light | dark | system`), uses `SameSite=Lax`, `Path=/`, `Max-Age=31536000`, and `src/app/layout.tsx:19-20` checks exact equality (`themeCookie === 'dark'`). Zero references to `document.cookie` exist across all 64 files in `src/`.
+- **Recommended Fix**: Set `httpOnly: true` unconditionally, and set `secure: request.headers.get('x-forwarded-proto') === 'https' || new URL(request.url).protocol === 'https:'` so plain HTTP `localhost` keeps working while HTTPS deployments automatically protect the cookie.
+
+### `S-08` [Low] — Formula Injection Neutralization Edge Cases (`\u200B`, `\u0000`, Fullwidth Unicode)
+- **Location**: `src/core/excel.ts:48-58`
+- **Empirical Verification**:
+  - **Neutralized (`true`)**: `=1+1`, `+1`, `-1`, `@SUM(A1)`, `\t=1+1`, `\r=1+1`, `\n=1+1`, `  =1+1`, `\uFEFF=1+1`, `\u000B=1+1`.
+  - **Not neutralized (`false`)**: `\u200B=1+1` (zero-width space), `\u0000=1+1` (NUL byte), `＝1+1`, `＋1`, `－1`, `＠SUM`, `−1` (fullwidth/Unicode math operators).
+- **Impact**: Low — SheetJS exports cells as explicit string type (`t: 's'`), not formulas, so modern Excel does not execute them natively. Edge payloads matter mainly if exported sheets are later converted to CSV and opened in lenient parsers that strip invisible control characters or fold fullwidth characters.
+- **Recommended Fix**: Test a normalized copy that strips leading ASCII control chars (`\u0000-\u001f`) and zero-width format chars (`\u200B-\u200F\uFEFF`) and checks fullwidth `[＝＋－＠−]` before deciding whether to prefix `'`.
+
+### `S-09` [Low] — `assertSameOrigin` Hardening Edge Cases
+- **Location**: `src/server/http.ts:11-44`
+- **Details**:
+  - Rejects `Sec-Fetch-Site: cross-site`, malformed/`null` `Origin` (`new URL('null')` throws → `403`), and `Origin` host/port mismatch against `Host` (case-insensitive).
+  - Requests lacking *both* `Origin` and `Sec-Fetch-Site` are allowed (deliberate for CLI/`curl`/Vitest API tests).
+  - `Sec-Fetch-Site: same-site` without `Origin` is currently permitted (defense-in-depth note: browsers normally send `Origin` on non-GET fetches, but explicitly disallowing `same-site` when `Origin` is absent closes a theoretical edge case on shared domains).
+  - Behind a reverse proxy that rewrites `Host`, comparing only against `Host` can produce false `403` errors (availability note — do **not** blindly trust `X-Forwarded-Host` unless a trusted proxy is explicitly configured).
+  - All `GET` routes are strictly read-only with no CORS headers (`Access-Control-Allow-Origin` absent).
+- **Recommended Fix**: Document single-user localhost trust boundary clearly; add authentication + CSRF tokens before any multi-user internet deployment.
+
+### `S-10` [Info] — Filename Truncation, Backup Record Caps, Fonts Privacy & Minor Polish
+1. **Export filename drops `.xlsx` at max deck name length** (`src/server/http.ts:201-225`, `src/app/api/decks/[id]/export/route.ts:25`): `A` × 120 + `.xlsx` truncates to 120 chars (`sanitizeDownloadFilename`) / 100 chars (`toAsciiFilename`), verified `endsWith('.xlsx') === false`. Truncate the *stem* before appending `.xlsx` and collapse `..` runs.
+2. **Backup record-count caps** (`src/core/validation.ts:545-815`): `MAX_BACKUP_BYTES = 20 MB` limits payload bytes, but adding explicit caps (e.g., `decks <= 1,000`, `cards <= 50,000`, `reviewLogs <= 200,000`) bounds synchronous event-loop blocking during `restoreFullState`.
+3. **External Google Fonts `<link>`** (`src/app/layout.tsx:25-30`): Requests leak learner IP/User-Agent to Google Fonts (mitigated by `Referrer-Policy: strict-origin-when-cross-origin` and offline fallback font stack). Self-hosting `.woff2` fonts eliminates third-party requests completely.
+4. **Unbounded `sheetNameRaw` length** (`src/app/api/import/commit/route.ts:25`): Safely matched via `Map.get()`, bounded indirectly by `MULTIPART_OVERHEAD_BYTES = 256 KB`; adding a `<= 200`-char cap is cleaner.
+5. **Multipart 3× memory copy** (`src/server/http.ts:165-178`): `rawRes.bytes` → `Buffer.from(rawRes.bytes)` → `fileEntry.arrayBuffer()` peaks at ~30 MB per concurrent 10 MB upload (acceptable for local single-user use).
+
+---
+
+## 3. Dependency Audit Summary (`npm audit` & Lockfile Verification)
+
+### Critical Supply-Chain Verification (`package-lock.json`)
+| Package | Version | Resolved Source | Integrity Present | Dev Only |
+|---------|---------|-----------------|-------------------|----------|
+| `xlsx` | **`0.20.3`** | **`https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`** | Yes (`sha512-...`) | No |
+| `katex` | `0.19.1` | `https://registry.npmjs.org/katex/-/katex-0.19.1.tgz` | Yes | No |
+| `next` | `16.5.3` | `https://registry.npmjs.org/next/-/next-16.5.3.tgz` | Yes | No |
+| `react` / `react-dom` | `19.3.1` | `https://registry.npmjs.org/...` | Yes | No |
+| `framer-motion` | `15.0.3` | `https://registry.npmjs.org/framer-motion/-/framer-motion-15.0.3.tgz` | Yes | No |
+| `vitest` | `3.2.7` | `https://registry.npmjs.org/vitest/-/vitest-3.2.7.tgz` | Yes | Yes |
+| `tinypool` | `1.1.1` | `https://registry.npmjs.org/tinypool/-/tinypool-1.1.1.tgz` | Yes | Yes |
+| `@vitest/mocker` | `3.2.7` | `https://registry.npmjs.org/@vitest/mocker/-/mocker-3.2.7.tgz` | Yes | Yes |
+| `vite` | `7.3.8` | `https://registry.npmjs.org/vite/-/vite-7.3.8.tgz` | Yes | Yes |
+| `esbuild` | `0.28.2` | `https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz` | Yes | Yes |
+
+- **SheetJS `xlsx@0.18.5` NOT used**: Confirmed installed from official SheetJS CDN tarball `0.20.3` (zero npm SheetJS prototype-pollution/ReDoS advisories).
+
+### `npm audit --omit=dev` (Production)
+- **Exit code**: `0`
+- **Dependencies scanned**: `74` prod (`149` dev, `131` optional, `271` total)
+- **Vulnerabilities**: **0** (`critical: 0`, `high: 0`, `moderate: 0`, `low: 0`, `info: 0`)
+
+### `npm audit` (All Dependencies incl. devDependencies)
+- **Exit code**: `1`
+- **Vulnerabilities**: **3 affected packages** (`critical: 2`, `high: 0`, `moderate: 1`, `low: 0`, `info: 0`) — all **`dev: true` only**, fix available via `vitest@5.1.2` (`isSemVerMajor: true`):
+
+| Package | Severity | Direct | Advisory ID | CWE | CVSS | Affected Range | Title |
+|---------|----------|--------|-------------|-----|------|----------------|-------|
+| `tinypool` | `critical` | No (`vitest`) | `GHSA-5gmw-xhrv-c9v3` (`1241260`) | CWE-1321 | *not reported (`0`)* | `<=2.1.0` | Tinypool: Prototype Pollution gadget in worker options leads to Remote Code Execution |
+| `tinypool` | `critical` | No (`vitest`) | `GHSA-85c8-ppgw-ccpr` (`1241261`) | CWE-94, CWE-1321 | *not reported (`0`)* | `<2.1.2` | Tinypool: Prototype Pollution Gadget to RCE in `run()` options |
+| `@vitest/mocker` | `moderate` | No (`vitest`) | `GHSA-82fw-gwwq-j7x9` (`1193684`) | CWE-22 | `5.9` | `>=2.1.0 <4.1.11` | Vitest: Path Traversal / Arbitrary File Read via `@vitest/mocker` Redirect Mock |
+| `@vitest/mocker` | `moderate` | No (`vitest`) | `GHSA-qxg6-89mg-rqv8` (`1242767`) | CWE-94, CWE-116, CWE-306 | `4.7` | `>=2.1.0-beta.7 <4.1.12` | Vitest: Code injection via unauthenticated manual mock registration |
+| `vitest` | `critical` | Yes | `GHSA-82fw-gwwq-j7x9` (`1193683`) + transitive `tinypool`, `@vitest/mocker` | CWE-22 | `5.9` | `0.0.95 - 4.1.10` | Path Traversal / Arbitrary File Read via `@vitest/mocker` Redirect Mock (aggregated w/ `tinypool`) |
+
+---
+
+## 4. Positive Security Controls Verified
+
+- **Zero SQL Injection**: 100% parameterized prepared statements (`?`) across `src/server/db.ts` and `src/server/repository.ts`; card search runs in JS via NFC `.includes()` (no dynamic SQL `ORDER BY`, `WHERE`, or `LIKE` wildcard injection).
+- **Atomic SQLite Hardening**: `PRAGMA foreign_keys = ON`, `PRAGMA busy_timeout = 5000`, `PRAGMA journal_mode = WAL` (file mode), and `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` transactions for multi-step mutations. `data/` is gitignored (confirmed via `git check-ignore -v` and empty `git ls-files data/`).
+- **Zero Dangerous DOM/Code Sinks**: Static scan across all 64 files in `src/` and all 15 shadcn/ui primitives in `src/components/ui/` confirmed **zero** occurrences of `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, `eval(`, `new Function`, `javascript:`, `window.open`, `window.confirm`, `target="_blank"`, `renderToString`, `localStorage`, `sessionStorage`, `document.cookie`, `child_process`, `@ts-ignore`, `@ts-expect-error`, or TypeScript `any`.
+- **Safe KaTeX Rendering**: `src/components/MathText.tsx` uses DOM API `katex.render()` with `trust: false`, `throwOnError: false`, `strict: 'ignore'`, `maxSize: 10`, and cleanup (`el.textContent = ''`); XSS macros empirically confirmed neutral.
+- **ReDoS-Safe Cloze & Math Tokenizers**: `src/core/cloze.ts` escapes all regex metacharacters (`escapeRegExp`), caps auto-match terms at `120` chars, and uses a flat non-backtracking explicit cloze pattern `/\{\{([^{}]+)\}\}/g`. `src/core/math.ts` uses single-pass linear scanning (`O(n)`).
+- **Streaming Body Caps (Anti-Spoofed `Content-Length`)**: `readBodyBytesWithLimit()` in `src/server/http.ts` enforces `64 KB` JSON, `20 MB` backup, and `10 MB + 256 KB` multipart caps directly on the `ReadableStream` reader even when `Content-Length` is missing, non-numeric, or spoofed.
+- **Error Redaction & Download Hygiene**: Zero `console.*` calls in `src/`; all catch blocks return sanitized Vietnamese messages without stack traces, SQL errors, or filesystem paths. Export and backup routes emit `Content-Disposition: attachment` (CRLF/quote/semicolon/control-stripped + RFC 5987 `filename*=UTF-8''`), `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`.
+- **Prototype Pollution Defenses**: `parseJsonSafe()` uses a reviver rejecting `__proto__`, `constructor`, and `prototype`; `Map`/`Set` are used for sheet names, normalized terms, duplicate checks, tags, and daily counts; `validateColumnMapping` enforces field allowlist.
+- **Build & Sample Asset Hygiene**: `.next/static` contains `0` source maps (`.map` files). `public/` contains only `mau-tu-vung-co-khi-hang-khong.xlsx` (`39,652` bytes, 2 sheets, 15 + 10 = **25 entries**, **0 formulas**, `vba: false`; legacy sample file removed).
+- **Core Security Headers**: `poweredByHeader: false`, `serverExternalPackages: ['xlsx', 'node:sqlite']`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+- **All Mutating Endpoints Protected**: Verified `assertSameOrigin(request)` is invoked on every `POST`, `PATCH`, and `DELETE` route handler (`decks`, `decks/[id]`, `cards`, `cards/[id]`, `cards/[id]/reset`, `study/review`, `study/undo`, `settings`, `import/preview`, `import/commit`, `backup/restore`, `reset-seed`).

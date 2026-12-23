@@ -1,0 +1,154 @@
+# Báo cáo Review Vòng 1 (`reviewer-1`) — AeroMech Lexicon
+
+- **Ngày thực hiện**: 2026-12-23
+- **Vai trò**: Round 1 Senior Code & Functional Reviewer (`reviewer-1`)
+- **Phạm vi**: Toàn bộ `src/`, `scripts/`, `tests/`, `next.config.ts`, `tsconfig.json`, `postcss.config.mjs`, `components.json`, `vitest.config.ts`, `package.json`, `package-lock.json`, `public/mau-tu-vung-co-khi-hang-khong.xlsx`, đối chiếu với `AGENTS.md` và `docs/PLAN.md`.
+- **Phán quyết (Verdict)**: **`CHANGES_REQUESTED`**
+- **Thống kê phát hiện**: **P0: 0** · **P1: 2** · **P2: 9** · **P3: 4** (Tổng: 15 mục)
+
+---
+
+## 1. Kết quả lệnh kiểm chứng
+
+| Lệnh / Kiểm tra | Trạng thái | Ghi chú thực tế |
+|------------------|------------|-----------------|
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (exit 0)** | 0 lỗi TypeScript với `strict: true`, `noUncheckedIndexedAccess: true`, `noUnusedLocals: true`, `noUnusedParameters: true`. |
+| `npm test` | *Chưa chạy bởi `reviewer-1`* | Chạy song song bởi subagent `tester` — không chạy đồng thời để tránh xung đột tài nguyên theo phân công. |
+| `npm run build` | *Chưa chạy bởi `reviewer-1`* | Chạy song song bởi subagent `tester` sở hữu `.next` và `data/lexicon.db`. |
+| Kiểm tra lockfile (`package-lock.json`) | **PASS** | `next@16.5.3`, `react@19.3.1`, `katex@0.19.1`, `xlsx@0.20.3` cài từ tarball chính thức `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`. |
+| Quét mẫu cấm & di sản cũ (`src/`, `scripts/`, `tests/`) | **PASS** | 0 kết quả code cho `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `renderToString`, `eval(`, `new Function`, `window.confirm`, `localStorage`, `sessionStorage`, `wordFamily`, `word_family`, `mau-tu-vung-chuyen-anh`. (2 khớp từ `\bany\b` đều là văn bản tiếng Anh thường.) |
+| Kiểm tra ranh giới import | **PASS** | `src/core/*` không import `react`, `react-dom`, `next`, `katex`, `node:sqlite`. `src/components/*`, `src/hooks/*`, `src/utils/*` không import `@/server/*`, `node:sqlite`, `xlsx`. |
+| Kiểm tra tệp cấu hình cũ | **PASS** | Không tồn tại `middleware.ts`, `src/middleware.ts`, `proxy.ts`, `tailwind.config.js`, `tailwind.config.ts`. |
+| Kiểm tra `public/` | **PASS** | Chỉ có `mau-tu-vung-co-khi-hang-khong.xlsx` (39.652 bytes); file cũ đã được gỡ bỏ. |
+| Kiểm tra route API (`src/app/api/**`) | **PASS** | Toàn bộ 18 route handler khai báo `runtime = 'nodejs'`, `dynamic = 'force-dynamic'`, dùng `await context.params` (route động) và gọi `assertSameOrigin()` trên mọi `POST`/`PATCH`/`DELETE`. |
+
+---
+
+## 2. Danh sách phát hiện theo mức độ nghiêm trọng
+
+### P0 — Blocker (0)
+
+*Không phát hiện lỗi P0.*
+
+---
+
+### P1 — Major (2)
+
+#### `R1-01` — Thiếu migration schema SQLite cho DB cũ thiếu cột `formula`
+- **Vị trí**: `src/server/db.ts` (dòng 21–47, 125–128); thiếu test tương ứng trong `tests/repository.test.ts`.
+- **Đối chiếu kế hoạch**: `docs/PLAN.md` §4D và §7 (`REP-01..06`) yêu cầu rõ helper `migrateLegacySchema(db)` kiểm tra `PRAGMA table_info(cards)` và chạy `ALTER TABLE cards ADD COLUMN formula TEXT NOT NULL DEFAULT ''` nếu thiếu cột `formula`.
+- **Mô tả & tác động**: `openLexiconDatabase()` chỉ chạy `CREATE TABLE IF NOT EXISTS cards (... formula ...)`. Khi mở một file `data/lexicon.db` cũ (từ bản *Lexicon — Chuyên Anh* dùng `word_family` và chưa có `formula`), lệnh `CREATE TABLE IF NOT EXISTS` bỏ qua bảng cũ. Ngay sau đó `createLexiconRepository()` chuẩn bị `insertCardStmt` / `updateCardContentStmt` có cột `formula` và ném lỗi SQLite `no such column: formula`, làm sập toàn bộ `/` và API (`500`).
+- **Cách khắc phục đề xuất**:
+  1. Thêm hàm `migrateLegacySchema(db)` ngay sau `db.exec(SCHEMA_SQL)` trong `src/server/db.ts`:
+     ```ts
+     const cols = db.prepare('PRAGMA table_info(cards)').all() as Array<{ name?: unknown }>;
+     const hasFormula = cols.some((col) => col.name === 'formula');
+     if (!hasFormula) {
+       db.exec("ALTER TABLE cards ADD COLUMN formula TEXT NOT NULL DEFAULT ''");
+     }
+     ```
+  2. Bổ sung bài test trong `tests/repository.test.ts` tạo một SQLite DB tạm có bảng `cards` schema cũ (có `word_family`, thiếu `formula`), sau đó mở bằng `createLexiconRepository(tmpPath)` để xác nhận migration không mất dữ liệu và thêm được cột `formula`.
+
+#### `R1-02` — Phím tắt `A` (và nút phát âm ở chế độ Cloze) làm lộ đáp án trước khi lật thẻ
+- **Vị trí**: `src/components/StudySession.tsx` (dòng 282–286 và dòng 442).
+- **Tái hiện**:
+  1. Mở một phiên học, chuyển sang chế độ **Đảo chiều (Reverse)** hoặc **Cloze** khi **chưa** bấm *Hiện đáp án*.
+  2. Nhấn phím **`A`** → `onKeyDown` gọi `handlePronounce()` vô điều kiện và đọc to `currentCard.term`, làm lộ đáp án bằng âm thanh dù nút loa đã được ẩn ở chế độ Reverse (`effectiveMode !== 'reverse' || revealed`, dòng 442).
+  3. Ngoài ra, ở chế độ **Cloze**, dòng 442 vẫn hiển thị nút phát âm ngay cả trước khi lật đáp án.
+- **Cách khắc phục đề xuất**: Đồng nhất điều kiện cho cả nút loa (dòng 442) và phím tắt `A` (dòng 282):
+  - Chỉ hiển thị nút phát âm và cho phép phím `A` khi `effectiveMode === 'standard' || revealed`.
+
+---
+
+### P2 — Minor (9)
+
+#### `R1-03` — `ClozeText` không render công thức KaTeX nội tuyến `$...$` trong câu ví dụ
+- **Vị trí**: `src/components/ClozeText.tsx` (dòng 11–44); dữ liệu bị ảnh hưởng: `src/core/seed.ts` (dòng 64: `Mach number` có `$0.3$`), `scripts/generate-sample-xlsx.mjs` (dòng 276: `rocket thrust equation` có `$A_e$`; dòng 360: `Poisson's ratio` có `$0.30$ to $0.33$`).
+- **Tác động**: Các phân đoạn không phải chỗ trống (và chỗ trống khi đã mở đáp án) được xuất dưới dạng text thuần nên người học nhìn thấy nguyên chuỗi `$0.3$`, `$A_e$`, `$0.30$` thay vì ký hiệu toán KaTeX trên cả mặt trước chế độ Cloze lẫn mặt sau các chế độ khác.
+- **Cách khắc phục đề xuất**: Trong `ClozeText.tsx`, dùng `<MathText text={segment.text} />` cho các `segment` không phải chỗ trống (giữ nguyên `src/core/cloze.ts` thuần, không import KaTeX). Có thể kiểm tra thêm để tránh `{{cloze}}` nằm cắt ngang cặp `$...$`.
+
+#### `R1-04` — Chế độ Cloze ẩn hẳn `definitionEn` sau khi lật đáp án, và luôn hiện `meaningVi` gây lộ từ
+- **Vị trí**: `src/components/StudySession.tsx` (dòng 504 và dòng 534–550).
+- **Tác động**:
+  1. Dòng 534 chỉ render `meaningVi` và `definitionEn` khi `effectiveMode === 'standard'`, khiến **chế độ Cloze không bao giờ hiện `definitionEn`** (kèm công thức KaTeX nội tuyến) ngay cả sau khi người học đã mở đáp án.
+  2. Dòng 504 luôn hiện `Gợi ý: {currentCard.meaningVi}` ngay dưới ô Cloze. Với các thuật ngữ đồng gốc/tên riêng như `Reynolds number` (*số Reynolds*), `Mach number` (*số Mach*), `Bernoulli's principle` (*nguyên lý Bernoulli*), `Tsiolkovsky rocket equation`, `Carnot thermal efficiency`, `Brayton cycle`, `entropy`, gợi ý này trực tiếp tiết lộ từ cần điền.
+- **Cách khắc phục đề xuất**: Hiển thị `definitionEn` (qua `<MathText />`) trong khối đáp án của cả chế độ `cloze` khi `revealed === true`; cân nhắc đưa `Gợi ý: meaningVi` sau nút bật/tắt gọn (*Hiện gợi ý*) hoặc mặc định ẩn ở chế độ Cloze.
+
+#### `R1-05` — `POST /api/backup/restore` không cập nhật lại cookie SSR `lexicon_theme`
+- **Vị trí**: `src/app/api/backup/restore/route.ts` (dòng 20–28).
+- **Tác động**: `PATCH /api/settings` đồng bộ `settings.theme` sang cookie `lexicon_theme` để `layout.tsx` gắn sẵn `class="dark"` ngay lúc SSR. Tuy nhiên `POST /api/backup/restore` chỉ ghi SQLite mà không cập nhật cookie này, nên khi khôi phục một bản sao lưu có `theme` khác với hiện tại, lần tải lại trang kế tiếp sẽ bị nháy (FOUC) theo theme cũ trước khi client đồng bộ lại.
+- **Cách khắc phục đề xuất**: Trên `NextResponse` trả về của `POST /api/backup/restore`, gọi `response.cookies.set(THEME_COOKIE_NAME, validated.value.state.settings.theme, { path: '/', maxAge: 31_536_000, sameSite: 'lax', httpOnly: false })` giống `src/app/api/settings/route.ts`.
+
+#### `R1-06` — `autoMapColumns` ánh xạ nhầm `"Meaning (EN)"` sang `meaningVi` và bỏ sót `"Definition (EN)"`
+- **Vị trí**: `src/core/excel.ts` (dòng 277–296).
+- **Tái hiện**:
+  - `normalizeHeader('Meaning (EN)')` → `'meaning en'`: không khớp quy tắc `definitionEn` (`/\benglish\s+meaning\b/`), lại khớp quy tắc `meaningVi` (`/\bmeaning(\s+vi|\s+vn)?\b/` không có neo kết thúc / negative lookahead).
+  - `normalizeHeader('Definition (EN)')` → `'definition en'`: không khớp `/^definition$/` lẫn `/\bdef\s*(en|eng)\b/` → trả về `null`.
+- **Cách khắc phục đề xuất**: Thêm `/\bdefinition\s*(en|eng|english)\b/` và `/\bmeaning\s*(en|eng|english)\b/` vào `definitionEn`; thêm `(?!\s+(?:en|eng|english)\b)` vào pattern `meaning` của `meaningVi`. Bổ sung case kiểm thử vào `tests/excel.test.ts`.
+
+#### `R1-07` — Nút đổi giao diện ở `AppHeader` hiển thị sai icon và không tác dụng khi `theme === 'system'` trên OS dark mode
+- **Vị trí**: `src/components/AppHeader.tsx` (dòng 46) và `src/components/LexiconApp.tsx` (dòng 59).
+- **Tác động**: Khi người dùng chọn `Theo hệ thống` trong Settings và hệ điều hành đang dùng Dark mode, giao diện hiển thị tối nhưng `theme === 'dark'` trả về `false` → header vẫn hiện icon Mặt trăng (*Chuyển sang giao diện tối*), và bấm nút lại gọi `updateSettings({ theme: 'dark' })` khiến màn hình không đổi sáng.
+- **Cách khắc phục đề xuất**: Theo dõi `resolvedTheme: 'light' | 'dark'` (dựa vào `matchMedia('(prefers-color-scheme: dark)')` khi `theme === 'system'`) trong `useLexiconApi`, truyền `isDark` thực tế cho `AppHeader` và đảo theo `resolvedTheme` trong `handleToggleTheme`.
+
+#### `R1-08` — `CardBrowser` thiếu cơ chế bỏ qua response cũ (stale request race) khi đổi bộ lọc nhanh
+- **Vị trí**: `src/components/CardBrowser.tsx` (dòng 90–114).
+- **Tác động**: Đổi nhanh bộ thẻ / trạng thái / từ khóa tạo ra các yêu cầu `fetchCards(filters)` chồng lấp nhau mà không có `AbortController` hay sequence ID. Nếu response cũ về chậm hơn response mới, bảng sẽ hiển thị nhầm kết quả của bộ lọc cũ.
+- **Cách khắc phục đề xuất**: Dùng `const reqIdRef = useRef(0)` tăng mỗi lần gọi `loadCards()` và chỉ gọi `setCards(result)` khi `reqId === reqIdRef.current` (hoặc truyền `AbortSignal` tới `fetch`).
+
+#### `R1-09` — `resetCardProgress` vẫn để `review_logs` cũ có thể bị Undo khôi phục ngược lại; `undoLastReview` với `logId` cũ có thể ghi đè snapshot
+- **Vị trí**: `src/server/repository.ts` (dòng 640–660 và dòng 734–800).
+- **Tác động**:
+  1. Khi người dùng bấm **Đặt lại SRS** trong `CardBrowser` (đưa thẻ về `new`), `review_logs` của thẻ đó vẫn giữ nguyên. Sau đó vào `StudySession` bấm **Hoàn tác**, Undo khôi phục lại trạng thái trước lượt ôn cuối (vô tình hủy bỏ thao tác đặt lại thủ công).
+  2. Nếu client gọi thẳng `POST /api/study/undo` kèm một `logId` không phải mới nhất của thẻ đó, hàm khôi phục snapshot cũ và chỉ xóa log cũ, để lại các log mới hơn phía trên với `prevSnapshot` lệch trạng thái.
+- **Cách khắc phục đề xuất**: Trong `undoLastReview`, nếu có `options.logId` thì kiểm tra log đó là log mới nhất của `card_id` (từ chối nếu không khớp). Với `resetCardProgress`, cân nhắc thêm cờ/mốc thời gian vô hiệu hóa undo (hoặc lọc bỏ khỏi `getLatestUndo` những log có `reviewed_at < card.updated_at` khi vừa reset) trong khi vẫn bảo toàn lịch sử heatmap.
+
+#### `R1-10` — `MathText.tsx` gắn `aria-label` trên thẻ `<span>` không có `role` bao quanh MathML của KaTeX
+- **Vị trí**: `src/components/MathText.tsx` (dòng 41–46).
+- **Tác động**: Theo ARIA 1.2, `aria-label` trên phần tử generic (`<span>` không `role`) thường bị trình đọc màn hình bỏ qua, hoặc nếu được đọc lại có thể che khuất cây `.katex-mathml` chuẩn mà KaTeX tự sinh.
+- **Cách khắc phục đề xuất**: Gỡ `aria-label={expr}` trên thẻ `<span>` generic để KaTeX `.katex-mathml` tự đảm nhiệm khả năng tiếp cận (hoặc gắn `role="math"` có kiểm chứng kèm ẩn nhánh `.katex-html` khỏi trình đọc màn hình).
+
+#### `R1-11` — Cặp màu light-mode `--rating-hard` / `--rating-good` trên `--bg-subtle` đạt dưới ngưỡng WCAG AA 4.5:1
+- **Vị trí**: `src/app/globals.css` (dòng 62, 73, 75).
+- **Số liệu tính trực tiếp (WCAG relative luminance)**:
+  - `#b45309` (`--rating-hard`) trên `#f0ece3` (`--bg-subtle`) = **4.26:1** (`< 4.5:1`).
+  - `#15803d` (`--rating-good`) trên `#f0ece3` (`--bg-subtle`) = **4.25:1** (`< 4.5:1`).
+  - Ghi nhận: tại các vị trí hiện tại (`bg-subtle/50` trên `#ffffff` ≈ `#f8f6f1` cho 4.65:1 / 4.64:1; `Badge` dùng `*-soft` cho 4.84:1 / 4.79:1) vẫn vừa đủ qua ngưỡng 4.5:1, nhưng khoảng dự phòng rất mỏng và bất kỳ text `text-hard` / `text-good` nào đặt trực tiếp trên `bg-subtle` sẽ rớt chuẩn AA.
+- **Cách khắc phục đề xuất**: Làm đậm nhẹ light-mode `--rating-hard` (vd. `#9a4606`, ~5.3:1 trên `#f0ece3`) và `--rating-good` (vd. `#166534`, ~6.2:1 trên `#f0ece3`).
+
+---
+
+### P3 — Suggestion (4)
+
+#### `R1-12` — Kiểm tra trước `ws['!ref']` trước khi gọi `XLSX.utils.sheet_to_json`
+- **Vị trí**: `src/core/excel.ts` (dòng 150–162).
+- Nếu file `.xlsx` lỡ định dạng kéo dài cả cột tới dòng `1.048.576`, `sheet_to_json` sẽ duyệt toàn bộ ma trận trước khi kiểm tra `MAX_ROWS_PER_SHEET`. Có thể giải mã `ws['!ref']` trước để từ chối sớm. Đồng thời lưu ý dòng tiêu đề đang tính gộp vào giới hạn `10.000` (tức 10.000 dòng dữ liệu + 1 dòng tiêu đề = 10.001 bị từ chối).
+
+#### `R1-13` — Thiếu alias `math` cho cột `formula` và thiếu `ipa`/`pos` trong từ khóa tìm kiếm
+- **Vị trí**: `src/core/excel.ts` (dòng 343–352, so với `docs/PLAN.md` §4E) và `src/server/repository.ts` (dòng 538–552).
+- Cân nhắc thêm `/\bmath\b/` vào `HEADER_RULES` của `formula`, và đưa `card.ipa`, `card.pos` vào `haystack` tìm kiếm của `listCards`.
+
+#### `R1-14` — Cải thiện nhỏ cho nội dung mẫu và hiển thị xem trước `formula`
+- **Vị trí**: `src/core/seed.ts` (dòng 232: `entropy` có `meaningVi: 'entropy (...)'` tự lộ thuật ngữ tiếng Anh ở chế độ Reverse); `src/components/CardBrowser.tsx` (dòng 301: chỉ hiện nhãn `Công thức` thay vì snippet/tooltip); `src/components/ImportWizard.tsx` (dòng 562: bảng xem trước 10 dòng chỉ hiện `term` và `meaningVi`, chưa hiện cột `formula` đã ánh xạ).
+
+#### `R1-15` — Dọn dẹp nhỏ, đồng bộ tài liệu và bổ sung test biên
+- Đồng bộ tên hàm trong `docs/PLAN.md` §4B (`parseMathSegments`/`extractFormulaExpression`/`MAX_LATEX_LENGTH`) với code thực tế (`tokenizeMathText`/`normalizeFormulaInput`/`MAX_MATH_EXPR_LENGTH`), và tên file backup (`aeromech-lexicon-backup-YYYY-MM-DD.json`).
+- `src/components/SettingsModal.tsx` (dòng 116): dùng hằng `MAX_BACKUP_BYTES` từ `@/core/types` thay cho `20 * 1024 * 1024`.
+- `src/server/repository.ts` (`getBootstrap`, dòng 429): tránh gọi `listAllRawCards()` hai lần trong cùng một snapshot (truyền mảng `allCards` đã nạp vào hàm tính nội bộ).
+- `src/app/api/import/commit/route.ts` (dòng 49–58): nếu client gửi trực tiếp `deckId: '__new__'` kèm `newDeckName` rỗng, trả `400` rõ ràng thay vì rơi xuống `getDeck('__new__')` (`404`).
+- `src/core/excel.ts` (dòng 594–627): với `strategy === 'update'`, nếu DB đã có nhiều thẻ trùng từ (do lần nhập `keep` trước đó), `existingByNorm` chỉ cập nhật bản ghi cuối cùng.
+- `src/components/CardBrowser.tsx` (dòng 84): bọc `deckNamesById` bằng `useMemo`.
+- `src/components/MathText.tsx` (`FormulaBlock`): với biểu thức ghép kiểu `$a$ + $b$`, `normalizeFormulaInput` giữ nguyên dấu `$` khiến KaTeX báo lỗi cú pháp nhẹ — có thể ủy quyền sang `MathText` nếu phát hiện dấu `$` bên trong.
+- Mở rộng test biên: `tests/srs.test.ts` (nhánh `Hard` ở step 1 `15m`, `relearning` rating `1/2/4`, clamp `MAX_INTERVAL_DAYS = 3650`); `tests/repository.test.ts` (undo bền vững qua 2 handle SQLite file tạm WAL + migration `R1-01`).
+
+---
+
+## 3. Hạng mục đạt chuẩn (Passed Cleanly)
+
+- **Kiến trúc Next.js 16 & Tailwind v4**: App Router sạch, `serverExternalPackages: ['xlsx', 'node:sqlite']`, `cookies()` async, `@import "tailwindcss"`, `@custom-variant dark`, `@theme inline`, không `tailwind.config.js`, không `middleware.ts`.
+- **shadcn/ui & Framer Motion**: 15 primitive Radix trong `src/components/ui/*` (dùng `Dialog`/`AlertDialog` qua `ConfirmDialog`, không `window.confirm`), bọc toàn ứng dụng bằng `<MotionConfig reducedMotion="user">`.
+- **Theme SSR không FOUC**: Lưu DB `settings.theme` + cookie `lexicon_theme` (`SameSite=Lax`, `Path=/`, `Max-Age=31536000`), đọc bằng `await cookies()` tại `layout.tsx`, không inline `<script>`, không `localStorage`.
+- **KaTeX an toàn**: `katex.render()` DOM API thuần, `trust: false`, `throwOnError: false`, `strict: 'ignore'`, `maxSize: 10`, `maxExpand: 1000`, `MAX_MATH_EXPR_LENGTH = 500`, container `overflow-x-auto` chống tràn ngang 375px, import `katex/dist/katex.min.css`.
+- **SQLite & Bảo mật**: Prepared statements `?` 100%, `PRAGMA foreign_keys = ON`, `busy_timeout = 5000`, `WAL`, giao dịch `BEGIN IMMEDIATE`/`COMMIT`/`ROLLBACK` cho mọi ghi nhiều bước (bao gồm `commitImport` đối chiếu live DB trong transaction và rollback deck mới khi lỗi), `assertSameOrigin` trên mọi mutation, `readBodyBytesWithLimit` chống chunked DoS, `parseJsonSafe` chặn prototype pollution, `makeContentDisposition` khử CRLF/quotes.
+- **Động cơ SM-2 & Hàng đợi**: Xác định (`now` tường minh), learning `[1, 10]` phút, relearning `[10]` phút, ease floor `1.30`, clamp `intervalDays <= 3650`, mốc nửa đêm địa phương `addLocalDaysStartMs` an toàn DST/23:55, ưu tiên hàng đợi `learning > review > new`, đếm hạn mức ngày theo `prevState`, cảnh báo leech `lapses >= 8`, 3 màn hình hoàn tất phiên học phân biệt rõ ràng.
+- **Excel & File mẫu**: SheetJS `0.20.3` chính thức, tắt `cellFormula`/`cellHTML`/`cellStyles`, giải mã CSV UTF-8 có/không BOM, chống formula injection (`=`, `+`, `-`, `@`, `\t`, `\r` và khoảng trắng đầu), `skip`/`update`/`keep` bảo toàn SRS & trường trống khi `update`, `public/mau-tu-vung-co-khi-hang-khong.xlsx` gồm 2 sheet / 25 thuật ngữ (15 + 10) với công thức LaTeX khớp `scripts/generate-sample-xlsx.mjs` và `tests/excel.test.ts`.
