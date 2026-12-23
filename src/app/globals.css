@@ -1,0 +1,170 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-ink: var(--text-primary);
+  --color-muted: var(--text-secondary);
+  --color-line: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-contrast: var(--accent-contrast);
+  --color-accent-soft: var(--accent-soft);
+
+  --color-again: var(--rating-again);
+  --color-again-soft: var(--rating-again-soft);
+  --color-hard: var(--rating-hard);
+  --color-hard-soft: var(--rating-hard-soft);
+  --color-good: var(--rating-good);
+  --color-good-soft: var(--rating-good-soft);
+  --color-easy: var(--rating-easy);
+  --color-easy-soft: var(--rating-easy-soft);
+
+  --color-heat-0: var(--heat-0);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
+
+  /* shadcn/ui semantic aliases bound to Editorial Scholarly Studio tokens */
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--text-primary);
+  --color-card: var(--bg-surface);
+  --color-card-foreground: var(--text-primary);
+  --color-popover: var(--bg-surface);
+  --color-popover-foreground: var(--text-primary);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-contrast);
+  --color-secondary: var(--bg-subtle);
+  --color-secondary-foreground: var(--text-primary);
+  --color-muted-foreground: var(--text-secondary);
+  --color-destructive: var(--rating-again);
+  --color-destructive-foreground: #ffffff;
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--focus-ring);
+
+  --font-serif: 'Lora', Georgia, serif;
+  --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  --font-ipa: 'Inter', 'Noto Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --shadow-card: 0 1px 2px rgba(26, 29, 33, 0.04), 0 8px 24px -12px rgba(26, 29, 33, 0.12);
+  --shadow-card-dark: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 28px -12px rgba(0, 0, 0, 0.55);
+}
+
+:root {
+  --bg-canvas: #f8f6f1;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f0ece3;
+  --text-primary: #1a1d21;
+  --text-secondary: #525b66;
+  --border: #e5e0d6;
+  --accent: #1e3a5f;
+  --accent-hover: #172e4c;
+  --accent-contrast: #ffffff;
+  --accent-soft: #ebf0f6;
+
+  --rating-again: #b91c1c;
+  --rating-again-soft: #fef2f2;
+  --rating-hard: #b45309;
+  --rating-hard-soft: #fffbeb;
+  --rating-good: #15803d;
+  --rating-good-soft: #f0fdf4;
+  --rating-easy: #1d4ed8;
+  --rating-easy-soft: #eff6ff;
+
+  --heat-0: #ebe6dc;
+  --heat-1: #bfd3e4;
+  --heat-2: #7fa6c7;
+  --heat-3: #3f6e99;
+  --heat-4: #1e3a5f;
+
+  --focus-ring: #1e3a5f;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-canvas: #0f1419;
+  --bg-surface: #182028;
+  --bg-subtle: #202b36;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --border: #27323e;
+  --accent: #7fb3d5;
+  --accent-hover: #9bc5e0;
+  --accent-contrast: #0f1419;
+  --accent-soft: #1b2d3e;
+
+  --rating-again: #fca5a5;
+  --rating-again-soft: #3b181c;
+  --rating-hard: #fcd34d;
+  --rating-hard-soft: #3a2a10;
+  --rating-good: #86efac;
+  --rating-good-soft: #132f21;
+  --rating-easy: #93c5fd;
+  --rating-easy-soft: #172540;
+
+  --heat-0: #202b36;
+  --heat-1: #23425c;
+  --heat-2: #346082;
+  --heat-3: #5088b2;
+  --heat-4: #7fb3d5;
+
+  --focus-ring: #7fb3d5;
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    overflow-x: hidden;
+  }
+
+  body {
+    min-height: 100vh;
+    background-image: radial-gradient(circle at 50% 0%, rgba(30, 58, 95, 0.035), transparent 52%);
+  }
+
+  .dark body {
+    background-image: radial-gradient(circle at 50% 0%, rgba(127, 179, 213, 0.05), transparent 52%);
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.katex {
+  color: inherit;
+  font-size: 1.04em;
+}
+
+.katex-display {
+  margin: 0.2rem 0;
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

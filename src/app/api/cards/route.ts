@@ -1,0 +1,72 @@
+import { NextResponse } from 'next/server';
+import type { CardFilters, CardState } from '@/core/types';
+import { MAX_JSON_BODY_BYTES } from '@/core/types';
+import { validateCardCreate, validateId } from '@/core/validation';
+import { apiError, assertSameOrigin, readJsonBody } from '@/server/http';
+import { getRepository, RepositoryError } from '@/server/repository';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const VALID_STATES: ReadonlySet<string> = new Set(['new', 'learning', 'review', 'relearning']);
+
+export async function GET(request: Request): Promise<NextResponse> {
+  try {
+    const url = new URL(request.url);
+    const filters: CardFilters = {};
+
+    const deckIdParam = url.searchParams.get('deckId');
+    if (deckIdParam && deckIdParam !== 'all') {
+      const idRes = validateId(deckIdParam, 'Mã bộ thẻ');
+      if (!idRes.ok) return apiError(400, idRes.error);
+      filters.deckId = idRes.value;
+    }
+
+    const stateParam = url.searchParams.get('state');
+    if (stateParam && stateParam !== 'all') {
+      if (!VALID_STATES.has(stateParam)) {
+        return apiError(400, 'Trạng thái lọc thẻ không hợp lệ.');
+      }
+      filters.state = stateParam as CardState;
+    }
+
+    const searchParam = url.searchParams.get('search');
+    if (searchParam) {
+      filters.search = searchParam.slice(0, 200);
+    }
+
+    const leechParam = url.searchParams.get('leech');
+    if (leechParam === '1' || leechParam === 'true') {
+      filters.leech = true;
+    }
+
+    const tagParam = url.searchParams.get('tag');
+    if (tagParam && tagParam !== 'all') {
+      filters.tag = tagParam.slice(0, 80);
+    }
+
+    const cards = getRepository().listCards(filters);
+    return NextResponse.json({ cards, total: cards.length });
+  } catch {
+    return apiError(500, 'Không thể tải danh sách thẻ.');
+  }
+}
+
+export async function POST(request: Request): Promise<NextResponse> {
+  const originError = assertSameOrigin(request);
+  if (originError) return originError;
+
+  const body = await readJsonBody(request, MAX_JSON_BODY_BYTES);
+  if (!body.ok) return body.response;
+
+  const validated = validateCardCreate(body.value);
+  if (!validated.ok) return apiError(400, validated.error);
+
+  try {
+    const card = getRepository().createCard(validated.value, Date.now());
+    return NextResponse.json({ card }, { status: 201 });
+  } catch (err) {
+    if (err instanceof RepositoryError) return apiError(err.status, err.message);
+    return apiError(500, 'Không thể tạo thẻ từ vựng mới.');
+  }
+}

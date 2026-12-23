@@ -1,0 +1,290 @@
+export type CardState = 'new' | 'learning' | 'review' | 'relearning';
+export type Rating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
+export type StudyMode = 'standard' | 'reverse' | 'cloze';
+export type ThemeMode = 'light' | 'dark' | 'system';
+export type PronunciationAccent = 'en-GB' | 'en-US';
+export type DuplicateStrategy = 'skip' | 'update' | 'keep';
+
+export type CardFieldKey =
+  | 'term'
+  | 'ipa'
+  | 'pos'
+  | 'meaningVi'
+  | 'definitionEn'
+  | 'formula'
+  | 'example'
+  | 'collocations'
+  | 'synonyms'
+  | 'antonyms'
+  | 'notes'
+  | 'tags';
+
+export interface SrsState {
+  state: CardState;
+  easeFactor: number;
+  intervalDays: number;
+  reps: number;
+  lapses: number;
+  stepIndex: number;
+  dueAt: number;
+  lastReviewedAt: number | null;
+}
+
+export interface Card {
+  id: string;
+  deckId: string;
+  term: string;
+  ipa: string;
+  pos: string;
+  meaningVi: string;
+  definitionEn: string;
+  formula: string;
+  example: string;
+  collocations: string;
+  synonyms: string;
+  antonyms: string;
+  notes: string;
+  tags: string[];
+  suspended: boolean;
+  srs: SrsState;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Deck {
+  id: string;
+  name: string;
+  description: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ReviewLogSnapshot {
+  state: CardState;
+  easeFactor: number;
+  intervalDays: number;
+  reps: number;
+  lapses: number;
+  stepIndex: number;
+  dueAt: number;
+  lastReviewedAt: number | null;
+  updatedAt: number;
+}
+
+export interface ReviewLog {
+  id: string;
+  cardId: string;
+  deckId: string;
+  rating: Rating;
+  reviewedAt: number;
+  dayKey: string;
+  prevState: CardState;
+  prevSnapshot: ReviewLogSnapshot;
+  newState: CardState;
+  newIntervalDays: number;
+}
+
+export interface StudySettings {
+  dailyNewLimit: number;
+  dailyReviewLimit: number;
+  accent: PronunciationAccent;
+  theme: ThemeMode;
+  defaultStudyMode: StudyMode;
+}
+
+export interface AppState {
+  schemaVersion: 1;
+  decks: Deck[];
+  cards: Card[];
+  reviewLogs: ReviewLog[];
+  settings: StudySettings;
+}
+
+export interface UndoSummary {
+  logId: string;
+  cardId: string;
+  deckId: string;
+  term: string;
+  rating: Rating;
+}
+
+export interface CardContentInput {
+  term: string;
+  ipa?: string;
+  pos?: string;
+  meaningVi: string;
+  definitionEn?: string;
+  formula?: string;
+  example?: string;
+  collocations?: string;
+  synonyms?: string;
+  antonyms?: string;
+  notes?: string;
+  tags?: string[];
+}
+
+export interface DeckStats {
+  total: number;
+  dueNow: number;
+  learningDue: number;
+  reviewDue: number;
+  newCount: number;
+  mastered: number;
+  suspended: number;
+  leechCount: number;
+}
+
+export interface DeckWithStats extends Deck {
+  stats: DeckStats;
+}
+
+export interface DailyProgress {
+  dayKey: string;
+  newStudied: number;
+  reviewsStudied: number;
+  totalStudied: number;
+  newLimit: number;
+  reviewLimit: number;
+  remainingNew: number;
+  remainingReviews: number;
+}
+
+export interface HeatmapDay {
+  dayKey: string;
+  count: number;
+  level: 0 | 1 | 2 | 3 | 4;
+  isToday: boolean;
+  isFuture: boolean;
+}
+
+export interface StatsSummary {
+  daily: DailyProgress;
+  streak: number;
+  heatmap: HeatmapDay[];
+  totalCards: number;
+  totalDue: number;
+}
+
+export interface StudyQueueResult {
+  queue: Card[];
+  learningDueCount: number;
+  reviewDueCount: number;
+  newAvailableCount: number;
+  pendingLearningCards: number;
+  nextLearningDueAt: number | null;
+  limitReachedNew: boolean;
+  limitReachedReview: boolean;
+  daily: DailyProgress;
+}
+
+export interface BootstrapSnapshot {
+  decks: DeckWithStats[];
+  stats: StatsSummary;
+  settings: StudySettings;
+  allTags: string[];
+  latestUndo: UndoSummary | null;
+  serverNow: number;
+}
+
+export interface CardFieldMeta {
+  key: CardFieldKey;
+  labelVi: string;
+  required: boolean;
+  exportHeader: string;
+}
+
+export type ColumnMapping = Array<CardFieldKey | null>;
+
+export type ImportRowStatus =
+  | 'valid'
+  | 'invalid'
+  | 'duplicate-existing'
+  | 'duplicate-in-file';
+
+export interface ImportPreviewRow {
+  rowNumber: number;
+  status: ImportRowStatus;
+  reason?: string;
+  rawValues: string[];
+  data: Partial<CardContentInput>;
+}
+
+export interface ImportPreviewCounts {
+  total: number;
+  valid: number;
+  invalid: number;
+  duplicateExisting: number;
+  duplicateInFile: number;
+}
+
+export interface ImportPreviewResult {
+  counts: ImportPreviewCounts;
+  sampleRows: ImportPreviewRow[];
+  hasRequiredMapping: boolean;
+  missingRequiredFields: Array<'term' | 'meaningVi'>;
+}
+
+export interface ImportPreviewResponse {
+  fileName: string;
+  sheetNames: string[];
+  selectedSheet: string;
+  hasHeader: boolean;
+  headers: string[];
+  rawHeaders: string[];
+  mapping: ColumnMapping;
+  truncatedCellCount: number;
+  preview: ImportPreviewResult;
+}
+
+export interface ImportCommitResult {
+  deck: DeckWithStats;
+  insertedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  invalidCount: number;
+  truncatedCellCount: number;
+}
+
+export interface CardFilters {
+  deckId?: string;
+  search?: string;
+  state?: CardState;
+  leech?: boolean;
+  tag?: string;
+}
+
+export const SCHEMA_VERSION = 1 as const;
+export const LEECH_THRESHOLD = 8;
+export const THEME_COOKIE_NAME = 'lexicon_theme';
+export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+export const MAX_ROWS_PER_SHEET = 10_000;
+export const MAX_COLUMNS_PER_SHEET = 100;
+export const MAX_CELL_LENGTH = 2_000;
+export const MAX_TAGS_PER_CARD = 20;
+export const MAX_TAG_LENGTH = 60;
+export const MAX_JSON_BODY_BYTES = 64 * 1024;
+export const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
+export const PREVIEW_ROW_LIMIT = 10;
+
+export const DEFAULT_SETTINGS: StudySettings = {
+  dailyNewLimit: 20,
+  dailyReviewLimit: 200,
+  accent: 'en-GB',
+  theme: 'light',
+  defaultStudyMode: 'standard',
+};
+
+export const CARD_FIELD_META: ReadonlyArray<CardFieldMeta> = [
+  { key: 'term', labelVi: 'Thuật ngữ / Cụm từ *', required: true, exportHeader: 'Thuật ngữ' },
+  { key: 'ipa', labelVi: 'Phiên âm (IPA)', required: false, exportHeader: 'Phiên âm (IPA)' },
+  { key: 'pos', labelVi: 'Từ loại / Phân loại', required: false, exportHeader: 'Từ loại' },
+  { key: 'meaningVi', labelVi: 'Nghĩa tiếng Việt *', required: true, exportHeader: 'Nghĩa tiếng Việt' },
+  { key: 'definitionEn', labelVi: 'Định nghĩa tiếng Anh', required: false, exportHeader: 'Định nghĩa tiếng Anh' },
+  { key: 'formula', labelVi: 'Công thức / Phương trình', required: false, exportHeader: 'Công thức' },
+  { key: 'example', labelVi: 'Câu ví dụ', required: false, exportHeader: 'Ví dụ' },
+  { key: 'collocations', labelVi: 'Cụm từ đi kèm / Thuật ngữ liên quan', required: false, exportHeader: 'Cụm từ đi kèm' },
+  { key: 'synonyms', labelVi: 'Đồng nghĩa', required: false, exportHeader: 'Đồng nghĩa' },
+  { key: 'antonyms', labelVi: 'Trái nghĩa', required: false, exportHeader: 'Trái nghĩa' },
+  { key: 'notes', labelVi: 'Ghi chú / Đơn vị / Tham chiếu', required: false, exportHeader: 'Ghi chú / Đơn vị' },
+  { key: 'tags', labelVi: 'Học phần / Thẻ phân loại', required: false, exportHeader: 'Học phần / Tags' },
+];

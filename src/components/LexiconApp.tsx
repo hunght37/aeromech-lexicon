@@ -1,0 +1,167 @@
+'use client';
+
+import { useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { AppHeader, type AppView } from '@/components/AppHeader';
+import { CardBrowser } from '@/components/CardBrowser';
+import { DeckDashboard } from '@/components/DeckDashboard';
+import { ImportWizard } from '@/components/ImportWizard';
+import { SettingsModal } from '@/components/SettingsModal';
+import { StudySession } from '@/components/StudySession';
+import { ToastHost } from '@/components/ToastHost';
+import type { BootstrapSnapshot } from '@/core/types';
+import { useLexiconApi } from '@/hooks/useLexiconApi';
+
+interface LexiconAppProps {
+  initialBootstrap: BootstrapSnapshot;
+}
+
+export function LexiconApp({ initialBootstrap }: LexiconAppProps): React.JSX.Element {
+  const api = useLexiconApi(initialBootstrap);
+  const [activeView, setActiveView] = useState<AppView>('decks');
+  const [studyDeckId, setStudyDeckId] = useState<string | null>(null);
+  const [browserDeckId, setBrowserDeckId] = useState<string>('all');
+  const [importDeckId, setImportDeckId] = useState<string | undefined>(undefined);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const studyDeck = studyDeckId ? api.decks.find((d) => d.id === studyDeckId) ?? null : null;
+
+  function handleNavigate(view: Exclude<AppView, 'study'>): void {
+    setActiveView(view);
+    if (view !== 'decks') setStudyDeckId(null);
+    if (view === 'decks') {
+      void api.refreshBootstrap().catch(() => {});
+    }
+  }
+
+  function handleStartStudy(deckId: string): void {
+    setStudyDeckId(deckId);
+    setActiveView('study');
+  }
+
+  function handleExitStudy(): void {
+    setStudyDeckId(null);
+    setActiveView('decks');
+    void api.refreshBootstrap().catch(() => {});
+  }
+
+  function handleOpenBrowser(deckId: string): void {
+    setBrowserDeckId(deckId);
+    setActiveView('browser');
+  }
+
+  function handleOpenImport(deckId?: string): void {
+    setImportDeckId(deckId);
+    setActiveView('import');
+  }
+
+  function handleToggleTheme(): void {
+    const nextTheme = api.settings.theme === 'dark' ? 'light' : 'dark';
+    void api
+      .updateSettings({ theme: nextTheme })
+      .then(() => {
+        api.pushToast(
+          nextTheme === 'dark' ? 'Đã bật giao diện tối.' : 'Đã bật giao diện sáng.',
+          'info',
+        );
+      })
+      .catch((err) => {
+        api.pushToast(
+          err instanceof Error ? err.message : 'Không thể đổi giao diện.',
+          'error',
+        );
+      });
+  }
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen flex flex-col">
+        <AppHeader
+          activeView={activeView}
+          theme={api.settings.theme}
+          totalDue={api.stats.totalDue}
+          onNavigate={handleNavigate}
+          onToggleTheme={handleToggleTheme}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeView === 'study' && studyDeck ? `study-${studyDeck.id}` : activeView}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {activeView === 'study' && studyDeck ? (
+                <StudySession
+                  deck={studyDeck}
+                  defaultMode={api.settings.defaultStudyMode}
+                  accent={api.settings.accent}
+                  fetchStudyQueue={api.fetchStudyQueue}
+                  submitReview={api.submitReview}
+                  undoLastReview={api.undoLastReview}
+                  onExit={handleExitStudy}
+                  onToast={api.pushToast}
+                />
+              ) : activeView === 'browser' ? (
+                <CardBrowser
+                  decks={api.decks}
+                  allTags={api.allTags}
+                  initialDeckId={browserDeckId}
+                  fetchCards={api.fetchCards}
+                  createCard={api.createCard}
+                  updateCard={api.updateCard}
+                  deleteCard={api.deleteCard}
+                  resetCard={api.resetCard}
+                  onToast={api.pushToast}
+                />
+              ) : activeView === 'import' ? (
+                <ImportWizard
+                  decks={api.decks}
+                  {...(importDeckId ? { initialDeckId: importDeckId } : {})}
+                  previewImport={api.previewImport}
+                  commitImport={api.commitImport}
+                  onImportDone={(deckId) => {
+                    setBrowserDeckId(deckId);
+                    setActiveView('browser');
+                  }}
+                  onToast={api.pushToast}
+                />
+              ) : (
+                <DeckDashboard
+                  decks={api.decks}
+                  stats={api.stats}
+                  onStartStudy={handleStartStudy}
+                  onOpenBrowser={handleOpenBrowser}
+                  onOpenImport={handleOpenImport}
+                  onCreateDeck={api.createDeck}
+                  onUpdateDeck={api.updateDeck}
+                  onDeleteDeck={api.deleteDeck}
+                  onToast={api.pushToast}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+
+        <footer className="border-t border-line/70 py-4 text-center text-xs text-muted">
+          AeroMech Lexicon — Cơ khí &amp; Hàng không – Vũ trụ · Lưu trữ cục bộ bằng SQLite
+        </footer>
+
+        <SettingsModal
+          open={settingsOpen}
+          settings={api.settings}
+          onClose={() => setSettingsOpen(false)}
+          onSaveSettings={api.updateSettings}
+          onRestoreBackup={api.restoreBackup}
+          onResetSeed={api.resetSeed}
+          onToast={api.pushToast}
+        />
+
+        <ToastHost toasts={api.toasts} onDismiss={api.dismissToast} />
+      </div>
+    </MotionConfig>
+  );
+}
