@@ -1,11 +1,11 @@
 ---
-description: "Project-specific engineering, domain, SRS, Excel import, UI/UX, testing, security, and 7-agent workflow rules for Lexicon — Chuyên Anh SRS web app."
+description: "Project-specific fullstack Next.js, domain, SRS, Excel import, SQLite persistence, security, UI/UX, and 7-agent workflow rules for Lexicon — Chuyên Anh SRS."
 ---
 
 # AGENTS.md — Lexicon (Chuyên Anh SRS) Project Rules
 
 Workspace root: `AeroMech Lexicon`.
-App identity: **Lexicon — Chuyên Anh SRS** (100% client-side, offline-first Anki-style spaced repetition flashcard web app for Vietnamese *Chuyên Anh* / C1–C2 / HSG / Olympic English learners, with `.xlsx`/`.xls`/`.csv` vocabulary import).
+App identity: **Lexicon — Chuyên Anh SRS** (**Fullstack Next.js App Router** Anki-style spaced repetition flashcard web app for Vietnamese *Chuyên Anh* / C1–C2 / HSG / Olympic English learners, with server-side `.xlsx`/`.xls`/`.csv` vocabulary import/export and local SQLite persistence).
 
 All 7 subagents (`planner`, `coder`, `tester`, `reviewer-1`, `security-auditor`, `reviewer-2`, `changelog-writer`) MUST read and follow these rules strictly.
 
@@ -13,24 +13,27 @@ All 7 subagents (`planner`, `coder`, `tester`, `reviewer-1`, `security-auditor`,
 
 ## 1. Architecture & Tech Stack Constraints
 
-- **Stack**: Vite + React 18+ (or 19) + TypeScript (`strict: true`) + Tailwind CSS + SheetJS (`xlsx`) + `lucide-react` + Vitest (with `jsdom` / React Testing Library for component tests where helpful).
-- **100% Client-Side & Local-First**: No backend, no login, no external API keys required for core learning or `.xlsx` import/export. Optional browser Web Speech API (`speechSynthesis`) may be used for English pronunciation with graceful fallback when unsupported.
-- **Minimal Dependencies**: Do not install heavy state managers, ORMs, chart libraries, or animation frameworks. Use React hooks/context + clean pure TypeScript modules (`src/core/`), Tailwind transitions, and crisp SVG visuals (e.g., review heatmap & mastery bar) when needed.
+- **Stack**: **Next.js 15 (App Router)** + React 19 + TypeScript (`strict: true`) + Tailwind CSS + SheetJS (`xlsx`) + `lucide-react` + **SQLite via Node 22 built-in `node:sqlite`** (`DatabaseSync`, zero Docker/native build tools/external DB required) + Vitest.
+- **Zero-Config Local Fullstack**: Runs out of the box with `npm run dev` or `npm run build && npm start` — no login wall, no external API keys, no Docker required. SQLite database lives at `data/lexicon.db` (gitignored, WAL mode, `foreign_keys = ON`, auto-created & seeded on first access). Optional browser Web Speech API (`speechSynthesis`) for English pronunciation with graceful fallback when unsupported.
+- **Minimal Dependencies**: Do not install heavy state managers, ORMs, chart libraries, or animation frameworks. Use Next.js Server/Client Components + React hooks + clean pure TypeScript modules (`src/core/`) + thin SQLite repository (`src/server/`) + Tailwind transitions + crisp SVG visuals (review heatmap).
 - **Separation of Concerns**:
-  - `src/core/` — Pure, framework-free TypeScript domain logic (types, SM-2 SRS scheduler, `.xlsx`/`.csv` parser & column mapper, duplicate resolver, CSV/XLSX formula-injection sanitizer, cloze/quiz helpers, storage migrations, sample seed data). Zero DOM/React imports inside `src/core/srs.ts`, `src/core/excel.ts`, `src/core/cloze.ts`, `src/core/storage.ts`.
-  - `src/components/` — Focused, cohesive UI components (one clear responsibility each).
-  - `src/hooks/` — Stateful React hooks bridging `src/core/` storage/SRS to UI.
-  - `src/styles/` or `src/index.css` — Semantic CSS custom properties (`:root` and `.dark` theme tokens).
-  - `tests/` — Vitest unit tests covering all `src/core/` modules and edge cases.
+  - `src/app/` — Next.js App Router `layout.tsx`, `page.tsx` (Server Component initial snapshot), `globals.css`, and REST Route Handlers under `src/app/api/**`.
+  - `src/core/` — Pure, framework-free TypeScript domain logic (types, SM-2 SRS scheduler, `.xlsx`/`.csv` parser & column mapper, duplicate resolver, CSV/XLSX formula-injection sanitizer, cloze helper, stats, runtime validation guards, starter seed data). **Zero React, DOM, `next/*`, or `node:sqlite` imports** inside `src/core/`.
+  - `src/server/` — Server-only persistence & HTTP helpers (`db.ts`, `repository.ts`, `http.ts`, `import-store.ts` or stateless parse/commit). Keep `node:sqlite` strictly server-side (`serverExternalPackages` in `next.config.ts`). Note: keep `repository.ts` clean so cloud deployment could swap SQLite for Postgres/Turso later.
+  - `src/components/` — Focused UI components (mark `'use client'` only where interactivity/hooks are needed).
+  - `src/hooks/` — Cohesive client hooks (`useLexiconApi` / `useSpeech`, etc.).
+  - `src/utils/` — Tiny shared helpers (e.g., safe browser download helper).
+  - `tests/` — Vitest unit & integration tests covering all `src/core/` modules AND `src/server/repository.ts` (using `:memory:` SQLite!) plus API/Excel round-trip tests.
   - `docs/` — `PLAN.md`, `TEST_REPORT.md`, `REVIEW_ROUND_1.md`, `SECURITY_AUDIT.md`, `REVIEW_ROUND_2.md`.
   - `CHANGELOG.md` — Canonical Markdown change log maintained solely by `changelog-writer`.
-- **No `any`, No Suppression Comments**: Avoid `any`, `@ts-ignore`, and unguarded type assertions (`as unknown as X`). Validate untrusted inputs (imported spreadsheets, `localStorage`/JSON backups) with explicit runtime guards.
+- **No `any`, No Suppression Comments**: Avoid `any`, `@ts-ignore`, and unguarded type assertions (`as unknown as X`). Validate ALL untrusted inputs (API request JSON, query params, uploaded spreadsheets, JSON backup restores, DB rows) with explicit runtime guards.
+- **Offline-Safe Fonts**: Do NOT rely on build-time network fetches that break offline builds (use `<link>` to Google Fonts in `layout.tsx` with rock-solid local system fallbacks rather than failing builds when offline, OR handle gracefully).
 
 ---
 
 ## 2. Chuyên Anh Vocabulary Domain Rules
 
-A card must support rich *Chuyên Anh* study fields (only `term` and `meaningVi` are required on import; all others are optional and gracefully omitted from card UI when empty):
+A card must support rich *Chuyên Anh* study fields (only `term` and `meaningVi` are required on import/create; all others are optional and gracefully omitted from card UI when empty):
 
 | Field | Key | Purpose |
 |-------|-----|---------|
@@ -40,131 +43,134 @@ A card must support rich *Chuyên Anh* study fields (only `term` and `meaningVi`
 | Vietnamese Meaning | `meaningVi` | Primary concise Vietnamese gloss (back) |
 | English Definition | `definitionEn` | C1/C2 monolingual nuance definition |
 | Example Sentence | `example` | Authentic sentence using the term; supports `{{cloze}}` or auto-masking |
-| Collocations | `collocations` | Common word combinations (`;` or `\|` separated list or text) |
+| Collocations | `collocations` | Common word combinations (`;` or `\|` separated) |
 | Word Family | `wordFamily` | Derivatives (e.g., *ubiquity (n), ubiquitous (adj), ubiquitously (adv)*) |
 | Synonyms / Antonyms | `synonyms`, `antonyms` | Nuance clusters for exam rewriting & MCQ traps |
 | Notes / Exam Tip | `notes` | Register, usage trap, *HSG / Olympic / Chuyên Anh* note |
 | Source / Tag | `tags` | Comma/semicolon separated tags (e.g., `Destination C2`, `Collocations`, `Unit 4`) |
 
-- **Preserve Vietnamese Diacritics & Unicode**: Always normalize comparisons carefully (`NFC`), never strip Vietnamese diacritics in displayed content, and support UTF-8 BOM in CSV imports.
+- **Preserve Vietnamese Diacritics & Unicode**: Normalize comparisons carefully (`NFC`), never strip Vietnamese diacritics in displayed content, and support UTF-8 CSV imports with or without BOM.
 - **Cloze / Active Recall**: Study modes must support:
-  1. **Standard Flip Card** (Term → Meaning & Chuyên Anh breakdown)
-  2. **Reverse Card** (Vietnamese meaning / English definition → Recall term)
-  3. **Cloze / Fill-in** (Mask the target term inside `example` sentence, fallback cleanly if `example` is absent)
-- **Decks**: Cards belong to decks (e.g., *Destination C1&C2*, *Idioms & Phrasal Verbs*, or a deck created during `.xlsx` import). Include a small, high-quality built-in starter deck of authentic C1/C2 *Chuyên Anh* entries so first-time users can study immediately, AND provide a real downloadable sample Excel file (`public/mau-tu-vung-chuyen-anh.xlsx`) generated via a script or SheetJS.
+  1. **Standard Flip Card** (`term` → Meaning & *Chuyên Anh* breakdown)
+  2. **Reverse Card** (Vietnamese meaning / English definition → Recall `term`)
+  3. **Cloze / Fill-in** (Mask target term inside `example` sentence, fallback cleanly if `example` is absent)
+- **Decks & Sample File**: Auto-seed built-in starter decks of authentic C1/C2 *Chuyên Anh* entries on first run, AND provide a real downloadable sample Excel file (`public/mau-tu-vung-chuyen-anh.xlsx`) generated via `scripts/generate-sample-xlsx.mjs`.
 
 ---
 
 ## 3. Spaced Repetition (SRS) Engine Rules
 
-- Implement a deterministic, Anki-inspired **SM-2** scheduler in `src/core/srs.ts` accepting an explicit `now: number` (timestamp ms) parameter so tests never depend on wall-clock time.
+- Implement a deterministic, Anki-inspired **SM-2** scheduler in `src/core/srs.ts` accepting an explicit `now: number` (timestamp ms) parameter.
 - **Card States**: `new`, `learning`, `review`, `relearning`.
 - **Rating Actions**:
-  - `1` = **Again** (Quên) — resets to learning/relearning step (`1m` / `10m`), increments `lapses` if previously in `review`, lowers ease factor by `0.20` (clamped at floor `1.30`).
-  - `2` = **Hard** (Khó) — modest interval multiplier (`1.2x` in review, clamped `>= interval + 1` day when progressing), lowers ease factor by `0.15` (floor `1.30`).
-  - `3` = **Good** (Nhớ) — graduates from learning steps (`1m → 10m → 1d`), then `interval * easeFactor`.
-  - `4` = **Easy** (Dễ) — graduates immediately (`4d`), or `interval * easeFactor * 1.3`, increases ease factor by `0.15`.
+  - `1` = **Again** (Quên) — resets to learning/relearning step (`1m` / `10m`), increments `lapses` if previously in `review`, lowers ease factor by `0.20` (floor `1.30`).
+  - `2` = **Hard** (Khó) — learning steps (`6m` / `15m`); in `review`: `max(interval + 1, round(interval * 1.2))` days, lowers ease factor by `0.15` (floor `1.30`).
+  - `3` = **Good** (Nhớ) — graduates from learning steps (`1m → 10m → 1d`), then `max(interval + 1, round(interval * easeFactor))` days.
+  - `4` = **Easy** (Dễ) — graduates immediately (`4d`), or `max(good + 1, round(interval * easeFactor * 1.3))` days, increases ease factor by `0.15`.
 - **Invariants**:
   - `easeFactor` is always finite and `>= 1.3` (default `2.5`).
-  - `intervalDays` is always a finite non-negative integer for review cards (`>= 1` day), never `NaN` or `Infinity`.
-  - Every rating button MUST display its live projected next-review interval (e.g., `< 1 phút`, `10 phút`, `1 ngày`, `4 ngày`, `12 ngày`, `1.2 tháng`).
-  - **Undo (`Z` / Ctrl+Z / button)**: Maintain a review-history undo stack for the current session so accidental key presses revert both card scheduling state and daily review counter accurately.
-  - **Daily Limits**: Configurable per-deck or global daily *new cards* limit (default `20`) and *max reviews* limit (default `200`).
-  - **Fuzz/Determinism**: Keep core scheduling deterministic when `fuzz` is disabled (default for predictable testing).
-  - **Queue Priority**: Due `learning`/`relearning` cards first, then overdue `review` cards, then `new` cards up to the daily new limit.
-  - **Suspended / Leech Awareness**: Optionally mark cards as suspended/starred; warn cleanly if `lapses >= 8` (leech badge).
+  - `intervalDays` is always a finite non-negative integer (`>= 1` in `review`, capped at `3650`).
+  - Every rating button MUST display its live projected next-review interval (`< 1 phút`, `10 phút`, `1 ngày`, `4 ngày`, `12 ngày`, `1.2 tháng`, `1.5 năm`).
+  - **Undo (`Z` / `Ctrl+Z` / button)**: Server-persisted undo (`POST /api/study/undo` backed by SQLite transaction) using `review_logs` snapshot so reverting restores both card SRS state and daily review counter accurately even across page refreshes.
+  - **Daily Limits**: Configurable global daily *new cards* limit (default `20`, range `1–500`) and *max reviews* limit (default `200`, range `1–2000`).
+  - **Day-Boundary Rule**: Review cards (`intervalDays >= 1`) schedule at local midnight (`addLocalDaysStartMs`) to avoid `23:55` rollover & DST bugs.
+  - **Queue Priority**: Due `learning`/`relearning` cards first, then overdue `review` cards (capped), then `new` cards (capped).
+  - **Suspended / Leech Awareness**: Support suspending/unsuspending cards and show a leech warning badge when `lapses >= 8`.
 
 ---
 
-## 4. Excel (`.xlsx` / `.xls` / `.csv`) Import & Export Rules
+## 4. Fullstack API & Excel Import/Export Rules
 
-- Use SheetJS (`xlsx`) for client-side parsing — zero server upload.
-- **Supported Formats**: `.xlsx`, `.xls`, `.csv` (case-insensitive extension check).
-- **Guardrails**:
-  - Reject unsupported extensions and empty/corrupt workbooks with clear Vietnamese error messages (never crash or silently swallow errors).
-  - Enforce reasonable client safety caps (e.g., max `10 MB` file size, max `10,000` rows per sheet) with an explicit actionable message if exceeded.
-  - Never execute workbook formulas, macros, or HTML cells; read **display values** (`defval: ""`, `raw: false` or safe string conversion) and strip leading/trailing whitespace safely.
-- **Multi-Sheet Support**: If a workbook has multiple sheets, render a sheet selector defaulting to the first non-empty sheet and re-run header detection & preview when switched.
-- **Smart Auto-Detection + Interactive Mapping**:
-  - Normalize headers (lowercase, trim, strip accents/punctuation for matching only) to auto-map English and Vietnamese column names (e.g., `word`/`term`/`từ`/`từ vựng`, `meaning`/`nghĩa`/`nghĩa tiếng việt`/`định nghĩa vi`, `ipa`/`phiên âm`/`pronunciation`, `pos`/`loại từ`/`part of speech`, `example`/`ví dụ`, `collocation`/`cụm từ`, `synonym`/`đồng nghĩa`, `antonym`/`trái nghĩa`, `word family`/`họ từ`, `note`/`ghi chú`, `tag`/`chủ đề`/`nguồn`).
-  - Always let the user manually override every column dropdown in the UI, including a "Không dùng" (Skip) option.
-  - Support toggling **"Hàng đầu tiên là tiêu đề"** (First row is header) when spreadsheets omit header rows.
-  - Require `term` AND `meaningVi` to be mapped before enabling commit (display inline explanation if missing).
-- **Preview & Validation Before Import**:
-  - Show a live preview table (first 8–10 rows) with mapped field names, plus counts of: **Hợp lệ** (Valid), **Bỏ qua / Thiếu trường** (Invalid/empty term or meaning), and **Trùng lặp** (Duplicates matching existing deck or within file by normalized `term`).
-- **Duplicate Strategy**: Let user choose `skip` (Bỏ qua trùng), `update` (Cập nhật nội dung, giữ nguyên lịch ôn SRS), or `keep` (Thêm mới cả hai).
-- **Target Deck**: Import into an existing deck OR create a new named deck inline (defaulting to the file/sheet name).
-- **Export Safety**:
-  - Support exporting a deck to `.xlsx` AND full app backup/restore as versioned `.json`.
-  - Neutralize spreadsheet **formula injection** on all exported string cells starting with `=`, `+`, `-`, `@`, `\t`, or `\r` (prefix with `'` unless strictly non-formula numeric display when appropriate) — verify with unit tests.
+- **REST API Contract** (`src/app/api/**` — all using `export const runtime = 'nodejs';` when touching SQLite or Node buffers):
+  - `GET /api/health` — app & SQLite health status.
+  - `GET /api/bootstrap` — single parallel server snapshot for initial/refresh state (no request waterfalls).
+  - `GET /api/decks`, `POST /api/decks`, `PATCH /api/decks/[id]`, `DELETE /api/decks/[id]`
+  - `GET /api/decks/[id]/export` — formula-injection-safe `.xlsx` stream with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+  - `GET /api/cards` (`?deckId=&search=&state=&leech=&tag=`), `POST /api/cards`, `PATCH /api/cards/[id]`, `DELETE /api/cards/[id]`, `POST /api/cards/[id]/reset`
+  - `GET /api/study/queue` (`?deckId=`), `POST /api/study/review`, `POST /api/study/undo`
+  - `GET /api/stats`
+  - `GET /api/settings`, `PATCH /api/settings`
+  - `POST /api/import/preview` — `multipart/form-data` upload (`.xlsx`/`.xls`/`.csv`), parsed server-side via SheetJS.
+  - `POST /api/import/commit` — server-side **re-validated** transactional import into SQLite (supports `skip`, `update` preserving SRS state, `keep`, and inline new deck creation).
+  - `GET /api/backup`, `POST /api/backup/restore` — versioned JSON backup export/restore inside SQLite transaction.
+  - `POST /api/reset-seed` — restore starter decks inside SQLite transaction.
+- **Excel Guardrails**:
+  - Supported extensions: `.xlsx`, `.xls`, `.csv` (case-insensitive).
+  - Reject unsupported/empty/corrupt files with clear Vietnamese errors.
+  - Enforce server-side caps: max `10 MB` file size, max `10,000` rows/sheet, max `100` cols/sheet, max `2,000` chars/cell (truncate with warning).
+  - Never execute formulas/macros/HTML (`cellFormula: false, cellHTML: false, cellStyles: false, raw: false`). Decode `.csv` explicitly via `TextDecoder('utf-8')` stripping optional BOM.
+  - Multi-sheet selector (defaulting to first non-empty sheet), leading blank row skip, duplicate header disambiguation, headerless toggle, smart EN/VI header auto-detection + interactive mapping override, required `term` & `meaningVi` check, 10-row live preview with counts (`valid`, `invalid`, `duplicate-existing`, `duplicate-in-file`).
+  - Neutralize **formula injection** on all exported string cells starting with `=`, `+`, `-`, `@`, `\t`, `\r` (and leading whitespace before `=`, `+`, `-`, `@`) by prefixing `'`.
+  - Sanitize sheet names (max 31 chars) and `Content-Disposition` download filenames.
 
 ---
 
-## 5. Persistence & State Integrity Rules
+## 5. Persistence & Security Rules
 
-- Persist decks, cards, review logs, settings, and active theme in `localStorage` under versioned keys (e.g., `lexicon_state_v1`) with a `schemaVersion` field — OR IndexedDB if chosen, provided the storage adapter in `src/core/storage.ts` is synchronous-friendly/cleanly testable and handles quota/corruption safely.
-- Every read from storage MUST wrap `JSON.parse` in `try/catch` and validate structure/types before hydrating. Corrupt data must fall back safely without blank-screening the app (and warn the user non-destructively).
-- Wrap writes in `try/catch` to handle `QuotaExceededError` gracefully and surface a clear Vietnamese toast/banner rather than silently losing progress.
-- Never wipe user study history during app upgrades or duplicate-update imports.
+- **SQLite (`node:sqlite`)**:
+  - Parameterized prepared statements (`?` placeholders) exclusively — **zero SQL string interpolation**.
+  - Foreign keys enabled (`PRAGMA foreign_keys = ON;`), WAL mode (`PRAGMA journal_mode = WAL;`), `busy_timeout = 5000`.
+  - Multi-step writes (deck deletion, review+log, undo, import commit, backup restore, seed reset) MUST run inside `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` transactions.
+- **HTTP Security Headers** in `next.config.ts`:
+  - `Content-Security-Policy` (dev-compatible or strict prod CSP without blocking Next.js runtime), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`.
+- **Origin / CSRF & Payload Safety**:
+  - Validate `Origin` / `Sec-Fetch-Site` on mutating API routes (`POST`/`PATCH`/`DELETE`) so cross-site web pages cannot mutate the local SQLite database.
+  - Enforce request body size limits before parsing JSON or multipart uploads.
+  - Never return raw stack traces, SQL errors, or filesystem paths in API responses.
+- **Prototype Pollution & XSS**:
+  - Use `Map` / `Set` for untrusted keys (sheet names, headers, normalized terms, deck IDs, day counts).
+  - Reject `'__proto__'`, `'constructor'`, `'prototype'` in `JSON.parse` revivers and runtime validators.
+  - Zero `dangerouslySetInnerHTML`, zero `innerHTML`, zero `eval`, zero `new Function`, zero `window.confirm`. Render all imported text and `{{cloze}}` highlights as safe React text nodes.
+  - Use flat, escaped regexes (`escapeRegExp`) with length cap (`<= 120` chars) in `cloze.ts`.
 
 ---
 
 ## 6. UI/UX, Visual Design & Accessibility Rules
 
 - **Aesthetic Direction — Editorial Scholarly Studio**:
-  - Inspired by crisp archival index cards + quiet focus apps (not playful/toy-like). Serious, refined, distraction-free for *Chuyên Anh* learners.
-  - **Light Theme (default)**: Warm archival paper canvas (`#F8F6F1`), crisp white card surface (`#FFFFFF`), deep ink text (`#1A1D21`), muted slate secondary (`#525B66`), subtle warm border (`#E5E0D6`), deep Oxford/scholarly indigo-teal primary (`#1E3A5F`), emerald Good (`#15803D`), amber Hard (`#B45309`), crimson Again (`#B91C1C`), cobalt Easy (`#1D4ED8`).
-  - **Dark Theme**: Calm slate night canvas (`#0F1419`), elevated card surface (`#182028`), soft parchment ink (`#F1F5F9`), muted text (`#94A3B8`), subtle border (`#27323E`), accessible lighter semantic tints for all ratings.
-  - Every normal text/background pair MUST meet **≥ 4.5:1 contrast** in both Light and Dark themes.
-- **Typography**:
-  - Display/Term Serif: `'Lora', Georgia, serif` (supports full Vietnamese diacritics & refined academic feel).
-  - UI Sans: `'Be Vietnam Pro', system-ui, -apple-system, sans-serif` (designed natively for crisp Vietnamese).
-  - IPA / Shortcuts Mono: `'Inter', 'Noto Sans', system-ui, sans-serif` for IPA glyphs (zero missing glyph boxes) and `'JetBrains Mono', ui-monospace, monospace` for keyboard hints/stats.
-  - Always include solid local system fallbacks so the app looks sharp offline.
-- **Language**: UI chrome, labels, empty states, errors, tooltips, and guidance in clear, natural **Vietnamese**; English vocabulary terms, definitions, collocations, examples, and rating tags (`Again / Quên`, `Hard / Khó`, `Good / Nhớ`, `Easy / Dễ`) clearly styled.
-- **Icons & Visuals**: Use `lucide-react` vector icons exclusively — **zero emojis as structural UI icons**. Decorative icons beside visible labels must carry `aria-hidden="true"`. Icon-only buttons must have descriptive `aria-label` attributes.
-- **Study Flow Ergonomics**:
-  - Keyboard shortcuts active **only** during study view and **never** when focus is inside `<input>`, `<textarea>`, `<select>`, or `[contenteditable]`:
-    - `Space` / `Enter`: Flip card / Reveal answer (only `Space` when focused on non-button body to avoid double-triggering buttons)
-    - `1` / `2` / `3` / `4`: Rate Again / Hard / Good / Easy (only after answer revealed)
-    - `Z`: Undo last rating
-    - `A`: Pronounce term (Web Speech API)
-    - `Esc`: Return from modal / study overlay
-  - Respect `prefers-reduced-motion` for all card flips and transitions.
-  - Responsive across `375px` mobile, `768px` tablet, `1024px` laptop, and `1440px` desktop — no horizontal page overflow.
-  - **Zero `dangerouslySetInnerHTML`**, zero `eval`, zero `innerHTML`. Render all Excel-imported text as safe React text nodes (with structured parsing for `{{cloze}}` highlights).
+  - Serious, calm, archival index-card aesthetic tailored for *Chuyên Anh* learners (not playful/toy-like).
+  - **Light Theme (default)**: Canvas `#F8F6F1`, Surface `#FFFFFF`, Subtle `#F0ECE3`, Ink `#1A1D21`, Muted `#525B66`, Border `#E5E0D6`, Primary `#1E3A5F` (contrast text `#FFFFFF`), Again `#B91C1C`, Hard `#B45309`, Good `#15803D`, Easy `#1D4ED8`.
+  - **Dark Theme**: Canvas `#0F1419`, Surface `#182028`, Subtle `#202B36`, Ink `#F1F5F9`, Muted `#94A3B8`, Border `#27323E`, Primary `#7FB3D5` (contrast text `#0F1419`), accessible lighter semantic tints for ratings.
+  - Every normal text/background pair MUST meet **≥ 4.5:1 WCAG AA contrast** in both themes.
+  - Persist theme preference cleanly in DB `settings` AND mirror to `localStorage` key `lexicon_theme` solely so initial paint matches without FOUC (with no inline `<script>` violating strict CSP if avoidable, or cookie-based SSR `class="dark"` on `<html>`!).
+- **Typography**: `'Lora', Georgia, serif` (terms), `'Be Vietnam Pro', system-ui, sans-serif` (UI), `'Inter', 'Noto Sans', system-ui, sans-serif` (IPA glyphs), `'JetBrains Mono', ui-monospace, monospace` (shortcuts/stats).
+- **Language & Icons**: Clear natural **Vietnamese** UI chrome; English vocabulary/definitions/examples & rating tags (`Again / Quên`, `Hard / Khó`, `Good / Nhớ`, `Easy / Dễ`). Use `lucide-react` exclusively — **zero emojis as structural UI icons**; `aria-hidden="true"` on decorative icons; `aria-label` on icon-only buttons.
+- **Study Flow Shortcuts**: Active only during study view, never when focus is inside `<input>`, `<textarea>`, `<select>`, `[contenteditable]`, or with Ctrl/Meta/Alt (except Ctrl/Cmd+Z undo):
+  - `Space` / `Enter`: Reveal answer (skip on buttons/links/summary)
+  - `1` / `2` / `3` / `4`: Rate (after reveal)
+  - `Z` / `Ctrl+Z` / `Cmd+Z`: Undo last rating
+  - `A`: Pronounce term
+  - `Esc`: Close open modal or exit study view
+- **Motion & Responsiveness**: Respect `prefers-reduced-motion`; responsive from `375px` to `1440px` without horizontal overflow.
 
 ---
 
 ## 7. Code Quality & Verification Rules
 
 - Required npm scripts in `package.json`:
-  - `dev`, `build`, `preview`, `test` (`vitest run`), `typecheck` (`tsc --noEmit`).
-- Every core module (`srs.ts`, `excel.ts`, `cloze.ts`, `storage.ts`, `stats.ts`) MUST have focused Vitest unit tests covering happy paths AND edge cases (Vietnamese diacritics, empty/merged rows, duplicate modes, formula injection neutralization, SM-2 interval math & ease floor, undo state rollback, corrupt storage recovery, midnight/day-boundary rollover).
+  - `dev`, `build`, `start`, `test` (`vitest run`), `typecheck` (`tsc --noEmit`), `generate:sample` (`node scripts/generate-sample-xlsx.mjs`).
+- Every core module (`srs.ts`, `excel.ts`, `cloze.ts`, `validation.ts`, `stats.ts`) AND `src/server/repository.ts` (using `:memory:` SQLite!) MUST have focused Vitest tests covering happy paths AND edge cases.
 - Zero TypeScript errors, zero build errors, zero failing tests before advancing past any review gate.
 
 ---
 
 ## 8. Seven-Subagent Workflow & Ownership Rules
 
-The Project Owner orchestrates 7 specialized subagents in sequence (with targeted `coder` fix passes between gates):
-
-1. **`planner`** — Reads `AGENTS.md`, designs architecture, file tree, data schema, UX screens, edge cases, and task-by-task plan in `docs/PLAN.md`. **Does NOT write `src/` application code.**
-2. **`coder`** — Reads `AGENTS.md` and `docs/PLAN.md`, scaffolds and builds the complete web app + core unit tests + sample `.xlsx`, runs `typecheck`, `test`, and `build`. Also executes targeted fix passes after `tester`, `reviewer-1`, `security-auditor`, and `reviewer-2`.
-3. **`tester`** — Dedicated QA & Automated Test Engineer. Audits existing tests, adds missing edge-case, integration, and component/UI tests (strictly inside `tests/`), verifies `public/mau-tu-vung-chuyen-anh.xlsx` parses cleanly, runs `npm run typecheck`, `npm test`, and `npm run build`, and writes `docs/TEST_REPORT.md` detailing coverage, pass/fail results, and any functional defects (`T-01`, ...). **Does NOT edit `src/` application code.**
-4. **`reviewer-1`** — Round 1 Code & Functional Review. Audits correctness, SRS math, `.xlsx` import/export edge cases, TypeScript hygiene, architecture, and rules compliance. Runs `typecheck`, `test`, and `build`. Writes severity-tagged findings (`P0`/`P1`/`P2`/`P3`) to `docs/REVIEW_ROUND_1.md`. **Does NOT edit `src/` files.**
-5. **`security-auditor`** — Dedicated Application Security Auditor. Audits XSS vectors, spreadsheet formula injection, prototype pollution in JSON/XLSX parsing, ReDoS/DoS caps (file size, rows, cell length, regex escaping), unsafe DOM/URL handling, `localStorage` tampering/corruption safety, CSP/security header posture, and dependency vulnerabilities (`npm audit`). Writes severity-tagged findings (`S-01`, ...; `Critical`/`High`/`Medium`/`Low`) to `docs/SECURITY_AUDIT.md`. **Does NOT edit `src/` files.**
-6. **`reviewer-2`** — Round 2 Adversarial Audit (fresh perspective). Verifies every fix from `tester`, `reviewer-1`, and `security-auditor`, AND hunts deeper defects: Vietnamese diacritics & IPA edge cases, keyboard shortcut conflicts, accessibility (contrast, ARIA, focus, reduced motion), responsive layout, storage quota/corruption, daily limit & day-boundary bugs, unused code/bloat. Runs `typecheck`, `test`, and `build`. Writes `docs/REVIEW_ROUND_2.md`. **Does NOT edit `src/` files.**
-7. **`changelog-writer`** — Reads `AGENTS.md`, `docs/PLAN.md`, `docs/TEST_REPORT.md`, `docs/REVIEW_ROUND_1.md`, `docs/SECURITY_AUDIT.md`, `docs/REVIEW_ROUND_2.md`, and inspects the actual repository state/diff. Writes an accurate, human-readable `CHANGELOG.md` following Keep a Changelog format (Vietnamese summary with exact file paths, features, test/security/review fixes, and verified commands/results). **Does NOT edit `src/` files or fabricate test outputs.**
+1. **`planner`** — Designs architecture, schema, API contracts, file tree, security controls, and test matrix in `docs/PLAN.md`. **Does NOT write `src/` application code.**
+2. **`coder`** — Builds the complete fullstack Next.js app + SQLite backend + Route Handlers + UI + unit/integration tests + sample `.xlsx`, and executes targeted fix passes after `tester`, `reviewer-1`, `security-auditor`, and `reviewer-2`.
+3. **`tester`** — Audits existing tests, adds missing edge-case, SQLite repository, API/validation, and end-to-end flow tests (strictly inside `tests/`), verifies `public/mau-tu-vung-chuyen-anh.xlsx`, runs `typecheck`, `test`, `build`, and writes `docs/TEST_REPORT.md`. **Does NOT edit `src/`.**
+4. **`reviewer-1`** — Round 1 Code & Functional Review (Next.js App Router, RSC/Client boundaries, SQLite transactions, SRS math, Excel import/export, TypeScript hygiene, AGENTS.md compliance). Writes `docs/REVIEW_ROUND_1.md` (`P0`/`P1`/`P2`/`P3`). **Does NOT edit `src/`.**
+5. **`security-auditor`** — Audits SQL injection, CSRF/Origin checks, XSS, formula injection, prototype pollution, multipart/JSON DoS caps, ReDoS, HTTP security headers/CSP, error leakage, and `npm audit` (including SheetJS advisories). Writes `docs/SECURITY_AUDIT.md` (`Critical`/`High`/`Medium`/`Low`). **Does NOT edit `src/`.**
+6. **`reviewer-2`** — Round 2 Adversarial Audit: verifies all prior fixes AND hunts deeper defects (diacritics/IPA, keyboard conflicts, WCAG contrast, ARIA, focus, reduced motion, responsive 375px, DST/midnight rollover, Undo across refresh, unused code). Writes `docs/REVIEW_ROUND_2.md`. **Does NOT edit `src/`.**
+7. **`changelog-writer`** — Writes truthful, Keep-a-Changelog formatted `CHANGELOG.md` in Vietnamese from actual repo state, verified command outputs, and review/test/security reports. **Does NOT edit `src/`.**
 
 ---
 
 ## 9. Definition of Done
 
-The project is complete only when:
-- All project rules in `AGENTS.md` are satisfied.
+- All rules in `AGENTS.md` satisfied.
 - `docs/PLAN.md`, `docs/TEST_REPORT.md`, `docs/REVIEW_ROUND_1.md`, `docs/SECURITY_AUDIT.md`, `docs/REVIEW_ROUND_2.md`, and `CHANGELOG.md` exist and reflect actual repository state.
-- Every `P0`/`P1` (and `Critical`/`High` security) issue across testing, security audit, and both review rounds is resolved and verified.
-- `npm run typecheck`, `npm test`, and `npm run build` all pass with exit code `0`.
-- A real downloadable sample file `public/mau-tu-vung-chuyen-anh.xlsx` exists and can be parsed cleanly by the importer.
-- Core flows (browse decks, flip/study/rate/undo, search/edit/add/delete cards, import `.xlsx` with preview & column mapping, export `.xlsx`/JSON, toggle dark mode) are verified end-to-end.
+- Every `P0`/`P1` (and `Critical`/`High` security) issue resolved and verified.
+- `npm run typecheck`, `npm test`, and `npm run build` exit `0`.
+- `public/mau-tu-vung-chuyen-anh.xlsx` exists and parses cleanly via the importer.
+- Live fullstack Next.js app verified end-to-end (SSR load, decks CRUD, study/rate/undo persisted in SQLite across reload, search/edit/add/delete cards, `.xlsx` import with preview & mapping, `.xlsx`/JSON export, dark mode toggle).
