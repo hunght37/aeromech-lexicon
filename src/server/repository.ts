@@ -180,6 +180,18 @@ export class RepositoryError extends Error {
   }
 }
 
+export function isRepositoryError(err: unknown): err is RepositoryError {
+  if (err instanceof RepositoryError) return true;
+  if (!(err instanceof Error) || err.name !== 'RepositoryError') return false;
+  const candidate = err as { status?: unknown };
+  return (
+    typeof candidate.status === 'number' &&
+    Number.isInteger(candidate.status) &&
+    candidate.status >= 400 &&
+    candidate.status <= 599
+  );
+}
+
 export interface LexiconRepository {
   healthCheck(): { ok: true; db: 'sqlite'; deckCount: number; cardCount: number };
   getBootstrap(now?: number): BootstrapSnapshot;

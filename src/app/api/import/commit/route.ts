@@ -8,7 +8,7 @@ import {
   validateId,
 } from '@/core/validation';
 import { apiError, assertSameOrigin, readMultipartFormWithLimit } from '@/server/http';
-import { getRepository, RepositoryError } from '@/server/repository';
+import { getRepository, isRepositoryError } from '@/server/repository';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -82,7 +82,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
     return NextResponse.json(result);
   } catch (err) {
-    if (err instanceof RepositoryError) return apiError(err.status, err.message);
+    if (isRepositoryError(err)) return apiError(err.status, err.message);
     return apiError(500, 'Không thể nhập dữ liệu vào cơ sở dữ liệu.');
   }
 }

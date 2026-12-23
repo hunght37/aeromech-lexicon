@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { validateId } from '@/core/validation';
 import { apiError } from '@/server/http';
-import { getRepository, RepositoryError } from '@/server/repository';
+import { getRepository, isRepositoryError } from '@/server/repository';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,7 +22,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     });
     return NextResponse.json(result);
   } catch (err) {
-    if (err instanceof RepositoryError) return apiError(err.status, err.message);
+    if (isRepositoryError(err)) return apiError(err.status, err.message);
     return apiError(500, 'Không thể tải hàng đợi ôn tập.');
   }
 }

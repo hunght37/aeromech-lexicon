@@ -3,7 +3,7 @@ import type { CardFilters, CardState } from '@/core/types';
 import { MAX_JSON_BODY_BYTES } from '@/core/types';
 import { validateCardCreate, validateId } from '@/core/validation';
 import { apiError, assertSameOrigin, readJsonBody } from '@/server/http';
-import { getRepository, RepositoryError } from '@/server/repository';
+import { getRepository, isRepositoryError } from '@/server/repository';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -66,7 +66,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const card = getRepository().createCard(validated.value, Date.now());
     return NextResponse.json({ card }, { status: 201 });
   } catch (err) {
-    if (err instanceof RepositoryError) return apiError(err.status, err.message);
+    if (isRepositoryError(err)) return apiError(err.status, err.message);
     return apiError(500, 'Không thể tạo thẻ từ vựng mới.');
   }
 }
