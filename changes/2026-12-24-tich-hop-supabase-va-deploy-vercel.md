@@ -27,3 +27,16 @@
 - `npm test`: exit `0` — **12/12 file, 94/94 test pass** (gồm 5 test mới trong `tests/supabase-helpers.test.ts`)
 - `npm run build`: exit `0` — Next.js `16.5.3` (Turbopack), nhận diện `ƒ Proxy (Middleware)`
 - Quét bảo mật trên `src/`: 0 kết quả cho `service_role`, `sb_secret_`, `eyJhbGci`, `dangerouslySetInnerHTML`, `innerHTML`, `eval(`, `localStorage`, `any`, `@ts-ignore`.
+
+## Kiểm chứng production trên Vercel
+- Deployment: `dpl_8dXWfb4Hp9oujazsyBbuVPRZGix1` (`READY`, `master`, commit `5330ecd`)
+- URL production: `https://aeromech-lexicon.vercel.app`
+- `GET /` → `307 /login`
+- `GET /login` → `200`
+- `GET /api/health` → `200` (`{"ok":true,"db":"supabase","mode":"supabase","authenticated":false}`)
+- `GET /api/decks` (chưa đăng nhập) → `401`
+- `POST /api/auth/login` (email sai) → `400`
+- `POST /api/auth/login` (evil `Origin`) → `403`
+- `GET /mau-tu-vung-co-khi-hang-khong.xlsx` → `200`
+- `GET /mau-nhap-the-huong-dan.xlsx` → `200`
+- Đầy đủ header HSTS, CSP (`connect-src 'self'`), `nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy`.
