@@ -12,6 +12,7 @@ import {
   sanitizeSheetName,
   sanitizeSpreadsheetCell,
 } from '@/core/excel';
+import { isRenderableFormula } from '@/core/math';
 import { createInitialSrsState } from '@/core/srs';
 import type { Card } from '@/core/types';
 import { MAX_CELL_LENGTH, MAX_COLUMNS_PER_SHEET, MAX_FILE_SIZE_BYTES, MAX_ROWS_PER_SHEET } from '@/core/types';
@@ -257,6 +258,30 @@ describe('excel import/export', () => {
     for (const alias of ['formula', 'Equation', 'LaTeX', 'Công thức', 'Phương trình', 'Biểu thức']) {
       const mapped = autoMapColumns(['Term', 'Meaning', alias]);
       expect(mapped).toEqual(['term', 'meaningVi', 'formula']);
+    }
+  });
+
+  it('XLS-09: parses public/mau-nhap-the-huong-dan.xlsx self-guided template cleanly', () => {
+    const templatePath = path.resolve(process.cwd(), 'public', 'mau-nhap-the-huong-dan.xlsx');
+    const buf = readFileSync(templatePath);
+    const parsed = parseSpreadsheetBytes(new Uint8Array(buf), 'mau-nhap-the-huong-dan.xlsx');
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.value.sheetNames).toEqual(['Hướng dẫn', 'Nhập thẻ tại đây']);
+    const matrix = parsed.value.sheets.get('Nhập thẻ tại đây') ?? [];
+    const table = extractSheetTable(matrix, true);
+    const mapping = autoMapColumns(table.rawHeaders);
+    expect(mapping.filter(Boolean)).toHaveLength(12);
+    expect(mapping).toContain('formula');
+
+    const preview = buildImportPreview(table.rows, mapping, [], true);
+    expect(preview.hasRequiredMapping).toBe(true);
+    expect(preview.counts.valid).toBe(3);
+    expect(preview.counts.invalid).toBe(0);
+    for (const row of preview.sampleRows) {
+      expect(row.data.formula).toBeTruthy();
+      expect(isRenderableFormula(row.data.formula ?? '')).toBe(true);
     }
   });
 });

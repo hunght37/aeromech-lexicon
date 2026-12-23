@@ -172,6 +172,15 @@ export function DeckDashboard({
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" asChild>
             <a
+              href="/mau-nhap-the-huong-dan.xlsx"
+              download="mau-nhap-the-huong-dan.xlsx"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>Template hướng dẫn</span>
+            </a>
+          </Button>
+          <Button variant="outline" size="sm" asChild>
+            <a
               href="/mau-tu-vung-co-khi-hang-khong.xlsx"
               download="mau-tu-vung-co-khi-hang-khong.xlsx"
             >

@@ -1,0 +1,21 @@
+# Thư mục `changes/` — Nhật ký thay đổi chi tiết
+
+Mỗi lần dự án **AeroMech Lexicon** có thay đổi (tính năng mới, sửa lỗi, cập nhật tài liệu, cấu hình, kiểm thử hoặc bảo mật), tạo **một file Markdown mới** trong thư mục này theo quy ước:
+
+```text
+changes/YYYY-MM-DD-<mo-ta-ngan-khong-dau>.md
+```
+
+## Nội dung tối thiểu của mỗi file
+
+1. **Ngày & Phạm vi**: Ngày thực hiện, commit (nếu có), loại thay đổi (`feat`, `fix`, `docs`, `chore`, `security`, `test`).
+2. **Tóm tắt thay đổi**: Mô tả ngắn gọn bằng tiếng Việt lý do và kết quả.
+3. **Danh sách file liên quan**: Tạo mới / chỉnh sửa / xóa.
+4. **Kiểm chứng thực tế**: Các lệnh đã chạy (`typecheck`, `test`, `build`, kiểm tra thủ công...) và kết quả thực tế.
+
+> Lưu ý: `CHANGELOG.md` ở thư mục gốc dùng để tổng hợp theo từng phiên bản phát hành (Keep a Changelog), còn `changes/` lưu vết chi tiết từng đợt thay đổi theo thời gian.
+
+## Danh sách các bản ghi
+
+- [2026-12-24-v1.0.0-khoi-tao-va-kiem-toan.md](./2026-12-24-v1.0.0-khoi-tao-va-kiem-toan.md) — Khởi tạo AeroMech Lexicon v1.0.0 và hoàn tất quy trình 7 subagent + bản vá Turbopack `isRepositoryError`.
+- [2026-12-24-them-excel-template-va-thu-muc-changes.md](./2026-12-24-them-excel-template-va-thu-muc-changes.md) — Thêm file Excel template hướng dẫn tự hiểu, nút tải trong UI, test `XLS-09`, dừng server, thiết lập thư mục `changes/` và đẩy lên GitHub.

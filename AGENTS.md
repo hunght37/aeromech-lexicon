@@ -31,7 +31,8 @@ Cả 7 subagent (`planner`, `coder`, `tester`, `reviewer-1`, `security-auditor`,
   - `src/utils/` — Helper dùng chung nhỏ (ví dụ: hàm tải file an toàn trên trình duyệt).
   - `tests/` — Kiểm thử unit & integration bằng Vitest bao phủ toàn bộ `src/core/`, `src/server/repository.ts` (dùng SQLite `:memory:`), cùng các bài test API và luồng nhập/xuất Excel.
   - `docs/` — `PLAN.md`, `TEST_REPORT.md`, `REVIEW_ROUND_1.md`, `SECURITY_AUDIT.md`, `REVIEW_ROUND_2.md`.
-  - `CHANGELOG.md` — Nhật ký thay đổi chuẩn Markdown, chỉ do `changelog-writer` cập nhật.
+  - `changes/` — Nhật ký chi tiết từng đợt thay đổi theo thời gian (`changes/YYYY-MM-DD-<mo-ta-ngan>.md`, xem `changes/README.md`). **Mỗi lần có thay đổi mã nguồn, cấu hình, dữ liệu mẫu hoặc tài liệu đều PHẢI thêm một file ghi chú trong `changes/`.**
+  - `CHANGELOG.md` — Nhật ký thay đổi chuẩn Markdown theo từng phiên bản phát hành, do `changelog-writer` cập nhật.
 - **Không dùng `any`, không comment tắt lỗi**: Tránh dùng `any`, `@ts-ignore` và ép kiểu thiếu kiểm tra (`as unknown as X`). Kiểm tra toàn bộ dữ liệu chưa tin cậy (JSON request, query params, file bảng tính tải lên, bản sao lưu JSON, dòng dữ liệu từ DB) bằng các hàm guard ở runtime.
 - **Font an toàn khi offline**: Không dùng cách tải font lúc build dễ gây lỗi khi mất mạng (dùng thẻ `<link>` tới Google Fonts trong `layout.tsx` kèm font hệ thống dự phòng).
 
@@ -60,7 +61,7 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
   1. **Thẻ lật tiêu chuẩn** (`term` → Nghĩa, công thức & phân tích kỹ thuật)
   2. **Thẻ đảo chiều** (Nghĩa tiếng Việt / Định nghĩa tiếng Anh → Nhớ lại `term`)
   3. **Điền vào chỗ trống (Cloze)** (Che thuật ngữ đích trong câu `example`, tự fallback gọn nếu không có `example`)
-- **Bộ thẻ mẫu & File Excel mẫu**: Tự động nạp các bộ thẻ từ vựng Cơ khí – Hàng không cốt lõi ở lần chạy đầu tiên, VÀ cung cấp file Excel mẫu tải được (`public/mau-tu-vung-co-khi-hang-khong.xlsx`) sinh bằng script `scripts/generate-sample-xlsx.mjs`.
+- **Bộ thẻ mẫu & File Excel mẫu**: Tự động nạp các bộ thẻ từ vựng Cơ khí – Hàng không cốt lõi ở lần chạy đầu tiên, VÀ cung cấp 2 file Excel tải được: `public/mau-tu-vung-co-khi-hang-khong.xlsx` (25 thuật ngữ mẫu) sinh bằng `scripts/generate-sample-xlsx.mjs` và `public/mau-nhap-the-huong-dan.xlsx` (template kèm sheet `Hướng dẫn` chi tiết 12 cột + sheet `Nhập thẻ tại đây` có 3 dòng ví dụ) sinh bằng `scripts/generate-template-xlsx.mjs`.
 
 ---
 
@@ -154,7 +155,7 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 ## 7. Chất lượng Code & Kiểm thử
 
 - Các script bắt buộc trong `package.json`:
-  - `dev`, `build`, `start`, `test` (`vitest run`), `typecheck` (`tsc --noEmit`), `generate:sample` (`node scripts/generate-sample-xlsx.mjs`).
+  - `dev`, `build`, `start`, `test` (`vitest run`), `typecheck` (`tsc --noEmit`), `generate:sample` (`node scripts/generate-sample-xlsx.mjs`), `generate:template` (`node scripts/generate-template-xlsx.mjs`).
 - Mọi module trong `src/core/` (`srs.ts`, `excel.ts`, `cloze.ts`, `validation.ts`, `stats.ts`) VÀ `src/server/repository.ts` (dùng SQLite `:memory:`) PHẢI có test Vitest cho cả luồng chuẩn và các trường hợp biên.
 - Đảm bảo 0 lỗi TypeScript, 0 lỗi build, 0 test fail trước khi qua bất kỳ cổng review nào.
 

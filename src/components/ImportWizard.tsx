@@ -272,15 +272,26 @@ export function ImportWizard({
           </p>
         </div>
 
-        <Button variant="outline" size="sm" asChild>
-          <a
-            href="/mau-tu-vung-co-khi-hang-khong.xlsx"
-            download="mau-tu-vung-co-khi-hang-khong.xlsx"
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            <span>Tải file mẫu (25 thuật ngữ)</span>
-          </a>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <a
+              href="/mau-nhap-the-huong-dan.xlsx"
+              download="mau-nhap-the-huong-dan.xlsx"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>Template hướng dẫn thêm thẻ</span>
+            </a>
+          </Button>
+          <Button variant="outline" size="sm" asChild>
+            <a
+              href="/mau-tu-vung-co-khi-hang-khong.xlsx"
+              download="mau-tu-vung-co-khi-hang-khong.xlsx"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>Tải file mẫu (25 thuật ngữ)</span>
+            </a>
+          </Button>
+        </div>
       </div>
 
       {/* Dropzone */}

@@ -9,7 +9,8 @@
     "start": "next start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "generate:sample": "node scripts/generate-sample-xlsx.mjs"
+    "generate:sample": "node scripts/generate-sample-xlsx.mjs",
+    "generate:template": "node scripts/generate-template-xlsx.mjs"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.2.6",
