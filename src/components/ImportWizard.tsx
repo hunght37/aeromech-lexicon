@@ -266,10 +266,6 @@ export function ImportWizard({
           <h1 className="font-serif text-2xl font-semibold tracking-tight text-ink">
             Nhập từ vựng từ Excel / CSV
           </h1>
-          <p className="text-sm text-muted">
-            Phân tích trực tiếp trên máy chủ bằng SheetJS, hỗ trợ nhiều trang tính, tiếng Việt UTF-8,
-            công thức LaTeX / KaTeX và tự động nhận diện tiêu đề EN/VI.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -279,7 +275,7 @@ export function ImportWizard({
               download="mau-nhap-the-huong-dan.xlsx"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Template hướng dẫn thêm thẻ</span>
+              <span>Template hướng dẫn</span>
             </a>
           </Button>
           <Button variant="outline" size="sm" asChild>
@@ -288,7 +284,7 @@ export function ImportWizard({
               download="mau-tu-vung-co-khi-hang-khong.xlsx"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Tải file mẫu (25 thuật ngữ)</span>
+              <span>File Excel mẫu</span>
             </a>
           </Button>
         </div>
@@ -374,7 +370,7 @@ export function ImportWizard({
           {loading && !preview ? (
             <Card>
               <CardContent className="p-8 text-center text-sm text-muted">
-                Đang phân tích cấu trúc bảng tính trên máy chủ...
+                Đang phân tích tệp...
               </CardContent>
             </Card>
           ) : null}
@@ -386,7 +382,6 @@ export function ImportWizard({
                 <Card>
                   <CardHeader className="pb-3">
                     <CardTitle>1. Nguồn dữ liệu &amp; Bộ thẻ đích</CardTitle>
-                    <CardDescription>Chọn trang tính và nơi lưu các thẻ vừa nhập.</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-1.5">
@@ -454,9 +449,6 @@ export function ImportWizard({
                 <Card>
                   <CardHeader className="pb-3">
                     <CardTitle>2. Xử lý từ trùng lặp</CardTitle>
-                    <CardDescription>
-                      So khớp chuẩn hóa NFC (giữ nguyên dấu tiếng Việt).
-                    </CardDescription>
                   </CardHeader>
                   <CardContent>
                     <RadioGroup
@@ -626,7 +618,7 @@ export function ImportWizard({
                   onClick={() => void handleCommit()}
                   disabled={committing || loading || !preview.preview.hasRequiredMapping}
                 >
-                  {committing ? 'Đang nhập vào SQLite...' : 'Xác nhận nhập dữ liệu'}
+                  {committing ? 'Đang nhập dữ liệu...' : 'Xác nhận nhập dữ liệu'}
                 </Button>
               </div>
             </>

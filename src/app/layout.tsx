@@ -7,7 +7,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'AeroMech Lexicon — Cơ khí & Hàng không SRS',
   description:
-    'Ứng dụng flashcard ôn tập ngắt quãng SM-2 cho tiếng Anh chuyên ngành Cơ khí & Hàng không – Vũ trụ, hỗ trợ KaTeX, SQLite cục bộ và nhập/xuất Excel.',
+    'Ứng dụng flashcard ôn tập ngắt quãng SM-2 cho tiếng Anh chuyên ngành Cơ khí & Hàng không – Vũ trụ, hỗ trợ KaTeX và nhập/xuất Excel.',
 };
 
 export default async function RootLayout({

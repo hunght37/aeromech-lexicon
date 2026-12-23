@@ -64,13 +64,8 @@ export function AppHeader({
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accent-contrast transition-transform group-hover:scale-[1.03]">
             <Compass className="h-4 w-4" aria-hidden="true" />
           </span>
-          <span className="flex flex-col leading-tight">
-            <span className="font-serif text-base font-semibold tracking-tight text-ink whitespace-nowrap">
-              AeroMech Lexicon
-            </span>
-            <span className="hidden text-[11px] text-muted sm:inline whitespace-nowrap">
-              Cơ khí · Hàng không · SRS
-            </span>
+          <span className="font-serif text-base font-semibold tracking-tight text-ink whitespace-nowrap">
+            AeroMech Lexicon
           </span>
         </button>
 

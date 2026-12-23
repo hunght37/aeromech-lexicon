@@ -157,6 +157,7 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 - Các script bắt buộc trong `package.json`:
   - `dev`, `build`, `start`, `test` (`vitest run`), `typecheck` (`tsc --noEmit`), `generate:sample` (`node scripts/generate-sample-xlsx.mjs`), `generate:template` (`node scripts/generate-template-xlsx.mjs`).
 - Mọi module trong `src/core/` (`srs.ts`, `excel.ts`, `cloze.ts`, `validation.ts`, `stats.ts`) VÀ `src/server/repository.ts` (dùng SQLite `:memory:`) PHẢI có test Vitest cho cả luồng chuẩn và các trường hợp biên.
+- **Quy tắc review bắt buộc (2 vòng)**: Bất kỳ đợt thay đổi mã nguồn nào (dù nhỏ hay lớn) đều BẮT BUỘC được kiểm tra qua **2 subagent review trong 2 vòng liên tiếp** (`reviewer-1` → sửa nếu có lỗi → `reviewer-2` → sửa nếu có lỗi) trước khi bàn giao/push.
 - Đảm bảo 0 lỗi TypeScript, 0 lỗi build, 0 test fail trước khi qua bất kỳ cổng review nào.
 
 ---
@@ -181,3 +182,21 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 - `npm run typecheck`, `npm test`, và `npm run build` đều trả về exit code `0`.
 - `public/mau-tu-vung-co-khi-hang-khong.xlsx` tồn tại và nhập được bình thường qua chức năng import.
 - Ứng dụng fullstack Next.js chạy kiểm chứng end-to-end thành công (SSR load, CRUD deck, học/đánh giá/hoàn tác lưu SQLite bền vững sau khi reload, tìm kiếm/sửa/thêm/xóa thẻ, nhập `.xlsx` có xem trước và ánh xạ cột, xuất `.xlsx`/JSON, bật/tắt dark mode).
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

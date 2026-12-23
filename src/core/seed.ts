@@ -299,8 +299,7 @@ export function createSeedState(now: number = Date.now()): AppState {
   const aeroDeck: Deck = {
     id: 'deck-aerodynamics-flight',
     name: 'Khí động học & Cơ học bay',
-    description:
-      'Thuật ngữ, đại lượng không thứ nguyên và phương trình nền tảng cho học phần Khí động lực học & UAV (ME3041).',
+    description: '',
     createdAt: now - 20_000,
     updatedAt: now - 20_000,
   };
@@ -308,8 +307,7 @@ export function createSeedState(now: number = Date.now()): AppState {
   const thermoDeck: Deck = {
     id: 'deck-thermo-propulsion',
     name: 'Nhiệt động lực học & Lực đẩy',
-    description:
-      'Khái niệm chu trình nhiệt, lực đẩy phản lực, tên lửa và cơ học vật liệu (TE5830).',
+    description: '',
     createdAt: now - 10_000,
     updatedAt: now - 10_000,
   };

@@ -164,9 +164,6 @@ export function DeckDashboard({
           <h1 className="font-serif text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
             Bàn học từ vựng
           </h1>
-          <p className="text-sm text-muted">
-            Ôn tập lặp lại ngắt quãng SM-2 &amp; công thức KaTeX cho tiếng Anh Cơ khí – Hàng không.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -241,7 +238,6 @@ export function DeckDashboard({
             </span>
             <span className="text-sm text-muted">ngày</span>
           </div>
-          <p className="mt-1 text-xs text-muted">Giữ nhịp đều đặn để ghi nhớ bền</p>
         </div>
       </div>
 
@@ -399,8 +395,8 @@ export function DeckDashboard({
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Tạo bộ thẻ mới</DialogTitle>
-            <DialogDescription>
-              Gom nhóm thuật ngữ, công thức và ký hiệu theo học phần hoặc chuyên đề kỹ thuật.
+            <DialogDescription className="sr-only">
+              Nhập tên và mô tả tùy chọn để tạo bộ thẻ mới.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateSubmit} className="space-y-4">
@@ -443,7 +439,9 @@ export function DeckDashboard({
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Chỉnh sửa bộ thẻ</DialogTitle>
-            <DialogDescription>Cập nhật tên hoặc mô tả cho bộ thẻ đã chọn.</DialogDescription>
+            <DialogDescription className="sr-only">
+              Cập nhật tên hoặc mô tả cho bộ thẻ.
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleEditSubmit} className="space-y-4">
             <div className="space-y-1.5">

@@ -192,9 +192,6 @@ export function CardBrowser({
           <h1 className="font-serif text-2xl font-semibold tracking-tight text-ink">
             Quản lý kho thẻ
           </h1>
-          <p className="text-sm text-muted tabular-nums">
-            Tìm kiếm tiếng Việt có dấu, lọc học phần, công thức kỹ thuật và theo dõi thuật ngữ khó nhớ.
-          </p>
         </div>
         <Button
           size="sm"

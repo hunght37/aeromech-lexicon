@@ -19,7 +19,6 @@ import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
@@ -209,9 +208,6 @@ export function LoginForm({ initialError = null }: LoginFormProps): React.JSX.El
               <h1 className="font-serif text-2xl font-semibold tracking-tight text-ink">
                 AeroMech Lexicon
               </h1>
-              <p className="mt-1 text-xs text-muted">
-                Cơ khí · Hàng không – Vũ trụ · Ôn tập ngắt quãng SM-2
-              </p>
             </div>
           </div>
 
@@ -254,11 +250,6 @@ export function LoginForm({ initialError = null }: LoginFormProps): React.JSX.El
               <CardTitle className="pt-3 font-serif text-lg">
                 {mode === 'login' ? 'Tiếp tục phiên học của bạn' : 'Tạo tài khoản học tập mới'}
               </CardTitle>
-              <CardDescription>
-                {mode === 'login'
-                  ? 'Dữ liệu bộ thẻ, công thức KaTeX và lịch sử ôn tập được đồng bộ riêng cho từng tài khoản.'
-                  : 'Tài khoản mới được nạp sẵn 2 bộ thẻ mẫu Cơ khí & Hàng không gồm 16 thuật ngữ.'}
-              </CardDescription>
             </CardHeader>
 
             <CardContent>
@@ -408,10 +399,6 @@ export function LoginForm({ initialError = null }: LoginFormProps): React.JSX.El
               </form>
             </CardContent>
           </Card>
-
-          <p className="text-center text-xs text-muted">
-            Xác thực bảo mật qua cookie HttpOnly · Lưu trữ đám mây bằng Supabase Postgres
-          </p>
         </motion.div>
       </div>
     </MotionConfig>

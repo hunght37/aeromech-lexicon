@@ -150,8 +150,8 @@ export function CardFormModal({
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{editingCard ? 'Chỉnh sửa thẻ thuật ngữ' : 'Thêm thẻ thuật ngữ mới'}</DialogTitle>
-          <DialogDescription>
-            Chỉ Thuật ngữ và Nghĩa tiếng Việt là bắt buộc. Có thể nhúng công thức LaTeX (<code className="font-mono text-[11px]">$...$</code>) trong định nghĩa và ô Công thức.
+          <DialogDescription className="sr-only">
+            Chỉ Thuật ngữ và Nghĩa tiếng Việt là bắt buộc.
           </DialogDescription>
         </DialogHeader>
 

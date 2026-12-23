@@ -214,3 +214,113 @@ All ratios computed directly from `src/app/globals.css` hex tokens using standar
 - **Vietnamese / IPA / Math / Excel Edge Cases**: Sample workbook preserves Vietnamese NFC, IPA symbols, LaTeX Greek (`\rho`, `\mu`, `\eta`, `\Delta`, `\alpha`, `\sigma`, `\tau`, `\omega`, `\nu`, `\varepsilon`, `\gamma`), numeric/boolean/Date cells coerce cleanly with `raw: false`, leading blank rows are stripped cleanly, UTF-8 BOM CSV supported.
 - **SRS / Midnight / Reload**: Deterministic `now`, `addLocalDaysStartMs` avoids `23:55`/DST drift, `getBootstrap()` returns `latestUndo` on SSR reload, `pendingLearningCards` auto-refresh cleans up `clearInterval` on unmount, all 3 completion screens render distinctly.
 - **Suggested Next Step**: One short surgical `coder` pass fixing **`R2-01`–`R2-05`** (and optionally `R2-06`–`R2-09`, notably removing unused `src/components/ui/tabs.tsx` and switching `repository.ts` per-card latest subquery to `r2.rowid DESC`), then re-running `typecheck`, `test`, and `build` before `changelog-writer` finishes.
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-24 (UI Cleanup & Instant Dark Mode)
+
+- **Ngày thực hiện**: 2026-12-24 (kiểm chứng đối kháng `git diff` + `src/core/theme-queue.ts`, `tests/theme-queue.test.ts`)
+- **Phạm vi**: `src/core/theme-queue.ts`, `src/hooks/useLexiconApi.ts`, `src/app/globals.css`, `src/app/layout.tsx`, `src/core/seed.ts`, `src/components/{AppHeader,DeckDashboard,CardBrowser,ImportWizard,CardFormModal,SettingsModal,LexiconApp,LoginForm}.tsx`, `src/components/ui/dialog.tsx`, `tests/theme-queue.test.ts`.
+- **Phán quyết (Verdict)**: **`CHANGES_REQUESTED`**
+- **Thống kê phát hiện**: **P0: 0** · **P1: 0** · **P2: 4** · **P3: 3** (Tổng: 7 mục)
+
+> Không chỉnh sửa bất kỳ tệp nào trong `src/`, `tests/`, `public/`, `package.json`, `AGENTS.md`, `docs/REVIEW_ROUND_1.md`, `CHANGELOG.md` hay `changes/`.
+
+### 1. Kết quả lệnh kiểm chứng (read-only)
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| `npm run typecheck` | **PASS (`TYPECHECK_EXIT=0`)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`). |
+| `npm test` | **PASS (`TEST_EXIT=0`)** | **14 test files, 105 tests — 105 passed, 0 failed** (`1.19s`), gồm `tests/theme-queue.test.ts` (6/6). |
+| Quét mẫu cấm (`src/components/*.tsx`, `src/hooks/*.ts`, `src/core/theme-queue.ts`, `tests/theme-queue.test.ts`) | **PASS (0 hits)** | 0 kết quả cho `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `localStorage`, `sessionStorage`. |
+| Quét từ khóa công nghệ thừa trên UI hiển thị | **PASS** | Không còn `SQLite`, `Supabase`, `Postgres`, `SheetJS`, `NFC`, `HttpOnly` trong nội dung UI hiển thị (`supabaseMode` chỉ là tên prop kỹ thuật; các nhắc tới `KaTeX`/`SRS`/`SM-2` còn lại là nhãn chức năng/cú pháp công thức/metadata). |
+| Kiểm tra Radix Dialog & bản vá cũ (`R2-03`/`R2-04`) | **PASS** | Cả 4 `<DialogContent>` đều có `<DialogTitle>` + `<DialogDescription className="sr-only">`; `CardBrowser.tsx` giữ `bg-subtle/40` và `flex-wrap`; `CardFormModal.tsx:161,236` và `ImportWizard.tsx:480` giữ `min-w-0`. |
+| Kiểm thử đối kháng thực nghiệm `theme-queue.ts` (in-memory qua `esbuild`, không tạo file tạm) | **3 lỗi thực tế** | `T1` (sync throw): PASS (`rb: ['light'], busy: false`). `T5` (`invalidate` + `enqueue` mới): PASS (xếp hàng sau request cũ, `finalBusy: false`). `T7` (`runBarrier` hủy ngay `p2` đã xếp hàng): PASS. **Phát hiện lỗi**: `T2` (stale cache), `T3` (dangling promise), `T4` (concurrent barriers rollback sai mốc), `T8` (`isBusy() === true` ngay sau `await runBarrier()`). |
+
+---
+
+### 2. Lens A — Bảng xác minh bản vá Round 1 (`R1B-01..R1B-07`)
+
+| ID | Mức độ | Trạng thái | Bằng chứng code / test |
+|----|--------|------------|------------------------|
+| `R1B-01` | P1 | **VERIFIED FIXED** | `src/hooks/useLexiconApi.ts:500-521`: với mixed patch có `theme`, chỉ cập nhật lạc quan trường `theme` (`prev.theme === nextTheme ? prev : { ...prev, theme: nextTheme }`), các trường khác giữ nguyên cho đến khi server xác nhận `status === 'completed'`. Khi lỗi, `rollbackOnError: true` hoàn lại chỉ `theme`. *(Xem `R2B-01` về timing `isBusy()` sau `runBarrier`.)* |
+| `R1B-02` | P2 | **VERIFIED FIXED** | `src/core/theme-queue.ts` tuần tự hóa mọi `enqueue()` (tối đa 1 `send()` đang bay, gộp click trung gian) và luôn cập nhật `confirmedTheme` kể cả ở response `superseded` (dòng `157`). Đã có `tests/theme-queue.test.ts` `TQ-01..TQ-04`. *(Còn lỗi phụ `R2B-04` cache cũ và `R2B-05` non-theme patch.)* |
+| `R1B-03` | P2 | **PARTIALLY FIXED** | `src/hooks/useLexiconApi.ts:598-603` gọi `getThemeQueue().invalidate(restoredTheme)` chặn callback cũ phía client (`TQ-05` PASS). **Phần còn mở**: `fetch('/api/backup/restore')` chạy *ngoài* `queue.runBarrier()`, nên `PATCH /api/settings` đang bay vẫn có thể đến server *sau* restore và ghi đè DB/cookie `lexicon_theme` (theo dõi ở **`R2B-03`**). |
+| `R1B-04` | P2 | **VERIFIED FIXED** | `src/app/globals.css:162-175` bỏ `html.theme-transitioning *` / `*::before` / `*::after` và `!important`, thu hẹp về `html.theme-transitioning, html.theme-transitioning body` (`background-color, color`, `180ms`) trong `@media (prefers-reduced-motion: no-preference)`. `src/hooks/useLexiconApi.ts:458,501-502` chỉ bật animation khi `resolveTheme(nextTheme) !== resolvedThemeRef.current`. |
+| `R1B-05` | P2 | **VERIFIED FIXED** | `src/components/AppHeader.tsx:67-69` đã gỡ dòng tagline `"Cơ khí · Hàng không · SRS"`, chỉ giữ thương hiệu `AeroMech Lexicon`. |
+| `R1B-06` | P3 | **VERIFIED FIXED** | Cả 4 ý đều xong: `useLexiconApi.ts:258` guard `handledThemeRef.current !== settings.theme`; `SettingsModal.tsx:158` có dấu chấm cuối câu; `DeckDashboard.tsx:175,184` đồng bộ nhãn `"Template hướng dẫn"` / `"File Excel mẫu"` với `ImportWizard.tsx:278,287`; `src/app/layout.tsx:10` bỏ `"SQLite cục bộ"` khỏi `<meta name="description">`. |
+| `R1B-07` | P3 | **PARTIALLY FIXED** | Đã thêm `tests/theme-queue.test.ts` (6 test `TQ-01..TQ-06` cho state machine thuần). **Phần còn mở**: chưa có test cho edge cases `T1..T4, T8` của `theme-queue.ts` và chưa có test cho `useLexiconApi` (`prefers-reduced-motion`, mixed-patch error giữ nguyên các trường không phải `theme`, hủy `startViewTransition`). |
+
+---
+
+### 3. Lens B — Phát hiện mới vòng 2 (`R2B-*`)
+
+| ID | Mức độ | Khu vực | Vị trí | Tóm tắt |
+|----|--------|---------|--------|---------|
+| `R2B-01` | **P2** | Theme Queue / State | `src/core/theme-queue.ts:242-258`, `src/hooks/useLexiconApi.ts:526-537` | `queue.isBusy()` luôn trả về `true` ngay sau `await queue.runBarrier(...)` (lệch 1 microtask), khiến nhánh `else` ở `useLexiconApi.ts:529-537` không bao giờ chạy trên mỗi lần lưu Cài đặt bình thường. |
+| `R2B-02` | **P2** | View Transitions | `src/hooks/useLexiconApi.ts:126,143-173,228-238` | Không lưu `ViewTransition` handle để gọi `skipTransition()` và callback đóng gói biến `resolved` cũ → rollback / `restoreBackup` / `matchMedia` / unmount ngay sau khi click có thể bị callback cũ ghi đè ngược `<html>.dark`. |
+| `R2B-03` | **P2** | Network Race | `src/hooks/useLexiconApi.ts:583-615` | `restoreBackup()` không bọc `fetch('/api/backup/restore')` trong `queue.runBarrier()`, nên `PATCH /api/settings` đang bay có thể tới server *sau* restore và ghi đè DB + cookie `lexicon_theme`. |
+| `R2B-04` | **P2** | Theme Queue | `src/core/theme-queue.ts:135-146,161,266-268` | `setConfirmedTheme()` không xóa `lastConfirmedValue` (có thể phát lại `settings` cũ); nhánh cached gọi `onConfirmed` ngoài `try/catch` → unhandled rejection + **dangling promise** vĩnh viễn khi listener ném lỗi. |
+| `R2B-05` | **P3** | Concurrency | `src/core/theme-queue.ts:219-260`, `src/hooks/useLexiconApi.ts:471-490` | 2 `runBarrier()` chồng nhau: `b1` thành công trên server nhưng bị hủy client nên `b2` lỗi sẽ rollback về `confirmedTheme` cũ; non-theme `PATCH` (`!isThemeChange`) bypass queue. |
+| `R2B-06` | **P3** | CSS / A11y | `src/app/globals.css:162-185` | `::view-transition-group(root)` giữ mặc định UA `250ms` (khác `180ms` của `old`/`new`); `@media (prefers-reduced-motion: reduce)` chưa khai báo rule cho `::view-transition-*` (hiện được bảo vệ nhờ JS guard). |
+| `R2B-07` | **P3** | UX / Tests / Spacing | `src/components/LexiconApp.tsx:66-79`, `src/components/ui/dialog.tsx:56`, `tests/theme-queue.test.ts` | Bấm nhanh Light→Dark→Light phát 2 toast trái chiều; `DialogHeader` có `space-y-1.5` tạo thêm `6px` khoảng trống dưới `<DialogTitle>` do sibling `sr-only`; cần bổ sung test biên `T1..T4, T8` và test hook `useLexiconApi`. |
+
+#### Chi tiết tái hiện & cách sửa
+
+##### `R2B-01` [P2] — `isBusy()` trả về `true` ngay sau `await queue.runBarrier(...)`
+- **Bằng chứng thực nghiệm (`T8`, Node `v26.15.1`)**:
+  - `T8 isBusy right after await runBarrier: { status: 'completed', isBusyImmediately: true }` (1 microtask sau mới về `false`; trong khi `T9` `enqueue()` trả về `false` ngay).
+- **Nguyên nhân**: `barrier.run()` là hàm `async` lồng bên trong `startDrain()`. Khi `resolve({ status: 'completed', value })` chạy tại `src/core/theme-queue.ts:246`, continuation của `await queue.runBarrier(...)` thức dậy **trước** khi `startDrain()` thoát vòng lặp `while (true)` và chạy `finally { running = false; activeEpoch = -1; }`.
+- **Tác động**: Tại `src/hooks/useLexiconApi.ts:527`, `if (queue.isBusy())` luôn đúng kể cả khi không có click nào khác → bỏ qua cập nhật `settingsRef.current = data.settings` và xác nhận `serverTheme` ở dòng `529-537` (chỉ dựa vào `refreshBootstrap()` ở dòng `539` cứu lại; nếu refresh lỗi thì lệch state).
+- **Khắc phục**: Đặt `activeEpoch = -1;` ngay trước khi gọi `resolve`/`reject` trong `barrier.run()` (dòng `246`, `257`) — và tùy chọn trả thêm `isLatest: !hasPendingWork()` trên `{ status: 'completed', value, isLatest }` để caller không phải đoán qua `isBusy()`.
+
+##### `R2B-02` [P2] — `startViewTransition` chưa được lưu/hủy bằng `skipTransition()` và dùng closure `resolved` cũ
+- **Vị trí**: `src/hooks/useLexiconApi.ts:126, 143-173, 228-238`.
+- **Tái hiện**:
+  1. Người dùng bấm đổi sang Dark → gọi `startVt.call(document, () => root.classList.toggle('dark', resolved === 'dark'))` (dòng `161-163`), không lưu `transition` vào ref.
+  2. Trong khung hình kế tiếp (trước khi trình duyệt chạy callback), một thao tác `animate = false` xảy ra (lỗi `PATCH` nhanh kích hoạt `onRollback('light')`, `restoreBackup`, đổi OS `matchMedia`, hoặc unmount).
+  3. `applyThemeWithTransition('light', false)` gỡ `.dark` đồng bộ, nhưng ngay sau đó callback đang chờ của `vt1` vẫn chạy và gắn lại `.dark = true` — khiến `<html>` lệch hẳn với `resolvedTheme` và `settings.theme`!
+- **Lưu ý bổ sung**: Vì callback không gọi `flushSync`, icon Mặt trời/Mặt trăng ở `AppHeader` (phụ thuộc React state `resolvedTheme`) có thể cập nhật trễ 1 frame so với ảnh chụp mới của màu CSS token.
+- **Khắc phục**:
+  1. Thêm `activeViewTransitionRef = useRef<ViewTransition | null>(null)` và `mountedRef = useRef(true)`.
+  2. Gọi `activeViewTransitionRef.current?.skipTransition()` trước khi khởi tạo transition mới, trong nhánh `!animate || prefersReduced`, và trong cleanup unmount.
+  3. Cập nhật `resolvedThemeRef.current = resolved` *trước* (hoặc bên trong) callback và đọc `if (!mountedRef.current) return; root.classList.toggle('dark', resolvedThemeRef.current === 'dark');` thay vì biến closure `resolved`.
+
+##### `R2B-03` [P2] — `restoreBackup()` chưa tuần tự hóa qua `queue.runBarrier()`
+- **Vị trí**: `src/hooks/useLexiconApi.ts:583-615`.
+- **Tái hiện**: Khi mạng chậm, người dùng bấm đổi sang Dark (`PATCH /api/settings { theme: 'dark' }` đang bay), rồi mở Cài đặt và **Khôi phục từ JSON** có `theme: 'light'`. `POST /api/backup/restore` chạy song song không đợi `PATCH` xong. Nếu `PATCH` đến server *sau* khi restore commit, SQLite và cookie `lexicon_theme` bị ghi đè ngược về `'dark'`, trong khi client hiển thị `'light'` (mất đồng bộ khi tải lại trang).
+- **Khắc phục**: Bọc lệnh `fetch('/api/backup/restore', ...)` bên trong `getThemeQueue().runBarrier(...)` với `extractTheme: (data) => data.bootstrap.settings.theme` (không đặt `rollbackOnError` vì nếu restore lỗi thì theme không đổi). Khi `status === 'completed'`, gọi `applySnapshot(data.bootstrap)` và `applyThemeWithTransition(restoredTheme, false)` (chỉ khi `!queue.isBusy()`).
+
+##### `R2B-04` [P2] — Cache `lastConfirmedValue` cũ sau `setConfirmedTheme()` & dangling promise khi `onConfirmed` ném lỗi
+- **Vị trí**: `src/core/theme-queue.ts:135-146, 161, 266-268`.
+- **Bằng chứng thực nghiệm (Node `v26.15.1`)**:
+  - **`T2` (stale cache)**: Sau `enqueue('dark')` trả `{ theme: 'dark', limit: 20 }`, gọi `setConfirmedTheme('light')` rồi `setConfirmedTheme('dark')` (hoặc `applySnapshot()` sau khi `dailyNewLimit` đổi thành `50` mà `theme` vẫn `'dark'`), `enqueue('dark')` tiếp theo **bỏ qua `send()`** (`calls: 1`) và phát lại `{ theme: 'dark', limit: 20 }` vào `onConfirmed` — ghi đè ngược `dailyNewLimit`.
+  - **`T3` (dangling promise)**: Trên nhánh cache dòng `141`, `options.onConfirmed?.(...)` nằm **ngoài** `try/catch`. Khi listener ném `'listener crash'`, vòng lặp thoát vào `finally` kèm unhandled rejection, để lại **`p3State: "DANGLING"`** vĩnh viễn.
+  - **`T6` (phụ)**: Trên nhánh thường dòng `161`, `onConfirmed` nằm *trong* `try/catch` của `send()`. Nếu `onConfirmed` ném lỗi sau khi server đã lưu `dark`, `catch` gọi `onRollback('dark')` và reject promise dù API thành công.
+- **Khắc phục**:
+  1. Reset `lastConfirmedValue = { hasValue: false };` trong `setConfirmedTheme()` **và** trong `finally` của `startDrain()` (khi không còn việc đang chờ — vừa giữ trọn hành vi gộp trong 1 đợt burst của `TQ-02`, vừa đảm bảo lần click mới sau đó luôn gửi lên server).
+  2. Tách `options.onConfirmed?.(...)` ra khỏi `try/catch` của `send()` và bọc an toàn (hoặc dùng `try { ... } finally { resolveWaiters(...); }`) để promise không bao giờ treo vĩnh viễn.
+
+##### `R2B-05` [P3] — `runBarrier()` chồng nhau & non-theme `PATCH` bypass queue
+- **Vị trí**: `src/core/theme-queue.ts:219-260`, `src/hooks/useLexiconApi.ts:471-490`.
+- **Bằng chứng (`T4`)**: Gọi `pb1 = runBarrier(b1)` (`b1` trả `{ theme: 'dark' }` thành công trên server) rồi `pb2 = runBarrier(b2)` (`b2` thất bại): `b1` thấy `myEpoch !== epoch` nên bỏ qua `extractTheme`, dẫn tới `b2` rollback về `confirmedTheme = 'light'` cũ (lệch với server `'dark'`). Ngoài ra, trong `useLexiconApi.ts:471-490`, nhánh `!isThemeChange` không đi qua `runBarrier`, nên caller gọi thẳng `updateSettings({ dailyNewLimit: 30 })` song song với đổi theme vẫn có thể nhận response cũ và gọi `queue.setConfirmedTheme(data.settings.theme)` ghi đè DOM. *(Không ảnh hưởng `SettingsModal` vì modal luôn gửi kèm `theme`.)*
+- **Khắc phục**: Cân nhắc chạy nhánh `!isThemeChange` qua `queue.runBarrier` (không bật `rollbackOnError`); trong `runBarrier`, nếu `myEpoch !== epoch` nhưng chưa có thao tác mới hơn commit xong thì cân nhắc vẫn ghi nhận `confirmedTheme` (hoặc đồng bộ lại qua `refreshBootstrap` sau lỗi).
+
+##### `R2B-06` [P3] — Hoàn thiện nhỏ `globals.css` cho View Transitions
+- **Vị trí**: `src/app/globals.css:162-185`.
+- **Chi tiết**:
+  - `::view-transition-old(root)` và `::view-transition-new(root)` đều là `180ms`, nhưng `::view-transition-group(root)` giữ mặc định UA `250ms` (giữ pseudo-tree lâu thêm `70ms`; không chặn click vì `pointer-events: none` mặc định). Có thể đặt chung `180ms` cho `::view-transition-group(root)`.
+  - `*, *::before, *::after` trong `@media (prefers-reduced-motion: reduce)` không áp dụng cho `::view-transition-*`. Thêm rule `::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 0.01ms !important; }` để phòng vệ kép ở tầng CSS (hiện JS guard ở `useLexiconApi.ts:138-140` đã xử lý an toàn).
+  - Xác nhận `mix-blend-mode`: `plus-lighter` mặc định của UA trên nền đặc `#f8f6f1` ↔ `#0f1419` chuyển mượt không chớp trắng; trên trình duyệt không hỗ trợ View Transitions (Safari < 18), chỉ nền `html`/`body` mờ 180ms trong khi mặt thẻ đổi tức thì (đánh đổi hợp lý để tránh `!important` của `R1B-04`).
+
+##### `R2B-07` [P3] — Toast trùng ngược chiều, spacing `DialogHeader` & bổ sung test
+- `src/components/LexiconApp.tsx:66-79`: khi bấm nhanh `Light → Dark → Light`, promise đầu vẫn resolve với `settingsRef.current` nên bắn 2 toast (`"Đã bật giao diện tối."`, sau đó `"Đã bật giao diện sáng."`). Nên kiểm tra `saved.theme === nextTheme` (hoặc trả trạng thái) trước khi hiện toast.
+- `src/components/ui/dialog.tsx:56`: `space-y-1.5` trên `DialogHeader` vẫn cộng `6px` `margin-bottom` cho `<DialogTitle>` vì `<DialogDescription className="sr-only">` là sibling tiếp theo (tạo tổng khoảng hở `22px` thay vì `16px` trước `<form>` — thẩm mỹ rất nhẹ, có thể dùng `gap-1.5` hoặc ẩn margin khi description có `sr-only`).
+- `tests/theme-queue.test.ts`: bổ sung test cho `T1` (sync throw), `T2` (`setConfirmedTheme` xóa cache), `T3` (`onConfirmed` ném lỗi không làm treo promise), `T4` (2 `runBarrier` chồng nhau), `T8` (`isBusy()` trả về `false` ngay sau `await runBarrier()`), và test tích hợp nhẹ cho `useLexiconApi` (`prefers-reduced-motion`, mixed patch lỗi, hủy `startViewTransition`).
+
+---
+
+### 4. Bước tiếp theo đề xuất
+
+Một lượt sửa ngắn gọn cho **`R2B-01`–`R2B-04`** (mỗi mục ~5–15 dòng trong `src/core/theme-queue.ts` và `src/hooks/useLexiconApi.ts`, cộng test biên trong `tests/theme-queue.test.ts`, tùy chọn xử lý thêm `R2B-05`–`R2B-07`), sau đó chạy lại `npm run typecheck`, `npm test`, và `npm run build`.

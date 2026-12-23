@@ -154,8 +154,8 @@ export function SettingsModal({
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Cài đặt học tập &amp; Dữ liệu</DialogTitle>
-            <DialogDescription>
-              Mọi thay đổi được lưu trực tiếp vào cơ sở dữ liệu SQLite cục bộ.
+            <DialogDescription className="sr-only">
+              Cấu hình học tập, giao diện và sao lưu dữ liệu.
             </DialogDescription>
           </DialogHeader>
 

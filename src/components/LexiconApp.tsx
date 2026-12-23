@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { AppHeader, type AppView } from '@/components/AppHeader';
 import { CardBrowser } from '@/components/CardBrowser';
@@ -30,6 +30,7 @@ export function LexiconApp({
   const [importDeckId, setImportDeckId] = useState<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const themeToggleSeqRef = useRef(0);
 
   const studyDeck = studyDeckId ? api.decks.find((d) => d.id === studyDeckId) ?? null : null;
 
@@ -64,15 +65,19 @@ export function LexiconApp({
 
   function handleToggleTheme(): void {
     const nextTheme = api.resolvedTheme === 'dark' ? 'light' : 'dark';
+    const seq = themeToggleSeqRef.current + 1;
+    themeToggleSeqRef.current = seq;
     void api
       .updateSettings({ theme: nextTheme })
-      .then(() => {
+      .then((saved) => {
+        if (themeToggleSeqRef.current !== seq || saved.theme !== nextTheme) return;
         api.pushToast(
           nextTheme === 'dark' ? 'Đã bật giao diện tối.' : 'Đã bật giao diện sáng.',
           'info',
         );
       })
       .catch((err) => {
+        if (themeToggleSeqRef.current !== seq) return;
         api.pushToast(
           err instanceof Error ? err.message : 'Không thể đổi giao diện.',
           'error',
@@ -176,10 +181,7 @@ export function LexiconApp({
         </main>
 
         <footer className="border-t border-line/70 py-4 text-center text-xs text-muted">
-          AeroMech Lexicon — Cơ khí &amp; Hàng không – Vũ trụ ·{' '}
-          {supabaseMode
-            ? 'Lưu trữ đám mây bằng Supabase Postgres'
-            : 'Lưu trữ cục bộ bằng SQLite'}
+          AeroMech Lexicon
         </footer>
 
         <SettingsModal

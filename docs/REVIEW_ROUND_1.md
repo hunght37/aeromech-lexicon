@@ -152,3 +152,89 @@
 - **SQLite & Bảo mật**: Prepared statements `?` 100%, `PRAGMA foreign_keys = ON`, `busy_timeout = 5000`, `WAL`, giao dịch `BEGIN IMMEDIATE`/`COMMIT`/`ROLLBACK` cho mọi ghi nhiều bước (bao gồm `commitImport` đối chiếu live DB trong transaction và rollback deck mới khi lỗi), `assertSameOrigin` trên mọi mutation, `readBodyBytesWithLimit` chống chunked DoS, `parseJsonSafe` chặn prototype pollution, `makeContentDisposition` khử CRLF/quotes.
 - **Động cơ SM-2 & Hàng đợi**: Xác định (`now` tường minh), learning `[1, 10]` phút, relearning `[10]` phút, ease floor `1.30`, clamp `intervalDays <= 3650`, mốc nửa đêm địa phương `addLocalDaysStartMs` an toàn DST/23:55, ưu tiên hàng đợi `learning > review > new`, đếm hạn mức ngày theo `prevState`, cảnh báo leech `lapses >= 8`, 3 màn hình hoàn tất phiên học phân biệt rõ ràng.
 - **Excel & File mẫu**: SheetJS `0.20.3` chính thức, tắt `cellFormula`/`cellHTML`/`cellStyles`, giải mã CSV UTF-8 có/không BOM, chống formula injection (`=`, `+`, `-`, `@`, `\t`, `\r` và khoảng trắng đầu), `skip`/`update`/`keep` bảo toàn SRS & trường trống khi `update`, `public/mau-tu-vung-co-khi-hang-khong.xlsx` gồm 2 sheet / 25 thuật ngữ (15 + 10) với công thức LaTeX khớp `scripts/generate-sample-xlsx.mjs` và `tests/excel.test.ts`.
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-24 (UI Cleanup & Instant Dark Mode)
+
+- **Ngày thực hiện**: 2026-12-24 (commit nền `826287b` + working tree `git diff`)
+- **Phạm vi**: `git diff` trên `AGENTS.md`, `src/app/globals.css`, `src/core/seed.ts`, `src/hooks/useLexiconApi.ts`, `src/components/DeckDashboard.tsx`, `src/components/CardBrowser.tsx`, `src/components/ImportWizard.tsx`, `src/components/CardFormModal.tsx`, `src/components/SettingsModal.tsx`, `src/components/LexiconApp.tsx`, `src/components/LoginForm.tsx`; rà soát bổ sung `src/components/AppHeader.tsx`, `src/components/StudySession.tsx`, `src/components/ReviewHeatmap.tsx`, `src/components/ConfirmDialog.tsx`, `src/app/layout.tsx`, `src/app/api/settings/route.ts`, `src/app/api/backup/restore/route.ts`, `src/app/api/reset-seed/route.ts`.
+- **Phán quyết (Verdict)**: **`CHANGES_REQUESTED`**
+- **Thống kê phát hiện**: **P0: 0** · **P1: 1** · **P2: 4** · **P3: 2** (Tổng: 7 mục)
+
+### 1. Kết quả kiểm chứng
+
+| Kiểm tra | Trạng thái | Ghi chú thực tế |
+|----------|------------|-----------------|
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (exit 0)** | `strict: true`, `noUncheckedIndexedAccess: true`, `noUnusedLocals: true`, `noUnusedParameters: true` — 0 lỗi, 0 import thừa (`CardDescription` đã gỡ khỏi `LoginForm.tsx`; vẫn đang dùng tại `DeckDashboard.tsx:292` và `ImportWizard.tsx:497,538`). |
+| Quét mẫu cấm (`src/components/*.tsx`, `src/hooks/*.ts`) | **PASS** | 0 kết quả code cho `any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML` (1 dòng comment thường trong `StudySession.tsx:250`). |
+| Accessibility của Radix Dialog | **PASS** | Toàn bộ 4 `<DialogContent>` (`CardFormModal.tsx:150`, `DeckDashboard.tsx:395,439`, `SettingsModal.tsx:154`) đều giữ `<DialogTitle>` + `<DialogDescription className="sr-only">`; `<AlertDialogContent>` (`ConfirmDialog.tsx:41`) giữ cả Title và Description hiển thị. |
+| Cleanup timer & `theme-transitioning` khi unmount | **PASS** | `src/hooks/useLexiconApi.ts:152–162` gọi `window.clearTimeout` và gỡ class `theme-transitioning` khi unmount. |
+| Hydration cookie `lexicon_theme` & `matchMedia` | **PASS** | `src/app/layout.tsx:18–20` (`themeCookie === 'dark'`) khớp giá trị khởi tạo `resolvedTheme` ở `useLexiconApi.ts:112–114` (không lệch hydration khi `theme === 'system'`); `useEffect` (dòng 177–188) đồng bộ OS preference và đăng ký/hủy `matchMedia('change')` đúng chuẩn. |
+| Tác động `src/core/seed.ts` rỗng `description: ''` | **PASS** | `validateDeckCreate` / `validateDeckUpdate` / `validateAppState` (`src/core/validation.ts:183–214, 626`) chấp nhận chuỗi rỗng; `DeckDashboard.tsx:291` ẩn `<CardDescription>` khi rỗng. *(Lưu ý: DB đã seed trước đó vẫn giữ mô tả cũ cho đến khi sửa tay hoặc gọi `reset-seed`.)* |
+| Kiểm tra `AGENTS.md` | **PASS** | Bổ sung quy tắc review bắt buộc 2 vòng (`reviewer-1` → `reviewer-2`) tại mục 7. |
+
+### 2. Danh sách phát hiện (`R1B-*`)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (1)
+
+##### `R1B-01` — `updateSettings` gộp lạc quan toàn bộ `patch` nhưng `catch` chỉ rollback `theme`
+- **Vị trí**: `src/hooks/useLexiconApi.ts:403–407, 418–426` (kích hoạt từ `src/components/SettingsModal.tsx:85–91`).
+- **Tái hiện & tác động**:
+  1. Người dùng mở **Cài đặt**, đổi `dailyNewLimit` (VD: `20 → 30`), `accent`, `defaultStudyMode` và `theme` (`light → dark`), rồi nhấn **Lưu cài đặt**.
+  2. Vì `patch.theme !== undefined`, dòng `405` gọi `setSettings((prev) => ({ ...prev, ...patch }))`, ghi lạc quan **toàn bộ các trường** vào state React trước khi chờ API.
+  3. Nếu `PATCH /api/settings` thất bại (`400`, `500`, mất mạng), nhánh `catch` (dòng `419–424`) chỉ hoàn lại `theme: rollbackTheme` (`lastConfirmedThemeRef.current`). Các trường còn lại (`dailyNewLimit`, `dailyReviewLimit`, `accent`, `defaultStudyMode`) **bị kẹt giá trị chưa lưu** trong client state (và `SettingsModal` dòng `59–67` còn đồng bộ lại từ `settings`, khiến mở lại modal hoặc bắt đầu phiên học dùng sai cấu hình cho tới khi reload).
+  4. Đây là regression so với code cũ (trước đó `setSettings` chỉ chạy sau khi `res.ok`).
+- **Cách khắc phục đề xuất**:
+  - Đổi dòng `405` thành `setSettings((prev) => ({ ...prev, theme: nextTheme }));` để chỉ cập nhật lạc quan trường `theme`, giữ nguyên các trường cấu hình khác cho đến khi server xác nhận `res.ok` (hoặc nếu muốn optimistic toàn bộ thì chụp snapshot `prevSettings` và rollback đầy đủ khi request thất bại ở `reqId` hiện hành).
+
+#### P2 — Minor (4)
+
+##### `R1B-02` — Đua request `PATCH /api/settings` khi bấm đổi theme liên tiếp & `lastConfirmedThemeRef` bị cũ
+- **Vị trí**: `src/hooks/useLexiconApi.ts:401, 411–436`.
+- **Tái hiện & tác động**:
+  1. **Lệch server DB/cookie**: Bấm nhanh `Light → Dark → Light` gửi 2 `PATCH` song song không tuần tự hóa. UI giữ đúng `'light'` nhờ guard `reqId !== themeReqIdRef.current`, nhưng nếu request #1 (`dark`) tới server *sau* request #2 (`light`), DB và cookie `lexicon_theme` lưu `'dark'` → tải lại trang bị nhảy ngược về giao diện tối.
+  2. **Rollback sai mốc**: Bấm `Light → Dark` (`reqId=1`) rồi `Dark → System` (`reqId=2`). Nếu request #1 thành công trước (`reqId !== themeReqIdRef.current`), nhánh `else` dòng `434–436` **không** cập nhật `lastConfirmedThemeRef.current` (vẫn là `'light'`). Sau đó nếu request #2 thất bại, dòng `420` rollback UI về `'light'` dù server đã lưu `'dark'`.
+- **Cách khắc phục đề xuất**:
+  - Tuần tự hóa các request đổi theme (tối đa 1 `PATCH` đang bay + lưu `queuedTheme` mới nhất để gửi ngay khi cái trước xong) hoặc dùng `lastConfirmedReqIdRef` để chỉ cập nhật `lastConfirmedThemeRef` khi nhận response có `reqId` mới hơn. Tuần tự hóa giải quyết đồng thời cả lệch DB/cookie lẫn rollback sai mốc.
+
+##### `R1B-03` — `restoreBackup()` không vô hiệu hóa request đổi theme đang bay
+- **Vị trí**: `src/hooks/useLexiconApi.ts:167–172, 428–434, 495–518`.
+- **Tái hiện & tác động**:
+  1. Người dùng bấm đổi sang Dark (`reqId=1` đang bay, `themeReqIdRef = 1`, `settled = 0`).
+  2. Người dùng khôi phục bản sao lưu JSON có `theme: 'light'`. Server ghi DB `'light'` và đặt cookie `lexicon_theme=light`.
+  3. `applySnapshot(data.bootstrap)` bỏ qua `snap.settings.theme` vì `themeReqIdRef !== settledThemeReqIdRef`.
+  4. Khi response cũ của `reqId=1` về sau (kể cả khi `PATCH` thực tế đã tới server *trước* `restoreBackup`), `reqId === themeReqIdRef.current` ghi đè `lastConfirmedThemeRef`, `settings.theme` và DOM ngược về `'dark'`, mâu thuẫn với DB & cookie vừa khôi phục.
+  - *(Kiểm chứng bổ sung `resetSeed()`: cả `src/server/repository.ts:1075–1091` và `src/server/supabase-repository.ts:961–973` đều giữ nguyên `settings`, nên `resetSeed()` không làm cũ `lastConfirmedThemeRef` khi không có PATCH theme đang bay.)*
+- **Cách khắc phục đề xuất**:
+  - Trong `restoreBackup()`, ngay trước `applySnapshot(data.bootstrap)`, nâng `themeReqIdRef.current += 1; settledThemeReqIdRef.current = themeReqIdRef.current; lastConfirmedThemeRef.current = data.bootstrap.settings.theme;` để vô hiệu hóa mọi theme PATCH trước đó và áp dụng ngay theme của bản sao lưu lên DOM (`applyThemeWithTransition`).
+
+##### `R1B-04` — Selector toàn cục `html.theme-transitioning *` với `!important` gây xung đột CSS transition và kích hoạt cả khi theme không đổi
+- **Vị trí**: `src/app/globals.css:162–171`, `src/hooks/useLexiconApi.ts:403–406`, `src/components/SettingsModal.tsx:85–91`.
+- **Tác động**:
+  1. Khi `html.theme-transitioning` được gắn trong 220ms, `!important` ghi đè `transition-property`/`transition-duration`/`transition-timing-function` của toàn bộ phần tử con (ảnh hưởng tạm thời tới Tailwind `transition-transform`/`transition-all` như nút gạt `Switch`, `Progress`, hover scale logo; Framer Motion dùng JS/WAAPI nên không bị ảnh hưởng). `transition-delay` cũng chưa được đặt về `0ms`.
+  2. Áp lên `*`, `*::before`, `*::after` buộc trình duyệt tính toán lại style và transition `fill`/`stroke`/`color`/`background-color` trên toàn bộ cây DOM lớn (bảng `CardBrowser` nhiều dòng, các span lồng của KaTeX, 84+ `<rect>` trong `ReviewHeatmap`).
+  3. `SettingsModal.handleSave` luôn gửi trường `theme` dù người dùng không đổi giao diện → `isThemeChange` vẫn `true` và gắn `html.theme-transitioning` lên toàn trang 220ms một cách thừa thãi. *(Chi tiết nhỏ: `background-image` radial-gradient ở `globals.css:134–141` không transition được nên đổi tức thì trong khi nền đặc chuyển 180ms.)*
+- **Cách khắc phục đề xuất**:
+  - Chỉ tăng `themeReqIdRef` và bật `animate = true` khi `patch.theme` khác giá trị theme hiện tại (hoặc trong `SettingsModal`, chỉ gửi các trường đã thay đổi).
+  - Cân nhắc bỏ `*::before`/`*::after` và `fill`/`stroke` hoặc thu hẹp phạm vi transition, đồng thời thêm `transition-delay: 0ms !important;` nếu giữ cơ chế class toàn cục.
+
+##### `R1B-05` — Còn sót phụ đề tagline `"Cơ khí · Hàng không · SRS"` ở `AppHeader`
+- **Vị trí**: `src/components/AppHeader.tsx:71–73`.
+- **Mô tả**: Đợt dọn copy đã gỡ các phụ đề mô tả tương tự trong `LoginForm.tsx`, `DeckDashboard.tsx`, `CardBrowser.tsx`, `ImportWizard.tsx`, `SettingsModal.tsx` và footer `LexiconApp.tsx`, nhưng `AppHeader.tsx` chưa được chỉnh sửa và vẫn hiển thị dòng `<span className="hidden text-[11px] text-muted sm:inline whitespace-nowrap">Cơ khí · Hàng không · SRS</span>` ngay dưới tên thương hiệu.
+- **Cách khắc phục đề xuất**: Gỡ dòng 71–73 trong `src/components/AppHeader.tsx` để đồng nhất với yêu cầu tối giản hóa phụ đề của người dùng. *(Các phụ đề chức năng còn lại trong `ImportWizard.tsx`, `CardFormModal.tsx`, `StudySession.tsx`, `ReviewHeatmap.tsx` đều là hướng dẫn thao tác/giới hạn hữu ích — nên giữ nguyên.)*
+
+#### P3 — Suggestion (2)
+
+##### `R1B-06` — Tinh chỉnh nhỏ về chuyển tiếp theme và sự nhất quán văn bản
+- `src/hooks/useLexiconApi.ts:177–188, 406, 423, 433`: `useEffect([settings.theme])` chạy lại `applyThemeWithTransition(settings.theme, false)` ngay sau lần cập nhật lạc quan và sau khi API trả về (an toàn nhưng dư thừa 1 lượt `setResolvedTheme`); khi `PATCH` lỗi nhanh (<220ms), dòng `423` đảo `.dark` trong khi `theme-transitioning` vẫn còn trên `<html>` nên rollback vẫn chạy hiệu ứng mờ. Có thể giữ nguyên hoặc chủ động gỡ class nếu muốn rollback tức thì.
+- `src/components/SettingsModal.tsx:158`: `<DialogDescription className="sr-only">` thiếu dấu chấm cuối câu so với các modal khác.
+- `src/components/DeckDashboard.tsx:172–186` vs `src/components/ImportWizard.tsx:274–288`: nhãn nút tải file mẫu hơi khác nhau (`"Template hướng dẫn"` / `"File Excel mẫu"` vs `"Template hướng dẫn thêm thẻ"` / `"Tải file mẫu (25 thuật ngữ)"`).
+- `src/app/layout.tsx:8–10`: `<meta name="description">` (không hiển thị trên UI) vẫn ghi `"SQLite cục bộ"` cả khi chạy chế độ Supabase.
+
+##### `R1B-07` — Bổ sung unit test cho luồng optimistic theme trong `useLexiconApi`
+- Hiện có 13 file test trong `tests/`, nhưng chưa có bài test nào cho logic `updateSettings` optimistic / rollback / race / `restoreBackup` của `src/hooks/useLexiconApi.ts`. Nên tách state machine nhỏ (hoặc mock `fetch` + `documentElement`) để kiểm thử các kịch bản: mixed patch fail rollback đủ trường, response đến lệch thứ tự, `restoreBackup` thắng PATCH đang bay, và `prefers-reduced-motion` không gắn `theme-transitioning`.

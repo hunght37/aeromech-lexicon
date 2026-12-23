@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createThemeSyncQueue, type ThemeSyncQueue } from '@/core/theme-queue';
 import type {
   BootstrapSnapshot,
   Card,
@@ -49,14 +50,6 @@ function resolveTheme(theme: ThemeMode): 'light' | 'dark' {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
   return 'light';
-}
-
-function applyThemeToDom(theme: ThemeMode): 'light' | 'dark' {
-  const resolved = resolveTheme(theme);
-  if (typeof document !== 'undefined') {
-    document.documentElement.classList.toggle('dark', resolved === 'dark');
-  }
-  return resolved;
 }
 
 export interface UseLexiconApiResult {
@@ -124,26 +117,199 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
   const [latestUndo, setLatestUndo] = useState<UndoSummary | null>(initial.latestUndo);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const applySnapshot = useCallback((snap: BootstrapSnapshot) => {
-    setDecks(snap.decks);
-    setStats(snap.stats);
-    setSettings(snap.settings);
-    setAllTags(snap.allTags);
-    setLatestUndo(snap.latestUndo);
-  }, []);
+  const settingsRef = useRef<StudySettings>(initial.settings);
+  const resolvedThemeRef = useRef<'light' | 'dark'>(
+    initial.settings.theme === 'dark' ? 'dark' : 'light',
+  );
+  const handledThemeRef = useRef<ThemeMode | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
+  const activeViewTransitionRef = useRef<{ skipTransition?: () => void } | null>(null);
+  const mountedRef = useRef(true);
+  const themeQueueRef = useRef<ThemeSyncQueue<{ settings: StudySettings }> | null>(null);
 
   useEffect(() => {
-    setResolvedTheme(applyThemeToDom(settings.theme));
+    settingsRef.current = settings;
+  }, [settings]);
+
+  const applyThemeWithTransition = useCallback(
+    (theme: ThemeMode, animate: boolean = false): 'light' | 'dark' => {
+      const resolved = resolveTheme(theme);
+      handledThemeRef.current = theme;
+      resolvedThemeRef.current = resolved;
+      if (typeof document !== 'undefined') {
+        const root = document.documentElement;
+        const prefersReduced =
+          typeof window !== 'undefined' &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        const skipActiveTransition = (): void => {
+          const active = activeViewTransitionRef.current;
+          if (active !== null) {
+            activeViewTransitionRef.current = null;
+            try {
+              active.skipTransition?.();
+            } catch {
+              // Ignore errors if the transition has already completed.
+            }
+          }
+        };
+
+        if (!animate || prefersReduced) {
+          skipActiveTransition();
+          if (transitionTimerRef.current !== null) {
+            window.clearTimeout(transitionTimerRef.current);
+            transitionTimerRef.current = null;
+          }
+          root.classList.remove('theme-transitioning');
+          root.classList.toggle('dark', resolved === 'dark');
+          return resolved;
+        }
+
+        const startVt = (document as { startViewTransition?: Document['startViewTransition'] })
+          .startViewTransition;
+        if (typeof startVt === 'function') {
+          skipActiveTransition();
+          if (transitionTimerRef.current !== null) {
+            window.clearTimeout(transitionTimerRef.current);
+            transitionTimerRef.current = null;
+          }
+          root.classList.remove('theme-transitioning');
+          try {
+            const transition = startVt.call(document, () => {
+              if (!mountedRef.current) return;
+              root.classList.toggle('dark', resolvedThemeRef.current === 'dark');
+            });
+            const handle: { skipTransition?: () => void } = transition;
+            activeViewTransitionRef.current = handle;
+            void transition.ready.catch(() => {});
+            void transition.finished
+              .catch(() => {})
+              .finally(() => {
+                if (activeViewTransitionRef.current === handle) {
+                  activeViewTransitionRef.current = null;
+                }
+              });
+            return resolved;
+          } catch {
+            // Fall through to lightweight root CSS transition fallback.
+          }
+        }
+
+        skipActiveTransition();
+        if (transitionTimerRef.current !== null) {
+          window.clearTimeout(transitionTimerRef.current);
+        }
+        root.classList.add('theme-transitioning');
+        root.classList.toggle('dark', resolved === 'dark');
+        transitionTimerRef.current = window.setTimeout(() => {
+          root.classList.remove('theme-transitioning');
+          transitionTimerRef.current = null;
+        }, 200);
+      }
+      return resolved;
+    },
+    [],
+  );
+
+  const getThemeQueue = useCallback((): ThemeSyncQueue<{ settings: StudySettings }> => {
+    if (themeQueueRef.current === null) {
+      themeQueueRef.current = createThemeSyncQueue<{ settings: StudySettings }>({
+        initialTheme: settingsRef.current.theme,
+        send: async (theme) => {
+          const res = await fetch('/api/settings', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ theme }),
+          });
+          if (!res.ok) throw new Error(await readApiError(res, 'Không thể lưu cài đặt.'));
+          return (await res.json()) as { settings: StudySettings };
+        },
+        extractTheme: (value) => value.settings.theme,
+        onConfirmed: ({ theme, value, isLatest }) => {
+          if (isLatest) {
+            settingsRef.current = value.settings;
+            setSettings(value.settings);
+            const nextResolved = resolveTheme(theme);
+            if (handledThemeRef.current !== theme || resolvedThemeRef.current !== nextResolved) {
+              const applied = applyThemeWithTransition(theme, false);
+              resolvedThemeRef.current = applied;
+              setResolvedTheme(applied);
+            }
+          } else {
+            setSettings((prev) => ({ ...value.settings, theme: prev.theme }));
+          }
+        },
+        onRollback: (confirmedTheme) => {
+          const applied = applyThemeWithTransition(confirmedTheme, false);
+          resolvedThemeRef.current = applied;
+          setResolvedTheme(applied);
+          setSettings((prev) =>
+            prev.theme === confirmedTheme ? prev : { ...prev, theme: confirmedTheme },
+          );
+        },
+      });
+    }
+    return themeQueueRef.current;
+  }, [applyThemeWithTransition]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+        transitionTimerRef.current = null;
+      }
+      const active = activeViewTransitionRef.current;
+      activeViewTransitionRef.current = null;
+      try {
+        active?.skipTransition?.();
+      } catch {
+        // Ignore errors if the transition has already completed.
+      }
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.remove('theme-transitioning');
+      }
+    };
+  }, []);
+
+  const applySnapshot = useCallback(
+    (snap: BootstrapSnapshot) => {
+      const queue = getThemeQueue();
+      setDecks(snap.decks);
+      setStats(snap.stats);
+      if (queue.isBusy()) {
+        setSettings((prev) => ({ ...snap.settings, theme: prev.theme }));
+      } else {
+        queue.setConfirmedTheme(snap.settings.theme);
+        settingsRef.current = snap.settings;
+        setSettings(snap.settings);
+      }
+      setAllTags(snap.allTags);
+      setLatestUndo(snap.latestUndo);
+    },
+    [getThemeQueue],
+  );
+
+  useEffect(() => {
+    if (handledThemeRef.current !== settings.theme) {
+      const applied = applyThemeWithTransition(settings.theme, false);
+      resolvedThemeRef.current = applied;
+      setResolvedTheme(applied);
+    }
     if (settings.theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) {
       return;
     }
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const handler = () => {
-      setResolvedTheme(applyThemeToDom('system'));
+      const applied = applyThemeWithTransition('system', false);
+      resolvedThemeRef.current = applied;
+      setResolvedTheme(applied);
     };
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
-  }, [settings.theme]);
+  }, [settings.theme, applyThemeWithTransition]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
@@ -354,19 +520,96 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
 
   const updateSettings = useCallback(
     async (patch: Partial<StudySettings>): Promise<StudySettings> => {
-      const res = await fetch('/api/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-      if (!res.ok) throw new Error(await readApiError(res, 'Không thể lưu cài đặt.'));
-      const data = (await res.json()) as { settings: StudySettings };
-      setSettings(data.settings);
-      setResolvedTheme(applyThemeToDom(data.settings.theme));
+      const isThemeChange = patch.theme !== undefined;
+      const isThemeOnly = isThemeChange && Object.keys(patch).every((k) => k === 'theme');
+      const queue = getThemeQueue();
+
+      if (isThemeOnly && patch.theme !== undefined) {
+        const nextTheme = patch.theme;
+        const shouldAnimate = resolveTheme(nextTheme) !== resolvedThemeRef.current;
+        setSettings((prev) => (prev.theme === nextTheme ? prev : { ...prev, theme: nextTheme }));
+        const applied = applyThemeWithTransition(nextTheme, shouldAnimate);
+        resolvedThemeRef.current = applied;
+        setResolvedTheme(applied);
+
+        const result = await queue.enqueue(nextTheme);
+        if (result.status === 'confirmed') {
+          return result.value.settings;
+        }
+        return settingsRef.current;
+      }
+
+      if (!isThemeChange) {
+        const res = await fetch('/api/settings', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        });
+        if (!res.ok) throw new Error(await readApiError(res, 'Không thể lưu cài đặt.'));
+        const data = (await res.json()) as { settings: StudySettings };
+        if (queue.isBusy()) {
+          setSettings((prev) => ({ ...data.settings, theme: prev.theme }));
+        } else {
+          queue.setConfirmedTheme(data.settings.theme);
+          settingsRef.current = data.settings;
+          setSettings(data.settings);
+        }
+        await refreshBootstrap();
+        return data.settings;
+      }
+
+      // Mixed patch containing theme: optimistically update ONLY theme (R1B-01),
+      // leaving other settings untouched until the server confirms.
+      if (patch.theme !== undefined) {
+        const nextTheme = patch.theme;
+        const shouldAnimate = resolveTheme(nextTheme) !== resolvedThemeRef.current;
+        if (settingsRef.current.theme !== nextTheme || shouldAnimate) {
+          setSettings((prev) => (prev.theme === nextTheme ? prev : { ...prev, theme: nextTheme }));
+          const applied = applyThemeWithTransition(nextTheme, shouldAnimate);
+          resolvedThemeRef.current = applied;
+          setResolvedTheme(applied);
+        }
+      }
+
+      const barrierResult = await queue.runBarrier(
+        async () => {
+          const res = await fetch('/api/settings', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch),
+          });
+          if (!res.ok) throw new Error(await readApiError(res, 'Không thể lưu cài đặt.'));
+          return (await res.json()) as { settings: StudySettings };
+        },
+        {
+          extractTheme: (value) => value.settings.theme,
+          rollbackOnError: true,
+        },
+      );
+
+      if (barrierResult.status === 'cancelled') {
+        return settingsRef.current;
+      }
+
+      const data = barrierResult.value;
+      if (queue.isBusy()) {
+        setSettings((prev) => ({ ...data.settings, theme: prev.theme }));
+      } else {
+        settingsRef.current = data.settings;
+        setSettings(data.settings);
+        const serverTheme = data.settings.theme;
+        const nextResolved = resolveTheme(serverTheme);
+        if (handledThemeRef.current !== serverTheme || resolvedThemeRef.current !== nextResolved) {
+          const applied = applyThemeWithTransition(serverTheme, false);
+          resolvedThemeRef.current = applied;
+          setResolvedTheme(applied);
+        }
+      }
+
       await refreshBootstrap();
       return data.settings;
     },
-    [refreshBootstrap],
+    [applyThemeWithTransition, getThemeQueue, refreshBootstrap],
   );
 
   const previewImport = useCallback(async (formData: FormData): Promise<ImportPreviewResponse> => {
@@ -415,26 +658,46 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
     async (
       jsonText: string,
     ): Promise<{ deckCount: number; cardCount: number; logCount: number }> => {
-      const res = await fetch('/api/backup/restore', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: jsonText,
-      });
-      if (!res.ok) throw new Error(await readApiError(res, 'Không thể khôi phục bản sao lưu.'));
-      const data = (await res.json()) as {
-        deckCount: number;
-        cardCount: number;
-        logCount: number;
-        bootstrap: BootstrapSnapshot;
-      };
+      const queue = getThemeQueue();
+      const barrierResult = await queue.runBarrier(
+        async () => {
+          const res = await fetch('/api/backup/restore', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: jsonText,
+          });
+          if (!res.ok) throw new Error(await readApiError(res, 'Không thể khôi phục bản sao lưu.'));
+          return (await res.json()) as {
+            deckCount: number;
+            cardCount: number;
+            logCount: number;
+            bootstrap: BootstrapSnapshot;
+          };
+        },
+        {
+          extractTheme: (value) => value.bootstrap.settings.theme,
+        },
+      );
+
+      if (barrierResult.status === 'cancelled') {
+        throw new Error('Thao tác khôi phục đã bị thay thế bởi yêu cầu mới hơn.');
+      }
+
+      const data = barrierResult.value;
+      const restoredTheme = data.bootstrap.settings.theme;
       applySnapshot(data.bootstrap);
+      if (!queue.isBusy()) {
+        const applied = applyThemeWithTransition(restoredTheme, false);
+        resolvedThemeRef.current = applied;
+        setResolvedTheme(applied);
+      }
       return {
         deckCount: data.deckCount,
         cardCount: data.cardCount,
         logCount: data.logCount,
       };
     },
-    [applySnapshot],
+    [applySnapshot, applyThemeWithTransition, getThemeQueue],
   );
 
   const resetSeed = useCallback(async (): Promise<void> => {
