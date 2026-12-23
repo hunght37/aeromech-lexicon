@@ -11,14 +11,13 @@ import {
   Sun,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import type { ThemeMode } from '@/core/types';
 import { cn } from '@/lib/utils';
 
 export type AppView = 'decks' | 'browser' | 'import' | 'study';
 
 interface AppHeaderProps {
   activeView: AppView;
-  theme: ThemeMode;
+  resolvedTheme: 'light' | 'dark';
   totalDue: number;
   onNavigate: (view: Exclude<AppView, 'study'>) => void;
   onToggleTheme: () => void;
@@ -37,13 +36,13 @@ const NAV_ITEMS: ReadonlyArray<{
 
 export function AppHeader({
   activeView,
-  theme,
+  resolvedTheme,
   totalDue,
   onNavigate,
   onToggleTheme,
   onOpenSettings,
 }: AppHeaderProps): React.JSX.Element {
-  const isDark = theme === 'dark';
+  const isDark = resolvedTheme === 'dark';
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-canvas/92 backdrop-blur-md">

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { MAX_JSON_BODY_BYTES, THEME_COOKIE_NAME } from '@/core/types';
+import { MAX_JSON_BODY_BYTES } from '@/core/types';
 import { validateSettingsPatch } from '@/core/validation';
-import { apiError, assertSameOrigin, readJsonBody } from '@/server/http';
+import { apiError, assertSameOrigin, readJsonBody, setThemeCookie } from '@/server/http';
 import { getRepository } from '@/server/repository';
 
 export const runtime = 'nodejs';
@@ -30,12 +30,7 @@ export async function PATCH(request: Request): Promise<NextResponse> {
     const settings = getRepository().updateSettings(validated.value);
     const response = NextResponse.json({ settings });
     if (validated.value.theme !== undefined) {
-      response.cookies.set(THEME_COOKIE_NAME, settings.theme, {
-        path: '/',
-        maxAge: 31_536_000,
-        sameSite: 'lax',
-        httpOnly: false,
-      });
+      setThemeCookie(response, settings.theme, request);
     }
     return response;
   } catch {

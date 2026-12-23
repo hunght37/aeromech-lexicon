@@ -24,6 +24,7 @@ import { Separator } from '@/components/ui/separator';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { getLocalDateKey } from '@/core/stats';
 import type { PronunciationAccent, StudyMode, StudySettings, ThemeMode } from '@/core/types';
+import { MAX_BACKUP_BYTES } from '@/core/types';
 import { triggerDownloadFromUrl } from '@/utils/download';
 
 interface SettingsModalProps {
@@ -113,7 +114,7 @@ export function SettingsModal({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 20 * 1024 * 1024) {
+    if (file.size > MAX_BACKUP_BYTES) {
       onToast('Tệp sao lưu vượt quá giới hạn 20 MB.', 'error');
       return;
     }

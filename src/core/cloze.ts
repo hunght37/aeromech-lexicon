@@ -12,7 +12,6 @@ export interface ClozeParseResult {
 }
 
 const MAX_AUTO_MATCH_LENGTH = 120;
-const EXPLICIT_CLOZE_PATTERN = /\{\{([^{}]+)\}\}/g;
 
 export function normalizeForCompare(value: string): string {
   return value.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -72,26 +71,48 @@ export function parseClozeSegments(example: string, targetTerm: string): ClozePa
     return { segments: [], mode: 'none', blankCount: 0 };
   }
 
-  // 1. Explicit {{cloze}} markers take priority
+  // 1. Explicit {{cloze}} markers take priority (linear scan supporting single LaTeX braces)
   const explicitSegments: ClozeSegment[] = [];
   let cursor = 0;
+  let searchFrom = 0;
   let explicitCount = 0;
-  EXPLICIT_CLOZE_PATTERN.lastIndex = 0;
 
-  let match: RegExpExecArray | null = EXPLICIT_CLOZE_PATTERN.exec(source);
-  while (match !== null) {
-    const start = match.index;
-    const full = match[0];
-    const inner = (match[1] ?? '').trim();
+  while (searchFrom < source.length) {
+    const start = source.indexOf('{{', searchFrom);
+    if (start === -1) break;
+
+    let braceDepth = 0;
+    let closeIdx = -1;
+    for (let j = start + 2; j < source.length - 1; j += 1) {
+      const ch = source[j];
+      if (ch === '{') {
+        braceDepth += 1;
+        continue;
+      }
+      if (ch === '}') {
+        if (braceDepth > 0) {
+          braceDepth -= 1;
+          continue;
+        }
+        if (source[j + 1] === '}') {
+          closeIdx = j;
+          break;
+        }
+      }
+    }
+
+    if (closeIdx === -1) break;
+
+    const inner = source.slice(start + 2, closeIdx).trim();
     if (inner.length > 0) {
       if (start > cursor) {
         explicitSegments.push({ text: source.slice(cursor, start), isBlank: false });
       }
       explicitSegments.push({ text: inner, isBlank: true });
       explicitCount += 1;
-      cursor = start + full.length;
+      cursor = closeIdx + 2;
     }
-    match = EXPLICIT_CLOZE_PATTERN.exec(source);
+    searchFrom = closeIdx + 2;
   }
 
   if (explicitCount > 0) {

@@ -23,6 +23,9 @@ import {
 } from './types';
 
 export const SUPPORTED_EXTENSIONS: readonly string[] = ['.xlsx', '.xls', '.csv'];
+export const MAX_SHEETS_PER_WORKBOOK = 50;
+export const MAX_ZIP_ENTRIES = 1000;
+export const MAX_XLSX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
 
 export interface ParsedWorkbook {
   fileName: string;
@@ -45,8 +48,9 @@ export interface PlannedImportCommit {
   invalidCount: number;
 }
 
-const FORMULA_START_RE = /^[=+\-@\t\r]/;
-const LEADING_WS_FORMULA_RE = /^\s+[=+\-@]/;
+const FORMULA_START_RE = /^[=+\-@\t\r\n＝＋－＠−]/;
+const LEADING_IGNORED_PREFIX_RE = /^[\s\u0000-\u001f\u200b-\u200f\ufeff]+/;
+const TRIGGER_AFTER_PREFIX_RE = /^[=+\-@＝＋－＠−]/;
 
 export function hasSupportedExtension(fileName: string): boolean {
   const lower = fileName.trim().toLowerCase();
@@ -55,10 +59,92 @@ export function hasSupportedExtension(fileName: string): boolean {
 
 export function sanitizeSpreadsheetCell(value: string): string {
   if (!value) return '';
-  if (FORMULA_START_RE.test(value) || LEADING_WS_FORMULA_RE.test(value)) {
+  if (FORMULA_START_RE.test(value)) {
+    return `'${value}`;
+  }
+  const stripped = value.replace(LEADING_IGNORED_PREFIX_RE, '');
+  if (stripped && TRIGGER_AFTER_PREFIX_RE.test(stripped)) {
     return `'${value}`;
   }
   return value;
+}
+
+/**
+ * Lightweight ZIP Central Directory pre-check for .xlsx files to reject obvious zip bombs
+ * before handing bytes to SheetJS inflate.
+ */
+function validateXlsxZipBounds(bytes: Uint8Array): { ok: true } | { ok: false; error: string } {
+  if (bytes.byteLength < 22) {
+    return { ok: true }; // Let SheetJS return the standard corrupt-file error.
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const sigStart = view.getUint32(0, true);
+  if (sigStart !== 0x04034b50 && sigStart !== 0x06054b50) {
+    return { ok: true }; // Non-ZIP payload; let SheetJS handle error message.
+  }
+
+  const minOffset = Math.max(0, bytes.byteLength - 65557);
+  let eocdOffset = -1;
+  for (let i = bytes.byteLength - 22; i >= minOffset; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) {
+    return { ok: false, error: 'Tệp .xlsx không hợp lệ hoặc bị hỏng cấu trúc ZIP.' };
+  }
+
+  const entryCount = view.getUint16(eocdOffset + 10, true);
+  const cdSize = view.getUint32(eocdOffset + 12, true);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+
+  if (entryCount === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+    return {
+      ok: false,
+      error: 'Tệp .xlsx sử dụng cấu trúc ZIP64 vượt quá giới hạn an toàn cho phép.',
+    };
+  }
+  if (entryCount > MAX_ZIP_ENTRIES) {
+    return {
+      ok: false,
+      error: `Tệp .xlsx chứa quá nhiều mục nội bộ (${entryCount} > ${MAX_ZIP_ENTRIES}).`,
+    };
+  }
+  if (cdOffset + cdSize > bytes.byteLength) {
+    return { ok: false, error: 'Cấu trúc thư mục tệp .xlsx không hợp lệ.' };
+  }
+
+  let cursor = cdOffset;
+  let totalUncompressed = 0;
+  for (let i = 0; i < entryCount; i += 1) {
+    if (cursor + 46 > bytes.byteLength) {
+      return { ok: false, error: 'Cấu trúc thư mục tệp .xlsx bị cắt cụt.' };
+    }
+    if (view.getUint32(cursor, true) !== 0x02014b50) {
+      return { ok: false, error: 'Cấu trúc mục nội bộ tệp .xlsx không hợp lệ.' };
+    }
+    const uncompressedSize = view.getUint32(cursor + 24, true);
+    if (uncompressedSize === 0xffffffff) {
+      return {
+        ok: false,
+        error: 'Tệp .xlsx chứa mục giải nén quá lớn vượt giới hạn an toàn.',
+      };
+    }
+    totalUncompressed += uncompressedSize;
+    if (totalUncompressed > MAX_XLSX_UNCOMPRESSED_BYTES) {
+      return {
+        ok: false,
+        error: 'Dung lượng giải nén của tệp .xlsx vượt quá giới hạn an toàn 100 MB.',
+      };
+    }
+    const nameLen = view.getUint16(cursor + 28, true);
+    const extraLen = view.getUint16(cursor + 30, true);
+    const commentLen = view.getUint16(cursor + 32, true);
+    cursor += 46 + nameLen + extraLen + commentLen;
+  }
+
+  return { ok: true };
 }
 
 export function sanitizeSheetName(name: string): string {
@@ -101,7 +187,14 @@ export function parseSpreadsheetBytes(
   }
 
   let workbook: XLSX.WorkBook;
-  const isCsv = cleanName.toLowerCase().endsWith('.csv');
+  const lowerName = cleanName.toLowerCase();
+  const isCsv = lowerName.endsWith('.csv');
+  const isXlsx = lowerName.endsWith('.xlsx');
+
+  if (isXlsx) {
+    const zipCheck = validateXlsxZipBounds(bytes);
+    if (!zipCheck.ok) return zipCheck;
+  }
 
   try {
     if (isCsv) {
@@ -118,6 +211,7 @@ export function parseSpreadsheetBytes(
         cellHTML: false,
         cellStyles: false,
         raw: false,
+        sheetRows: MAX_ROWS_PER_SHEET + 1,
       });
     } else {
       workbook = XLSX.read(bytes, {
@@ -126,6 +220,7 @@ export function parseSpreadsheetBytes(
         cellHTML: false,
         cellStyles: false,
         raw: false,
+        sheetRows: MAX_ROWS_PER_SHEET + 1,
       });
     }
   } catch {
@@ -138,14 +233,55 @@ export function parseSpreadsheetBytes(
   if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
     return { ok: false, error: 'Tệp bảng tính không có trang tính (sheet) nào.' };
   }
+  if (workbook.SheetNames.length > MAX_SHEETS_PER_WORKBOOK) {
+    return {
+      ok: false,
+      error: `Tệp bảng tính có ${workbook.SheetNames.length} trang tính, vượt quá giới hạn ${MAX_SHEETS_PER_WORKBOOK} trang tính.`,
+    };
+  }
 
   const sheets = new Map<string, string[][]>();
   let defaultSheet = '';
   let truncatedCellCount = 0;
 
   for (const sheetName of workbook.SheetNames) {
+    if (!Object.hasOwn(workbook.Sheets, sheetName)) {
+      continue;
+    }
     const ws = workbook.Sheets[sheetName];
-    if (!ws) continue;
+    if (!ws || typeof ws !== 'object' || Array.isArray(ws)) continue;
+
+    // Inspect declared range BEFORE sheet_to_json so sparse A1:XFD1 / A1:A50000 sheets cannot OOM/stall.
+    // Check both !ref (bounded by sheetRows) and !fullref (original declared workbook range).
+    const refsToCheck: string[] = [];
+    if (typeof ws['!fullref'] === 'string' && ws['!fullref']) {
+      refsToCheck.push(ws['!fullref']);
+    }
+    if (typeof ws['!ref'] === 'string' && ws['!ref']) {
+      refsToCheck.push(ws['!ref']);
+    }
+    for (const ref of refsToCheck) {
+      let range: XLSX.Range;
+      try {
+        range = XLSX.utils.decode_range(ref);
+      } catch {
+        return { ok: false, error: `Phạm vi ô của trang tính "${sheetName}" không hợp lệ.` };
+      }
+      const declaredRows = range.e.r - range.s.r + 1;
+      const declaredCols = range.e.c - range.s.c + 1;
+      if (declaredRows > MAX_ROWS_PER_SHEET) {
+        return {
+          ok: false,
+          error: `Trang tính "${sheetName}" có phạm vi ${declaredRows.toLocaleString('vi-VN')} dòng, vượt quá giới hạn ${MAX_ROWS_PER_SHEET.toLocaleString('vi-VN')} dòng.`,
+        };
+      }
+      if (declaredCols > MAX_COLUMNS_PER_SHEET) {
+        return {
+          ok: false,
+          error: `Trang tính "${sheetName}" có phạm vi ${declaredCols.toLocaleString('vi-VN')} cột, vượt quá giới hạn ${MAX_COLUMNS_PER_SHEET} cột.`,
+        };
+      }
+    }
 
     const rawMatrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
       header: 1,
@@ -278,17 +414,19 @@ const HEADER_RULES: ReadonlyArray<{ field: CardFieldKey; patterns: ReadonlyArray
     patterns: [
       /\benglish\s+def/,
       /\bdef\s*(en|eng)\b/,
+      /\bdefinition\s*(en|eng|english)\b/,
       /\bdinh\s*nghia\s*(tieng\s*)?(anh|en)/,
       /^definition$/,
       /^dinh\s*nghia$/,
       /\benglish\s+meaning\b/,
+      /\bmeaning\s*(en|eng|english)\b/,
     ],
   },
   {
     field: 'meaningVi',
     patterns: [
       /\bnghia(\s+tieng\s+viet|\s+vn|\s+vi)?\b/,
-      /\bmeaning(\s+vi|\s+vn)?\b/,
+      /\bmeaning(?!\s+(?:en|eng|english)\b)(\s+vi|\s+vn)?\b/,
       /\btranslation\b/,
       /\bvietnamese\b/,
       /\btieng\s+viet\b/,
@@ -345,6 +483,7 @@ const HEADER_RULES: ReadonlyArray<{ field: CardFieldKey; patterns: ReadonlyArray
       /\bformula\b/,
       /\bequation\b/,
       /\blatex\b/,
+      /\bmath\b/,
       /\bcong\s*thuc\b/,
       /\bphuong\s*trinh\b/,
       /\bbieu\s*thuc\b/,

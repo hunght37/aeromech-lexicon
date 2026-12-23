@@ -23,8 +23,12 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!upload.ok) return upload.response;
 
   const sheetNameRaw = upload.formData.get('sheetName');
-  if (typeof sheetNameRaw !== 'string' || sheetNameRaw.trim().length === 0) {
-    return apiError(400, 'Thiếu tên trang tính (sheetName).');
+  if (
+    typeof sheetNameRaw !== 'string' ||
+    sheetNameRaw.trim().length === 0 ||
+    sheetNameRaw.length > 200
+  ) {
+    return apiError(400, 'Tên trang tính (sheetName) không hợp lệ.');
   }
 
   const hasHeaderRaw = upload.formData.get('hasHeader');
@@ -54,6 +58,9 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   let deckId: string | undefined;
   if (!newDeckName) {
+    if (deckIdRaw === '__new__') {
+      return apiError(400, 'Vui lòng nhập tên bộ thẻ mới.');
+    }
     const idRes = validateId(deckIdRaw, 'Mã bộ thẻ đích');
     if (!idRes.ok) {
       return apiError(400, 'Vui lòng chọn bộ thẻ đích hoặc nhập tên bộ thẻ mới.');

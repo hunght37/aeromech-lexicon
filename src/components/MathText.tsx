@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef } from 'react';
 import katex from 'katex';
 import {
+  hasForbiddenLatexMacro,
+  MAX_KATEX_EXPAND,
   MAX_MATH_EXPR_LENGTH,
   normalizeFormulaInput,
   tokenizeMathText,
@@ -21,6 +23,12 @@ function KatexNode({ expr, displayMode, className }: KatexNodeProps): React.JSX.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    if (hasForbiddenLatexMacro(expr)) {
+      el.textContent = expr;
+      return () => {
+        el.textContent = '';
+      };
+    }
     try {
       katex.render(expr, el, {
         displayMode,
@@ -28,7 +36,7 @@ function KatexNode({ expr, displayMode, className }: KatexNodeProps): React.JSX.
         trust: false,
         strict: 'ignore',
         maxSize: 10,
-        maxExpand: 1000,
+        maxExpand: MAX_KATEX_EXPAND,
       });
     } catch {
       el.textContent = expr;
@@ -41,7 +49,6 @@ function KatexNode({ expr, displayMode, className }: KatexNodeProps): React.JSX.
   return (
     <span
       ref={ref}
-      aria-label={expr}
       className={cn(displayMode ? 'inline-block min-w-max' : 'inline', className)}
     />
   );
@@ -87,7 +94,8 @@ export function FormulaBlock({ formula, className }: FormulaBlockProps): React.J
   const expr = useMemo(() => normalizeFormulaInput(formula), [formula]);
   if (!expr) return null;
 
-  if (expr.length > MAX_MATH_EXPR_LENGTH) {
+  if (expr.length > MAX_MATH_EXPR_LENGTH || hasForbiddenLatexMacro(expr)) {
+    const isMacroBlocked = hasForbiddenLatexMacro(expr);
     return (
       <div
         className={cn(
@@ -97,7 +105,9 @@ export function FormulaBlock({ formula, className }: FormulaBlockProps): React.J
       >
         <p className="break-words">{expr}</p>
         <p className="mt-1.5 font-sans text-[11px] text-muted">
-          Công thức vượt quá giới hạn {MAX_MATH_EXPR_LENGTH} ký tự nên hiển thị dạng văn bản thuần.
+          {isMacroBlocked
+            ? 'Công thức chứa lệnh định nghĩa macro không được phép nên hiển thị dạng văn bản thuần.'
+            : `Công thức vượt quá giới hạn ${MAX_MATH_EXPR_LENGTH} ký tự nên hiển thị dạng văn bản thuần.`}
         </p>
       </div>
     );

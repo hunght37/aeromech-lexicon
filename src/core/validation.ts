@@ -1,5 +1,5 @@
 import { splitTagsInput } from './cloze';
-import { clampEaseFactor, clampIntervalDays } from './srs';
+import { clampEaseFactor, clampIntervalDays, MAX_INTERVAL_DAYS } from './srs';
 import type {
   AppState,
   Card,
@@ -46,6 +46,10 @@ const VALID_FIELD_KEYS: ReadonlySet<string> = new Set(CARD_FIELD_META.map((f) =>
 export const MAX_DECK_NAME_LENGTH = 120;
 export const MAX_DECK_DESC_LENGTH = 500;
 export const MAX_ID_LENGTH = 120;
+export const MAX_OBJECT_DEPTH = 32;
+export const MAX_BACKUP_DECKS = 1000;
+export const MAX_BACKUP_CARDS = 50_000;
+export const MAX_BACKUP_LOGS = 200_000;
 
 export type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -57,23 +61,39 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-export function hasDangerousObjectKey(value: unknown, seen: WeakSet<object> = new WeakSet()): boolean {
+export function hasDangerousObjectKey(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
-  if (seen.has(value)) return false;
-  seen.add(value);
 
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (hasDangerousObjectKey(item, seen)) return true;
+  const seen = new WeakSet<object>();
+  const stack: Array<{ node: object; depth: number }> = [{ node: value, depth: 0 }];
+
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (current.depth > MAX_OBJECT_DEPTH) return true;
+    if (seen.has(current.node)) continue;
+    seen.add(current.node);
+
+    if (Array.isArray(current.node)) {
+      for (const item of current.node) {
+        if (typeof item === 'object' && item !== null) {
+          if (current.depth + 1 > MAX_OBJECT_DEPTH) return true;
+          stack.push({ node: item, depth: current.depth + 1 });
+        }
+      }
+      continue;
     }
-    return false;
+
+    for (const key of Object.keys(current.node)) {
+      if (FORBIDDEN_KEYS.has(key)) return true;
+      const descriptor = Object.getOwnPropertyDescriptor(current.node, key);
+      const child = descriptor?.value;
+      if (typeof child === 'object' && child !== null) {
+        if (current.depth + 1 > MAX_OBJECT_DEPTH) return true;
+        stack.push({ node: child, depth: current.depth + 1 });
+      }
+    }
   }
 
-  for (const key of Object.keys(value)) {
-    if (FORBIDDEN_KEYS.has(key)) return true;
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (descriptor && hasDangerousObjectKey(descriptor.value, seen)) return true;
-  }
   return false;
 }
 
@@ -159,6 +179,9 @@ export function validateDeckCreate(
   const name = cleanText(raw['name'], MAX_DECK_NAME_LENGTH);
   if (!name) {
     return { ok: false, error: 'Vui lòng nhập tên bộ thẻ.' };
+  }
+  if ('description' in raw && raw['description'] !== undefined && typeof raw['description'] !== 'string') {
+    return { ok: false, error: 'Mô tả bộ thẻ phải là văn bản.' };
   }
   const description = raw['description'] === undefined ? '' : cleanText(raw['description'], MAX_DECK_DESC_LENGTH);
   return { ok: true, value: { name, description } };
@@ -499,6 +522,8 @@ function validateSnapshot(
       typeof iv !== 'number' ||
       !Number.isInteger(iv) ||
       iv < 0 ||
+      iv > MAX_INTERVAL_DAYS ||
+      (state === 'review' && iv < 1) ||
       typeof reps !== 'number' ||
       !Number.isInteger(reps) ||
       reps < 0 ||
@@ -558,6 +583,13 @@ export function validateAppState(
   }
   if (!Array.isArray(raw['decks']) || !Array.isArray(raw['cards']) || !Array.isArray(raw['reviewLogs'])) {
     return { ok: false, error: 'Tệp sao lưu thiếu danh sách bộ thẻ, thẻ hoặc lịch sử ôn.' };
+  }
+  if (
+    raw['decks'].length > MAX_BACKUP_DECKS ||
+    raw['cards'].length > MAX_BACKUP_CARDS ||
+    raw['reviewLogs'].length > MAX_BACKUP_LOGS
+  ) {
+    return { ok: false, error: 'Tệp sao lưu vượt quá giới hạn số lượng bản ghi cho phép.' };
   }
 
   let repairedCount = 0;
@@ -650,6 +682,8 @@ export function validateAppState(
         typeof iv !== 'number' ||
         !Number.isInteger(iv) ||
         iv < 0 ||
+        iv > MAX_INTERVAL_DAYS ||
+        (state === 'review' && iv < 1) ||
         typeof reps !== 'number' ||
         !Number.isInteger(reps) ||
         reps < 0 ||
@@ -794,7 +828,7 @@ export function validateAppState(
     if (!isPlainObject(raw['settings'])) {
       if (strict) return { ok: false, error: 'Cài đặt trong bản sao lưu không hợp lệ.' };
       repairedCount += 1;
-    } else {
+    } else if (Object.keys(raw['settings']).length > 0) {
       const sPatch = validateSettingsPatch(raw['settings']);
       if (!sPatch.ok) {
         if (strict) return sPatch;

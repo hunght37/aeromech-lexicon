@@ -1,8 +1,36 @@
 import { NextResponse } from 'next/server';
-import { MAX_FILE_SIZE_BYTES } from '@/core/types';
+import { MAX_FILE_SIZE_BYTES, THEME_COOKIE_NAME, type ThemeMode } from '@/core/types';
 import { parseJsonSafe, type ValidationResult } from '@/core/validation';
 
 const MULTIPART_OVERHEAD_BYTES = 256 * 1024;
+
+function isHttpsRequest(request: Request): boolean {
+  const forwardedProto = request.headers
+    .get('x-forwarded-proto')
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
+  if (forwardedProto === 'https') return true;
+  try {
+    return new URL(request.url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function setThemeCookie(
+  response: NextResponse,
+  theme: ThemeMode,
+  request: Request,
+): void {
+  response.cookies.set(THEME_COOKIE_NAME, theme, {
+    path: '/',
+    maxAge: 31_536_000,
+    sameSite: 'lax',
+    httpOnly: true,
+    secure: isHttpsRequest(request),
+  });
+}
 
 export function apiError(status: number, message: string): NextResponse {
   return NextResponse.json({ error: message }, { status });
@@ -198,25 +226,45 @@ export async function readMultipartFormWithLimit(
   };
 }
 
+function splitFilenameExtension(name: string): { stem: string; ext: string } {
+  const dot = name.lastIndexOf('.');
+  if (dot > 0 && dot >= name.length - 10) {
+    const ext = name.slice(dot);
+    if (/^\.[a-zA-Z0-9]+$/.test(ext)) {
+      return { stem: name.slice(0, dot), ext };
+    }
+  }
+  return { stem: name, ext: '' };
+}
+
 export function sanitizeDownloadFilename(name: string, fallback: string = 'lexicon-export'): string {
   const cleaned = name
     .normalize('NFC')
     .replace(/[\r\n"\\/:*?<>|;\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\.{2,}/g, '.')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 120);
-  return cleaned || fallback;
+    .trim();
+  if (!cleaned) return fallback;
+  const { stem, ext } = splitFilenameExtension(cleaned);
+  const maxStemLen = Math.max(1, 120 - ext.length);
+  const safeStem = stem.trim().slice(0, maxStemLen).trim();
+  return safeStem ? `${safeStem}${ext}` : fallback;
 }
 
 export function toAsciiFilename(name: string, fallback: string = 'lexicon-export'): string {
-  const base = sanitizeDownloadFilename(name, fallback)
+  const sanitized = sanitizeDownloadFilename(name, fallback);
+  const { stem, ext } = splitFilenameExtension(sanitized);
+  const asciiExt = ext.replace(/[^a-zA-Z0-9.]+/g, '');
+  const maxStemLen = Math.max(1, 100 - asciiExt.length);
+  const asciiStem = stem
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[đĐ]/g, 'd')
-    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 100);
-  return base || fallback;
+    .slice(0, maxStemLen)
+    .replace(/-+$/, '');
+  return asciiStem ? `${asciiStem}${asciiExt}` : fallback;
 }
 
 export function makeContentDisposition(fileName: string): string {

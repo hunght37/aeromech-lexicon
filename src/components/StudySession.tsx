@@ -136,6 +136,7 @@ export function StudySession({
   >(null);
   const [loading, setLoading] = useState(true);
   const [revealed, setRevealed] = useState(false);
+  const [showClozeHint, setShowClozeHint] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sessionReviewedCount, setSessionReviewedCount] = useState(0);
   const [includeFuture, setIncludeFuture] = useState(false);
@@ -150,6 +151,7 @@ export function StudySession({
         setQueueState(result);
         setNowTick(Date.now());
         setRevealed(false);
+        setShowClozeHint(false);
       } catch (err) {
         onToast(err instanceof Error ? err.message : 'Không thể tải hàng đợi học.', 'error');
       } finally {
@@ -213,6 +215,7 @@ export function StudySession({
         setQueueState(refreshed);
         setNowTick(Date.now());
         setRevealed(false);
+        setShowClozeHint(false);
       } catch (err) {
         onToast(err instanceof Error ? err.message : 'Không thể lưu kết quả ôn tập.', 'error');
       } finally {
@@ -232,6 +235,7 @@ export function StudySession({
       setQueueState(refreshed);
       setNowTick(Date.now());
       setRevealed(false);
+      setShowClozeHint(false);
       onToast(`Đã hoàn tác thẻ "${res.restoredCard.term}".`, 'info');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Không thể hoàn tác lượt ôn.', 'error');
@@ -280,6 +284,7 @@ export function StudySession({
       }
 
       if (key === 'a') {
+        if (effectiveMode !== 'standard' && !revealed) return;
         e.preventDefault();
         handlePronounce();
         return;
@@ -300,7 +305,7 @@ export function StudySession({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentCard, revealed, queueState?.latestUndo, handleUndo, handlePronounce, handleRate, onExit]);
+  }, [currentCard, revealed, effectiveMode, queueState?.latestUndo, handleUndo, handlePronounce, handleRate, onExit]);
 
   const remainingTotal = queueState?.queue.length ?? 0;
   const sessionTotal = sessionReviewedCount + remainingTotal;
@@ -342,6 +347,7 @@ export function StudySession({
                   onClick={() => {
                     setMode(opt.id);
                     setRevealed(false);
+                    setShowClozeHint(false);
                   }}
                   className={cn(
                     'relative rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
@@ -439,7 +445,7 @@ export function StudySession({
                   ) : null}
                 </div>
 
-                {effectiveMode !== 'reverse' || revealed ? (
+                {effectiveMode === 'standard' || revealed ? (
                   <Button
                     type="button"
                     variant="ghost"
@@ -501,7 +507,21 @@ export function StudySession({
                       reveal={revealed}
                       className="mx-auto max-w-xl font-serif text-xl sm:text-2xl leading-relaxed"
                     />
-                    <p className="text-sm text-muted">Gợi ý: {currentCard.meaningVi}</p>
+                    {!revealed ? (
+                      <div className="pt-1 flex flex-col items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowClozeHint((prev) => !prev)}
+                          aria-expanded={showClozeHint}
+                          className="rounded-lg border border-line bg-subtle/60 px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:text-ink cursor-pointer"
+                        >
+                          {showClozeHint ? 'Ẩn gợi ý nghĩa' : 'Hiện gợi ý nghĩa'}
+                        </button>
+                        {showClozeHint ? (
+                          <p className="text-sm text-muted">Gợi ý: {currentCard.meaningVi}</p>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 )}
               </div>
@@ -531,7 +551,7 @@ export function StudySession({
                         </div>
                       ) : null}
 
-                      {effectiveMode === 'standard' ? (
+                      {effectiveMode === 'standard' || effectiveMode === 'cloze' ? (
                         <>
                           <p className="text-xl font-semibold text-ink sm:text-2xl">
                             {currentCard.meaningVi}

@@ -1,3 +1,4 @@
+import { MathText } from '@/components/MathText';
 import { parseClozeSegments } from '@/core/cloze';
 import { cn } from '@/lib/utils';
 
@@ -16,7 +17,7 @@ export function ClozeText({ example, term, reveal, className }: ClozeTextProps):
     <p className={cn('text-base leading-relaxed text-ink', className)}>
       {parsed.segments.map((segment, index) => {
         if (!segment.isBlank) {
-          return <span key={index}>{segment.text}</span>;
+          return <MathText key={index} text={segment.text} />;
         }
         if (reveal) {
           return (
@@ -24,7 +25,7 @@ export function ClozeText({ example, term, reveal, className }: ClozeTextProps):
               key={index}
               className="rounded-md bg-accent-soft px-1.5 py-0.5 font-semibold text-accent not-italic"
             >
-              {segment.text}
+              <MathText text={segment.text} />
             </mark>
           );
         }

@@ -38,19 +38,28 @@ async function readApiError(res: Response, fallback: string): Promise<string> {
   return fallback;
 }
 
-function applyThemeToDom(theme: ThemeMode): void {
-  if (typeof document === 'undefined' || typeof window === 'undefined') return;
-  const prefersDark =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const isDark = theme === 'dark' || (theme === 'system' && prefersDark);
-  document.documentElement.classList.toggle('dark', isDark);
+function resolveTheme(theme: ThemeMode): 'light' | 'dark' {
+  if (theme === 'dark') return 'dark';
+  if (theme === 'light') return 'light';
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
+}
+
+function applyThemeToDom(theme: ThemeMode): 'light' | 'dark' {
+  const resolved = resolveTheme(theme);
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle('dark', resolved === 'dark');
+  }
+  return resolved;
 }
 
 export interface UseLexiconApiResult {
   decks: DeckWithStats[];
   stats: StatsSummary;
   settings: StudySettings;
+  resolvedTheme: 'light' | 'dark';
   allTags: string[];
   latestUndo: UndoSummary | null;
   toasts: ToastItem[];
@@ -60,7 +69,7 @@ export interface UseLexiconApiResult {
   createDeck: (input: { name: string; description: string }) => Promise<DeckWithStats>;
   updateDeck: (id: string, patch: { name?: string; description?: string }) => Promise<DeckWithStats>;
   deleteDeck: (id: string) => Promise<void>;
-  fetchCards: (filters: CardFilters) => Promise<Card[]>;
+  fetchCards: (filters: CardFilters, signal?: AbortSignal) => Promise<Card[]>;
   createCard: (input: CardContentInput & { deckId: string; suspended?: boolean }) => Promise<Card>;
   updateCard: (
     id: string,
@@ -104,6 +113,9 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
   const [decks, setDecks] = useState<DeckWithStats[]>(initial.decks);
   const [stats, setStats] = useState<StatsSummary>(initial.stats);
   const [settings, setSettings] = useState<StudySettings>(initial.settings);
+  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(
+    initial.settings.theme === 'dark' ? 'dark' : 'light',
+  );
   const [allTags, setAllTags] = useState<string[]>(initial.allTags);
   const [latestUndo, setLatestUndo] = useState<UndoSummary | null>(initial.latestUndo);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -117,12 +129,14 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
   }, []);
 
   useEffect(() => {
-    applyThemeToDom(settings.theme);
+    setResolvedTheme(applyThemeToDom(settings.theme));
     if (settings.theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) {
       return;
     }
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const handler = () => applyThemeToDom('system');
+    const handler = () => {
+      setResolvedTheme(applyThemeToDom('system'));
+    };
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, [settings.theme]);
@@ -193,19 +207,25 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
     [refreshBootstrap],
   );
 
-  const fetchCards = useCallback(async (filters: CardFilters): Promise<Card[]> => {
-    const params = new URLSearchParams();
-    if (filters.deckId && filters.deckId !== 'all') params.set('deckId', filters.deckId);
-    if (filters.search && filters.search.trim().length > 0) params.set('search', filters.search.trim());
-    if (filters.state) params.set('state', filters.state);
-    if (filters.leech) params.set('leech', '1');
-    if (filters.tag && filters.tag !== 'all') params.set('tag', filters.tag);
-    const qs = params.toString();
-    const res = await fetch(qs ? `/api/cards?${qs}` : '/api/cards', { cache: 'no-store' });
-    if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải danh sách thẻ.'));
-    const data = (await res.json()) as { cards: Card[] };
-    return data.cards;
-  }, []);
+  const fetchCards = useCallback(
+    async (filters: CardFilters, signal?: AbortSignal): Promise<Card[]> => {
+      const params = new URLSearchParams();
+      if (filters.deckId && filters.deckId !== 'all') params.set('deckId', filters.deckId);
+      if (filters.search && filters.search.trim().length > 0) params.set('search', filters.search.trim());
+      if (filters.state) params.set('state', filters.state);
+      if (filters.leech) params.set('leech', '1');
+      if (filters.tag && filters.tag !== 'all') params.set('tag', filters.tag);
+      const qs = params.toString();
+      const res = await fetch(qs ? `/api/cards?${qs}` : '/api/cards', {
+        cache: 'no-store',
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải danh sách thẻ.'));
+      const data = (await res.json()) as { cards: Card[] };
+      return data.cards;
+    },
+    [],
+  );
 
   const createCard = useCallback(
     async (input: CardContentInput & { deckId: string; suspended?: boolean }): Promise<Card> => {
@@ -338,7 +358,7 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
       if (!res.ok) throw new Error(await readApiError(res, 'Không thể lưu cài đặt.'));
       const data = (await res.json()) as { settings: StudySettings };
       setSettings(data.settings);
-      applyThemeToDom(data.settings.theme);
+      setResolvedTheme(applyThemeToDom(data.settings.theme));
       await refreshBootstrap();
       return data.settings;
     },
@@ -424,6 +444,7 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
     decks,
     stats,
     settings,
+    resolvedTheme,
     allTags,
     latestUndo,
     toasts,

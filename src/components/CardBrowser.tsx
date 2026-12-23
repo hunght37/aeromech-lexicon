@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Eye,
@@ -40,7 +40,7 @@ interface CardBrowserProps {
   decks: readonly DeckWithStats[];
   allTags: readonly string[];
   initialDeckId: string;
-  fetchCards: (filters: CardFilters) => Promise<Card[]>;
+  fetchCards: (filters: CardFilters, signal?: AbortSignal) => Promise<Card[]>;
   createCard: (input: CardContentInput & { deckId: string; suspended?: boolean }) => Promise<Card>;
   updateCard: (
     id: string,
@@ -81,13 +81,24 @@ export function CardBrowser({
   const [deletingCard, setDeletingCard] = useState<Card | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const deckNamesById = new Map<string, string>(decks.map((d) => [d.id, d.name]));
+  const reqIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const deckNamesById = useMemo(
+    () => new Map<string, string>(decks.map((d) => [d.id, d.name])),
+    [decks],
+  );
 
   useEffect(() => {
     setDeckFilter(initialDeckId || 'all');
   }, [initialDeckId]);
 
   const loadCards = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const reqId = ++reqIdRef.current;
+
     setLoading(true);
     try {
       const filters: CardFilters = {
@@ -97,12 +108,17 @@ export function CardBrowser({
         ...(leechOnly ? { leech: true } : {}),
         ...(searchInput.trim() ? { search: searchInput.trim() } : {}),
       };
-      const result = await fetchCards(filters);
+      const result = await fetchCards(filters, controller.signal);
+      if (reqId !== reqIdRef.current) return;
       setCards(result);
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (reqId !== reqIdRef.current) return;
       onToast(err instanceof Error ? err.message : 'Không thể tải danh sách thẻ.', 'error');
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [deckFilter, stateFilter, tagFilter, leechOnly, searchInput, fetchCards, onToast]);
 
@@ -110,7 +126,10 @@ export function CardBrowser({
     const timer = window.setTimeout(() => {
       void loadCards();
     }, 180);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      abortRef.current?.abort();
+    };
   }, [loadCards]);
 
   async function handleSaveCard(

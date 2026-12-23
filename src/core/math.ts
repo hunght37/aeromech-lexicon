@@ -4,6 +4,15 @@ export type MathToken =
   | { type: 'display-math'; content: string };
 
 export const MAX_MATH_EXPR_LENGTH = 500;
+export const MAX_KATEX_EXPAND = 100;
+
+// Block macro-definition primitives to prevent exponential/matrix expansion bombs inside KaTeX.
+const FORBIDDEN_LATEX_MACRO_RE =
+  /\\(?:gdef|edef|xdef|def|newcommand|renewcommand|providecommand|futurelet|let)(?![a-zA-Z])/;
+
+export function hasForbiddenLatexMacro(expr: string): boolean {
+  return FORBIDDEN_LATEX_MACRO_RE.test(expr);
+}
 
 function isAsciiDigit(ch: string | undefined): boolean {
   return ch !== undefined && ch >= '0' && ch <= '9';
@@ -78,6 +87,13 @@ export function tokenizeMathText(input: string): MathToken[] {
 
   while (i < input.length) {
     const ch = input[i]!;
+
+    // Even backslash pair escapes the backslash itself so a following $ still opens math
+    if (ch === '\\' && input[i + 1] === '\\') {
+      appendText(tokens, '\\\\');
+      i += 2;
+      continue;
+    }
 
     // Escaped dollar outside math renders as literal '$'
     if (ch === '\\' && input[i + 1] === '$') {
@@ -191,5 +207,9 @@ export function normalizeFormulaInput(raw: string): string {
 
 export function isRenderableFormula(raw: string): boolean {
   const expr = normalizeFormulaInput(raw);
-  return expr.length > 0 && expr.length <= MAX_MATH_EXPR_LENGTH;
+  return (
+    expr.length > 0 &&
+    expr.length <= MAX_MATH_EXPR_LENGTH &&
+    !hasForbiddenLatexMacro(expr)
+  );
 }

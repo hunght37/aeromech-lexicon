@@ -56,7 +56,7 @@ export function LexiconApp({ initialBootstrap }: LexiconAppProps): React.JSX.Ele
   }
 
   function handleToggleTheme(): void {
-    const nextTheme = api.settings.theme === 'dark' ? 'light' : 'dark';
+    const nextTheme = api.resolvedTheme === 'dark' ? 'light' : 'dark';
     void api
       .updateSettings({ theme: nextTheme })
       .then(() => {
@@ -78,7 +78,7 @@ export function LexiconApp({ initialBootstrap }: LexiconAppProps): React.JSX.Ele
       <div className="min-h-screen flex flex-col">
         <AppHeader
           activeView={activeView}
-          theme={api.settings.theme}
+          resolvedTheme={api.resolvedTheme}
           totalDue={api.stats.totalDue}
           onNavigate={handleNavigate}
           onToggleTheme={handleToggleTheme}

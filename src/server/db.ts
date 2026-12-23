@@ -110,6 +110,14 @@ export function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
+function migrateLegacySchema(db: DatabaseSync): void {
+  const cols = db.prepare('PRAGMA table_info(cards)').all() as Array<{ name?: unknown }>;
+  const hasFormula = cols.some((col) => col.name === 'formula');
+  if (!hasFormula) {
+    db.exec("ALTER TABLE cards ADD COLUMN formula TEXT NOT NULL DEFAULT '';");
+  }
+}
+
 export function openLexiconDatabase(dbPath: string = getDefaultDbPath(), seedNow: number = Date.now()): DatabaseSync {
   const isMemory = dbPath === ':memory:';
   if (!isMemory) {
@@ -117,73 +125,83 @@ export function openLexiconDatabase(dbPath: string = getDefaultDbPath(), seedNow
   }
 
   const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA busy_timeout = 5000;');
-  if (!isMemory) {
-    db.exec('PRAGMA journal_mode = WAL;');
-  }
-  db.exec(SCHEMA_SQL);
+  try {
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('PRAGMA busy_timeout = 5000;');
+    if (!isMemory) {
+      db.exec('PRAGMA journal_mode = WAL;');
+    }
+    db.exec(SCHEMA_SQL);
+    migrateLegacySchema(db);
 
-  // One-time seed guard: deleting all decks later will NOT resurrect starter decks.
-  const metaStmt = db.prepare("SELECT value FROM app_meta WHERE key = 'seeded'");
-  const row = metaStmt.get() as { value?: unknown } | undefined;
-  if (!row || row.value !== '1') {
-    const seed = createSeedState(seedNow);
-    runInTransaction(db, () => {
-      const checkAgain = db.prepare("SELECT value FROM app_meta WHERE key = 'seeded'").get() as
-        | { value?: unknown }
-        | undefined;
-      if (checkAgain && checkAgain.value === '1') return;
+    // One-time seed guard: deleting all decks later will NOT resurrect starter decks.
+    const metaStmt = db.prepare("SELECT value FROM app_meta WHERE key = 'seeded'");
+    const row = metaStmt.get() as { value?: unknown } | undefined;
+    if (!row || row.value !== '1') {
+      const seed = createSeedState(seedNow);
+      runInTransaction(db, () => {
+        const checkAgain = db.prepare("SELECT value FROM app_meta WHERE key = 'seeded'").get() as
+          | { value?: unknown }
+          | undefined;
+        if (checkAgain && checkAgain.value === '1') return;
 
-      const insertDeck = db.prepare(
-        'INSERT INTO decks (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-      );
-      for (const deck of seed.decks) {
-        insertDeck.run(deck.id, deck.name, deck.description, deck.createdAt, deck.updatedAt);
-      }
-
-      const insertCard = db.prepare(`
-        INSERT INTO cards (
-          id, deck_id, term, norm_term, ipa, pos, meaning_vi, definition_en,
-          formula, example, collocations, synonyms, antonyms, notes,
-          tags_json, suspended, state, ease_factor, interval_days, reps,
-          lapses, step_index, due_at, last_reviewed_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      for (const card of seed.cards) {
-        insertCard.run(
-          card.id,
-          card.deckId,
-          card.term,
-          normalizeForCompare(card.term),
-          card.ipa,
-          card.pos,
-          card.meaningVi,
-          card.definitionEn,
-          card.formula,
-          card.example,
-          card.collocations,
-          card.synonyms,
-          card.antonyms,
-          card.notes,
-          JSON.stringify(card.tags),
-          card.suspended ? 1 : 0,
-          card.srs.state,
-          card.srs.easeFactor,
-          card.srs.intervalDays,
-          card.srs.reps,
-          card.srs.lapses,
-          card.srs.stepIndex,
-          card.srs.dueAt,
-          card.srs.lastReviewedAt,
-          card.createdAt,
-          card.updatedAt,
+        const insertDeck = db.prepare(
+          'INSERT INTO decks (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
         );
-      }
+        for (const deck of seed.decks) {
+          insertDeck.run(deck.id, deck.name, deck.description, deck.createdAt, deck.updatedAt);
+        }
 
-      db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('seeded', '1')").run();
-    });
+        const insertCard = db.prepare(`
+          INSERT INTO cards (
+            id, deck_id, term, norm_term, ipa, pos, meaning_vi, definition_en,
+            formula, example, collocations, synonyms, antonyms, notes,
+            tags_json, suspended, state, ease_factor, interval_days, reps,
+            lapses, step_index, due_at, last_reviewed_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        for (const card of seed.cards) {
+          insertCard.run(
+            card.id,
+            card.deckId,
+            card.term,
+            normalizeForCompare(card.term),
+            card.ipa,
+            card.pos,
+            card.meaningVi,
+            card.definitionEn,
+            card.formula,
+            card.example,
+            card.collocations,
+            card.synonyms,
+            card.antonyms,
+            card.notes,
+            JSON.stringify(card.tags),
+            card.suspended ? 1 : 0,
+            card.srs.state,
+            card.srs.easeFactor,
+            card.srs.intervalDays,
+            card.srs.reps,
+            card.srs.lapses,
+            card.srs.stepIndex,
+            card.srs.dueAt,
+            card.srs.lastReviewedAt,
+            card.createdAt,
+            card.updatedAt,
+          );
+        }
+
+        db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('seeded', '1')").run();
+      });
+    }
+
+    return db;
+  } catch (err) {
+    try {
+      db.close();
+    } catch {
+      // Ignore close error while propagating initialization failure.
+    }
+    throw err;
   }
-
-  return db;
 }

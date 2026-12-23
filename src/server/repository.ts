@@ -253,39 +253,40 @@ export function createLexiconRepository(
 ): LexiconRepository {
   const db: DatabaseSync = openLexiconDatabase(dbPathOrMemory, initialSeedNow);
 
-  const insertDeckStmt = db.prepare(
-    'INSERT INTO decks (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-  );
-  const insertCardStmt = db.prepare(`
-    INSERT INTO cards (
-      id, deck_id, term, norm_term, ipa, pos, meaning_vi, definition_en,
-      formula, example, collocations, synonyms, antonyms, notes,
-      tags_json, suspended, state, ease_factor, interval_days, reps,
-      lapses, step_index, due_at, last_reviewed_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  const updateCardContentStmt = db.prepare(`
-    UPDATE cards SET
-      deck_id = ?, term = ?, norm_term = ?, ipa = ?, pos = ?,
-      meaning_vi = ?, definition_en = ?, formula = ?, example = ?, collocations = ?,
-      synonyms = ?, antonyms = ?, notes = ?,
-      tags_json = ?, suspended = ?, updated_at = ?
-    WHERE id = ?
-  `);
-  const updateCardSrsStmt = db.prepare(`
-    UPDATE cards SET
-      state = ?, ease_factor = ?, interval_days = ?, reps = ?,
-      lapses = ?, step_index = ?, due_at = ?, last_reviewed_at = ?, updated_at = ?
-    WHERE id = ?
-  `);
-  const insertLogStmt = db.prepare(`
-    INSERT INTO review_logs (
-      id, card_id, deck_id, rating, reviewed_at, day_key,
-      prev_state, prev_ease_factor, prev_interval_days, prev_reps,
-      prev_lapses, prev_step_index, prev_due_at, prev_last_reviewed_at,
-      prev_updated_at, new_state, new_interval_days
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  try {
+    const insertDeckStmt = db.prepare(
+      'INSERT INTO decks (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+    );
+    const insertCardStmt = db.prepare(`
+      INSERT INTO cards (
+        id, deck_id, term, norm_term, ipa, pos, meaning_vi, definition_en,
+        formula, example, collocations, synonyms, antonyms, notes,
+        tags_json, suspended, state, ease_factor, interval_days, reps,
+        lapses, step_index, due_at, last_reviewed_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const updateCardContentStmt = db.prepare(`
+      UPDATE cards SET
+        deck_id = ?, term = ?, norm_term = ?, ipa = ?, pos = ?,
+        meaning_vi = ?, definition_en = ?, formula = ?, example = ?, collocations = ?,
+        synonyms = ?, antonyms = ?, notes = ?,
+        tags_json = ?, suspended = ?, updated_at = ?
+      WHERE id = ?
+    `);
+    const updateCardSrsStmt = db.prepare(`
+      UPDATE cards SET
+        state = ?, ease_factor = ?, interval_days = ?, reps = ?,
+        lapses = ?, step_index = ?, due_at = ?, last_reviewed_at = ?, updated_at = ?
+      WHERE id = ?
+    `);
+    const insertLogStmt = db.prepare(`
+      INSERT INTO review_logs (
+        id, card_id, deck_id, rating, reviewed_at, day_key,
+        prev_state, prev_ease_factor, prev_interval_days, prev_reps,
+        prev_lapses, prev_step_index, prev_due_at, prev_last_reviewed_at,
+        prev_updated_at, new_state, new_interval_days
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
 
   function writeCardInsert(card: Card): void {
     insertCardStmt.run(
@@ -345,9 +346,8 @@ export function createLexiconRepository(
     return row ? mapCardRow(row) : null;
   }
 
-  function listDecks(now: number = Date.now()): DeckWithStats[] {
+  function listDecksWithCards(allCards: readonly Card[], now: number): DeckWithStats[] {
     const deckRows = db.prepare('SELECT * FROM decks ORDER BY created_at ASC, name ASC').all() as SqlRow[];
-    const allCards = listAllRawCards();
     return deckRows.map((row) => {
       const deck = mapDeckRow(row);
       return {
@@ -355,6 +355,10 @@ export function createLexiconRepository(
         stats: computeDeckStats(allCards, deck.id, now),
       };
     });
+  }
+
+  function listDecks(now: number = Date.now()): DeckWithStats[] {
+    return listDecksWithCards(listAllRawCards(), now);
   }
 
   function listCardsByDeck(deckId: string): Card[] {
@@ -376,10 +380,8 @@ export function createLexiconRepository(
     return [...seen.values()].sort((a, b) => a.localeCompare(b, 'vi'));
   }
 
-  function getStats(now: number = Date.now()): StatsSummary {
+  function getStatsWithCards(allCards: readonly Card[], settings: StudySettings, now: number): StatsSummary {
     const logs = listAllLogs();
-    const allCards = listAllRawCards();
-    const settings = getSettings();
     const decks = db.prepare('SELECT id FROM decks').all() as SqlRow[];
     let totalDue = 0;
     for (const d of decks) {
@@ -394,6 +396,10 @@ export function createLexiconRepository(
     };
   }
 
+  function getStats(now: number = Date.now()): StatsSummary {
+    return getStatsWithCards(listAllRawCards(), getSettings(), now);
+  }
+
   function getLatestUndo(deckId?: string): UndoSummary | null {
     const row = deckId
       ? (db
@@ -402,6 +408,14 @@ export function createLexiconRepository(
              FROM review_logs rl
              INNER JOIN cards c ON c.id = rl.card_id
              WHERE rl.deck_id = ?
+               AND c.last_reviewed_at = rl.reviewed_at
+               AND rl.id = (
+                 SELECT r2.id
+                 FROM review_logs r2
+                 WHERE r2.card_id = rl.card_id
+                 ORDER BY r2.reviewed_at DESC, r2.rowid DESC
+                 LIMIT 1
+               )
              ORDER BY rl.reviewed_at DESC, rl.rowid DESC
              LIMIT 1`,
           )
@@ -411,6 +425,14 @@ export function createLexiconRepository(
             `SELECT rl.id, rl.card_id, rl.deck_id, rl.rating, c.term
              FROM review_logs rl
              INNER JOIN cards c ON c.id = rl.card_id
+             WHERE c.last_reviewed_at = rl.reviewed_at
+               AND rl.id = (
+                 SELECT r2.id
+                 FROM review_logs r2
+                 WHERE r2.card_id = rl.card_id
+                 ORDER BY r2.reviewed_at DESC, r2.rowid DESC
+                 LIMIT 1
+               )
              ORDER BY rl.reviewed_at DESC, rl.rowid DESC
              LIMIT 1`,
           )
@@ -427,10 +449,12 @@ export function createLexiconRepository(
   }
 
   function getBootstrap(now: number = Date.now()): BootstrapSnapshot {
+    const allCards = listAllRawCards();
+    const settings = getSettings();
     return {
-      decks: listDecks(now),
-      stats: getStats(now),
-      settings: getSettings(),
+      decks: listDecksWithCards(allCards, now),
+      stats: getStatsWithCards(allCards, settings, now),
+      settings,
       allTags: getAllTags(),
       latestUndo: getLatestUndo(),
       serverNow: now,
@@ -538,6 +562,8 @@ export function createLexiconRepository(
           const haystack = normalizeForCompare(
             [
               card.term,
+              card.ipa,
+              card.pos,
               card.meaningVi,
               card.definitionEn,
               card.formula,
@@ -741,12 +767,39 @@ export function createLexiconRepository(
         } else if (options.deckId) {
           logRow = db
             .prepare(
-              'SELECT * FROM review_logs WHERE deck_id = ? ORDER BY reviewed_at DESC, rowid DESC LIMIT 1',
+              `SELECT rl.*
+               FROM review_logs rl
+               INNER JOIN cards c ON c.id = rl.card_id
+               WHERE rl.deck_id = ?
+                 AND c.last_reviewed_at = rl.reviewed_at
+                 AND rl.id = (
+                   SELECT r2.id
+                   FROM review_logs r2
+                   WHERE r2.card_id = rl.card_id
+                   ORDER BY r2.reviewed_at DESC, r2.rowid DESC
+                   LIMIT 1
+                 )
+               ORDER BY rl.reviewed_at DESC, rl.rowid DESC
+               LIMIT 1`,
             )
             .get(options.deckId) as SqlRow | undefined;
         } else {
           logRow = db
-            .prepare('SELECT * FROM review_logs ORDER BY reviewed_at DESC, rowid DESC LIMIT 1')
+            .prepare(
+              `SELECT rl.*
+               FROM review_logs rl
+               INNER JOIN cards c ON c.id = rl.card_id
+               WHERE c.last_reviewed_at = rl.reviewed_at
+                 AND rl.id = (
+                   SELECT r2.id
+                   FROM review_logs r2
+                   WHERE r2.card_id = rl.card_id
+                   ORDER BY r2.reviewed_at DESC, r2.rowid DESC
+                   LIMIT 1
+                 )
+               ORDER BY rl.reviewed_at DESC, rl.rowid DESC
+               LIMIT 1`,
+            )
             .get() as SqlRow | undefined;
         }
 
@@ -756,6 +809,21 @@ export function createLexiconRepository(
         if (!card) {
           db.prepare('DELETE FROM review_logs WHERE id = ?').run(log.id);
           return null;
+        }
+
+        // Prevent stale/reset logIds from overwriting newer SRS state or reverting manual resets.
+        if (card.srs.lastReviewedAt !== log.reviewedAt) {
+          return null;
+        }
+        if (options.logId) {
+          const latestForCard = db
+            .prepare(
+              'SELECT id FROM review_logs WHERE card_id = ? ORDER BY reviewed_at DESC, rowid DESC LIMIT 1',
+            )
+            .get(log.cardId) as SqlRow | undefined;
+          if (!latestForCard || asString(latestForCard['id']) !== log.id) {
+            return null;
+          }
         }
 
         const snap = log.prevSnapshot;
@@ -1032,6 +1100,14 @@ export function createLexiconRepository(
       db.close();
     },
   };
+  } catch (err) {
+    try {
+      db.close();
+    } catch {
+      // Ignore close error while propagating startup failure.
+    }
+    throw err;
+  }
 }
 
 const globalForLexicon = globalThis as typeof globalThis & {
