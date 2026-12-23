@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { MotionConfig, motion } from 'framer-motion';
 import {
@@ -13,6 +13,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -44,11 +45,67 @@ export function LoginForm({ initialError = null }: LoginFormProps): React.JSX.El
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
   const [notice, setNotice] = useState<string | null>(null);
+  const [canResend, setCanResend] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setTimeout(() => {
+      setResendCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
 
   function switchMode(next: AuthMode): void {
     setMode(next);
     setError(null);
     setNotice(null);
+    setCanResend(false);
+  }
+
+  async function handleResendConfirmation(): Promise<void> {
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!EMAIL_RE.test(trimmedEmail)) {
+      setError('Vui lòng nhập đúng địa chỉ email cần gửi lại xác nhận.');
+      return;
+    }
+    if (resending || resendCooldown > 0) return;
+
+    setResending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/auth/resend', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail }),
+      });
+      let payload: { error?: unknown; message?: unknown } = {};
+      try {
+        payload = (await res.json()) as { error?: unknown; message?: unknown };
+      } catch {
+        // Fallback messages below handle non-JSON errors.
+      }
+      if (!res.ok) {
+        setError(
+          typeof payload.error === 'string' && payload.error.trim().length > 0
+            ? payload.error
+            : 'Không thể gửi lại email xác nhận. Vui lòng thử lại sau.',
+        );
+        return;
+      }
+      setNotice(
+        typeof payload.message === 'string' && payload.message.trim().length > 0
+          ? payload.message
+          : 'Email xác nhận mới đã được gửi. Vui lòng kiểm tra hộp thư.',
+      );
+      setResendCooldown(60);
+    } catch {
+      setError('Không thể kết nối tới máy chủ để gửi lại email xác nhận.');
+    } finally {
+      setResending(false);
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -76,6 +133,7 @@ export function LoginForm({ initialError = null }: LoginFormProps): React.JSX.El
     }
 
     setSubmitting(true);
+    setCanResend(false);
     try {
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/signup';
       const res = await fetch(endpoint, {
@@ -86,11 +144,13 @@ export function LoginForm({ initialError = null }: LoginFormProps): React.JSX.El
 
       let payload: {
         error?: unknown;
+        code?: unknown;
         needsEmailConfirmation?: unknown;
       } = {};
       try {
         payload = (await res.json()) as {
           error?: unknown;
+          code?: unknown;
           needsEmailConfirmation?: unknown;
         };
       } catch {
@@ -98,6 +158,9 @@ export function LoginForm({ initialError = null }: LoginFormProps): React.JSX.El
       }
 
       if (!res.ok) {
+        if (payload.code === 'email_not_confirmed') {
+          setCanResend(true);
+        }
         setError(
           typeof payload.error === 'string' && payload.error.trim().length > 0
             ? payload.error
@@ -110,11 +173,13 @@ export function LoginForm({ initialError = null }: LoginFormProps): React.JSX.El
 
       if (mode === 'signup' && payload.needsEmailConfirmation === true) {
         setNotice(
-          'Đăng ký thành công. Vui lòng kiểm tra hộp thư email và nhấn liên kết xác nhận trước khi đăng nhập.',
+          'Đăng ký thành công. Vui lòng kiểm tra hộp thư Gmail (kể cả mục Spam/Quảng cáo) và nhấn liên kết xác nhận trước khi đăng nhập.',
         );
         setPassword('');
         setConfirmPassword('');
         setMode('login');
+        setCanResend(true);
+        setResendCooldown(60);
         return;
       }
 
@@ -215,6 +280,32 @@ export function LoginForm({ initialError = null }: LoginFormProps): React.JSX.El
                   >
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{notice}</span>
+                  </div>
+                ) : null}
+
+                {canResend ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-subtle/60 px-3 py-2 text-xs">
+                    <span className="text-muted">Chưa nhận được email xác nhận?</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={resending || resendCooldown > 0}
+                      onClick={() => void handleResendConfirmation()}
+                      className="h-7 shrink-0 px-2.5 text-xs"
+                    >
+                      <RefreshCw
+                        className={cn('h-3.5 w-3.5', resending && 'animate-spin')}
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {resending
+                          ? 'Đang gửi…'
+                          : resendCooldown > 0
+                            ? `Gửi lại (${resendCooldown}s)`
+                            : 'Gửi lại email'}
+                      </span>
+                    </Button>
                   </div>
                 ) : null}
 

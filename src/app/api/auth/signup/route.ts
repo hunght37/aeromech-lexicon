@@ -109,11 +109,17 @@ export async function POST(request: Request): Promise<NextResponse> {
       return setAuthNoStoreHeaders(apiError(mapped.status, mapped.message));
     }
 
+    // Defense-in-depth: never leave an unconfirmed account signed in.
+    const isConfirmed = Boolean(data.user?.email_confirmed_at);
+    if (data.session && !isConfirmed) {
+      await supabase.auth.signOut().catch(() => undefined);
+    }
+
     return setAuthNoStoreHeaders(
       NextResponse.json(
         {
           ok: true,
-          needsEmailConfirmation: !data.session,
+          needsEmailConfirmation: !data.session || !isConfirmed,
           user: data.user
             ? {
                 id: data.user.id,

@@ -36,6 +36,7 @@ function validateCredentials(
 function mapLoginErrorMessage(rawMessage: string, status: number | undefined): {
   status: number;
   message: string;
+  code?: string;
 } {
   const lower = rawMessage.toLowerCase();
   if (status === 429 || lower.includes('rate limit') || lower.includes('too many')) {
@@ -47,7 +48,9 @@ function mapLoginErrorMessage(rawMessage: string, status: number | undefined): {
   if (lower.includes('email not confirmed')) {
     return {
       status: 403,
-      message: 'Tài khoản chưa xác nhận email. Vui lòng kiểm tra hộp thư của bạn.',
+      message:
+        'Tài khoản chưa xác nhận email. Vui lòng kiểm tra hộp thư Gmail và nhấn liên kết xác nhận trước khi đăng nhập.',
+      code: 'email_not_confirmed',
     };
   }
   if (lower.includes('invalid login credentials') || lower.includes('invalid credentials')) {
@@ -84,7 +87,27 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
     if (error || !data.user) {
       const mapped = mapLoginErrorMessage(error?.message ?? '', error?.status);
-      return setAuthNoStoreHeaders(apiError(mapped.status, mapped.message));
+      return setAuthNoStoreHeaders(
+        NextResponse.json(
+          mapped.code ? { error: mapped.message, code: mapped.code } : { error: mapped.message },
+          { status: mapped.status },
+        ),
+      );
+    }
+
+    // Defense-in-depth: block login if email has not been confirmed even if Confirm email is off in Dashboard.
+    if (!data.user.email_confirmed_at) {
+      await supabase.auth.signOut().catch(() => undefined);
+      return setAuthNoStoreHeaders(
+        NextResponse.json(
+          {
+            error:
+              'Tài khoản chưa xác nhận email. Vui lòng kiểm tra hộp thư Gmail và nhấn liên kết xác nhận trước khi đăng nhập.',
+            code: 'email_not_confirmed',
+          },
+          { status: 403 },
+        ),
+      );
     }
 
     return setAuthNoStoreHeaders(

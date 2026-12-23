@@ -21,3 +21,4 @@ changes/YYYY-MM-DD-<mo-ta-ngan-khong-dau>.md
 - [2026-12-24-them-excel-template-va-thu-muc-changes.md](./2026-12-24-them-excel-template-va-thu-muc-changes.md) — Thêm file Excel template hướng dẫn tự hiểu, nút tải trong UI, test `XLS-09`, dừng server, thiết lập thư mục `changes/` và đẩy lên GitHub.
 - [2026-12-24-tich-hop-supabase-va-deploy-vercel.md](./2026-12-24-tich-hop-supabase-va-deploy-vercel.md) — Tích hợp Supabase Postgres + RLS + Auth, dual-mode repository, `src/proxy.ts`, cấu hình và deploy Vercel.
 - [2026-12-24-ho-tro-pkce-code-auth-confirm.md](./2026-12-24-ho-tro-pkce-code-auth-confirm.md) — Hỗ trợ cả `?code=` (PKCE mặc định của Supabase) bên cạnh `?token_hash=` tại `/auth/confirm`.
+- [2026-12-24-bat-buoc-xac-nhan-email-va-gui-lai.md](./2026-12-24-bat-buoc-xac-nhan-email-va-gui-lai.md) — Bắt buộc `email_confirmed_at` khi đăng nhập/đăng ký, thêm `POST /api/auth/resend` và nút gửi lại email (cooldown 60s) trong `LoginForm`.
