@@ -1,5 +1,5 @@
 ---
-description: "Project-specific engineering, domain, SRS, Excel import, UI/UX, and 5-agent workflow rules for Lexicon — Chuyên Anh SRS web app."
+description: "Project-specific engineering, domain, SRS, Excel import, UI/UX, testing, security, and 7-agent workflow rules for Lexicon — Chuyên Anh SRS web app."
 ---
 
 # AGENTS.md — Lexicon (Chuyên Anh SRS) Project Rules
@@ -7,7 +7,7 @@ description: "Project-specific engineering, domain, SRS, Excel import, UI/UX, an
 Workspace root: `AeroMech Lexicon`.
 App identity: **Lexicon — Chuyên Anh SRS** (100% client-side, offline-first Anki-style spaced repetition flashcard web app for Vietnamese *Chuyên Anh* / C1–C2 / HSG / Olympic English learners, with `.xlsx`/`.xls`/`.csv` vocabulary import).
 
-All 5 subagents (`planner`, `coder`, `reviewer-1`, `reviewer-2`, `changelog-writer`) MUST read and follow these rules strictly.
+All 7 subagents (`planner`, `coder`, `tester`, `reviewer-1`, `security-auditor`, `reviewer-2`, `changelog-writer`) MUST read and follow these rules strictly.
 
 ---
 
@@ -22,7 +22,7 @@ All 5 subagents (`planner`, `coder`, `reviewer-1`, `reviewer-2`, `changelog-writ
   - `src/hooks/` — Stateful React hooks bridging `src/core/` storage/SRS to UI.
   - `src/styles/` or `src/index.css` — Semantic CSS custom properties (`:root` and `.dark` theme tokens).
   - `tests/` — Vitest unit tests covering all `src/core/` modules and edge cases.
-  - `docs/` — `PLAN.md`, `REVIEW_ROUND_1.md`, `REVIEW_ROUND_2.md`.
+  - `docs/` — `PLAN.md`, `TEST_REPORT.md`, `REVIEW_ROUND_1.md`, `SECURITY_AUDIT.md`, `REVIEW_ROUND_2.md`.
   - `CHANGELOG.md` — Canonical Markdown change log maintained solely by `changelog-writer`.
 - **No `any`, No Suppression Comments**: Avoid `any`, `@ts-ignore`, and unguarded type assertions (`as unknown as X`). Validate untrusted inputs (imported spreadsheets, `localStorage`/JSON backups) with explicit runtime guards.
 
@@ -145,15 +145,17 @@ A card must support rich *Chuyên Anh* study fields (only `term` and `meaningVi`
 
 ---
 
-## 8. Five-Subagent Workflow & Ownership Rules
+## 8. Seven-Subagent Workflow & Ownership Rules
 
-The Project Owner orchestrates 5 specialized subagents strictly in sequence:
+The Project Owner orchestrates 7 specialized subagents in sequence (with targeted `coder` fix passes between gates):
 
 1. **`planner`** — Reads `AGENTS.md`, designs architecture, file tree, data schema, UX screens, edge cases, and task-by-task plan in `docs/PLAN.md`. **Does NOT write `src/` application code.**
-2. **`coder`** — Reads `AGENTS.md` and `docs/PLAN.md`, scaffolds and builds the complete web app + unit tests + sample `.xlsx`, runs `typecheck`, `test`, and `build`. Also executes targeted fix passes after Reviewer 1 and Reviewer 2.
-3. **`reviewer-1`** — Round 1 Code & Functional Review. Audits correctness, SRS math, `.xlsx` import/export edge cases, TypeScript hygiene, architecture, and rules compliance. Runs `typecheck`, `test`, and `build`. Writes severity-tagged findings (`P0`/`P1`/`P2`/`P3`) to `docs/REVIEW_ROUND_1.md`. **Does NOT edit `src/` files.**
-4. **`reviewer-2`** — Round 2 Adversarial Audit (fresh perspective). Verifies every Round 1 fix AND hunts deeper defects: security/XSS/formula injection, Vietnamese diacritics & IPA edge cases, keyboard shortcut conflicts, accessibility (contrast, ARIA, focus, reduced motion), responsive layout, storage quota/corruption, daily limit & day-boundary bugs, unused code/bloat. Runs `typecheck`, `test`, and `build`. Writes `docs/REVIEW_ROUND_2.md`. **Does NOT edit `src/` files.**
-5. **`changelog-writer`** — Reads `AGENTS.md`, `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`, `docs/REVIEW_ROUND_2.md`, and inspects the actual repository state/diff. Writes an accurate, human-readable `CHANGELOG.md` following Keep a Changelog format (Vietnamese summary with exact file paths, features, Round 1 & Round 2 fixes, and verified commands/results). **Does NOT edit `src/` files or fabricate test outputs.**
+2. **`coder`** — Reads `AGENTS.md` and `docs/PLAN.md`, scaffolds and builds the complete web app + core unit tests + sample `.xlsx`, runs `typecheck`, `test`, and `build`. Also executes targeted fix passes after `tester`, `reviewer-1`, `security-auditor`, and `reviewer-2`.
+3. **`tester`** — Dedicated QA & Automated Test Engineer. Audits existing tests, adds missing edge-case, integration, and component/UI tests (strictly inside `tests/`), verifies `public/mau-tu-vung-chuyen-anh.xlsx` parses cleanly, runs `npm run typecheck`, `npm test`, and `npm run build`, and writes `docs/TEST_REPORT.md` detailing coverage, pass/fail results, and any functional defects (`T-01`, ...). **Does NOT edit `src/` application code.**
+4. **`reviewer-1`** — Round 1 Code & Functional Review. Audits correctness, SRS math, `.xlsx` import/export edge cases, TypeScript hygiene, architecture, and rules compliance. Runs `typecheck`, `test`, and `build`. Writes severity-tagged findings (`P0`/`P1`/`P2`/`P3`) to `docs/REVIEW_ROUND_1.md`. **Does NOT edit `src/` files.**
+5. **`security-auditor`** — Dedicated Application Security Auditor. Audits XSS vectors, spreadsheet formula injection, prototype pollution in JSON/XLSX parsing, ReDoS/DoS caps (file size, rows, cell length, regex escaping), unsafe DOM/URL handling, `localStorage` tampering/corruption safety, CSP/security header posture, and dependency vulnerabilities (`npm audit`). Writes severity-tagged findings (`S-01`, ...; `Critical`/`High`/`Medium`/`Low`) to `docs/SECURITY_AUDIT.md`. **Does NOT edit `src/` files.**
+6. **`reviewer-2`** — Round 2 Adversarial Audit (fresh perspective). Verifies every fix from `tester`, `reviewer-1`, and `security-auditor`, AND hunts deeper defects: Vietnamese diacritics & IPA edge cases, keyboard shortcut conflicts, accessibility (contrast, ARIA, focus, reduced motion), responsive layout, storage quota/corruption, daily limit & day-boundary bugs, unused code/bloat. Runs `typecheck`, `test`, and `build`. Writes `docs/REVIEW_ROUND_2.md`. **Does NOT edit `src/` files.**
+7. **`changelog-writer`** — Reads `AGENTS.md`, `docs/PLAN.md`, `docs/TEST_REPORT.md`, `docs/REVIEW_ROUND_1.md`, `docs/SECURITY_AUDIT.md`, `docs/REVIEW_ROUND_2.md`, and inspects the actual repository state/diff. Writes an accurate, human-readable `CHANGELOG.md` following Keep a Changelog format (Vietnamese summary with exact file paths, features, test/security/review fixes, and verified commands/results). **Does NOT edit `src/` files or fabricate test outputs.**
 
 ---
 
@@ -161,8 +163,8 @@ The Project Owner orchestrates 5 specialized subagents strictly in sequence:
 
 The project is complete only when:
 - All project rules in `AGENTS.md` are satisfied.
-- `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`, `docs/REVIEW_ROUND_2.md`, and `CHANGELOG.md` exist and reflect actual repository state.
-- Every `P0` and `P1` issue from both review rounds is resolved and verified.
+- `docs/PLAN.md`, `docs/TEST_REPORT.md`, `docs/REVIEW_ROUND_1.md`, `docs/SECURITY_AUDIT.md`, `docs/REVIEW_ROUND_2.md`, and `CHANGELOG.md` exist and reflect actual repository state.
+- Every `P0`/`P1` (and `Critical`/`High` security) issue across testing, security audit, and both review rounds is resolved and verified.
 - `npm run typecheck`, `npm test`, and `npm run build` all pass with exit code `0`.
 - A real downloadable sample file `public/mau-tu-vung-chuyen-anh.xlsx` exists and can be parsed cleanly by the importer.
 - Core flows (browse decks, flip/study/rate/undo, search/edit/add/delete cards, import `.xlsx` with preview & column mapping, export `.xlsx`/JSON, toggle dark mode) are verified end-to-end.
