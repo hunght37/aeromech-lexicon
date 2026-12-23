@@ -23,8 +23,32 @@ export async function GET(request: Request): Promise<NextResponse> {
   }
 
   const { searchParams } = new URL(request.url);
+  const code = searchParams.get('code')?.trim() ?? '';
   const tokenHash = searchParams.get('token_hash')?.trim() ?? '';
   const typeParam = searchParams.get('type')?.trim() ?? '';
+
+  // Support Supabase's default PKCE confirmation link (?code=...)
+  if (code) {
+    if (code.length > 512) {
+      return setAuthNoStoreHeaders(
+        NextResponse.redirect(new URL('/login?error=confirm_failed', origin)),
+      );
+    }
+    try {
+      const supabase = await createSupabaseServerClient();
+      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      if (error) {
+        return setAuthNoStoreHeaders(
+          NextResponse.redirect(new URL('/login?error=confirm_failed', origin)),
+        );
+      }
+      return setAuthNoStoreHeaders(NextResponse.redirect(new URL('/', origin)));
+    } catch {
+      return setAuthNoStoreHeaders(
+        NextResponse.redirect(new URL('/login?error=confirm_failed', origin)),
+      );
+    }
+  }
 
   if (
     !tokenHash ||
