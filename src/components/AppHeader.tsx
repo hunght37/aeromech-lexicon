@@ -6,6 +6,7 @@ import {
   Compass,
   FileSpreadsheet,
   Library,
+  LogOut,
   Moon,
   Settings,
   Sun,
@@ -19,9 +20,13 @@ interface AppHeaderProps {
   activeView: AppView;
   resolvedTheme: 'light' | 'dark';
   totalDue: number;
+  supabaseMode?: boolean;
+  authUserEmail?: string | null;
+  loggingOut?: boolean;
   onNavigate: (view: Exclude<AppView, 'study'>) => void;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
+  onLogout?: () => void;
 }
 
 const NAV_ITEMS: ReadonlyArray<{
@@ -38,9 +43,13 @@ export function AppHeader({
   activeView,
   resolvedTheme,
   totalDue,
+  supabaseMode = false,
+  authUserEmail = null,
+  loggingOut = false,
   onNavigate,
   onToggleTheme,
   onOpenSettings,
+  onLogout,
 }: AppHeaderProps): React.JSX.Element {
   const isDark = resolvedTheme === 'dark';
 
@@ -102,6 +111,14 @@ export function AppHeader({
         </nav>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {supabaseMode && authUserEmail ? (
+            <span
+              className="hidden max-w-[160px] truncate rounded-md border border-line bg-subtle/60 px-2 py-1 text-[11px] text-muted lg:inline-block"
+              title={authUserEmail}
+            >
+              {authUserEmail}
+            </span>
+          ) : null}
           <Button
             variant="outline"
             size="icon-sm"
@@ -124,6 +141,18 @@ export function AppHeader({
           >
             <Settings className="h-4 w-4" aria-hidden="true" />
           </Button>
+          {supabaseMode && onLogout ? (
+            <Button
+              variant="outline"
+              size="icon-sm"
+              onClick={onLogout}
+              disabled={loggingOut}
+              aria-label="Đăng xuất"
+              title="Đăng xuất"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          ) : null}
         </div>
       </div>
 

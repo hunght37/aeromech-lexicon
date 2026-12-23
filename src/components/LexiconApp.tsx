@@ -14,15 +14,22 @@ import { useLexiconApi } from '@/hooks/useLexiconApi';
 
 interface LexiconAppProps {
   initialBootstrap: BootstrapSnapshot;
+  supabaseMode?: boolean;
+  authUserEmail?: string | null;
 }
 
-export function LexiconApp({ initialBootstrap }: LexiconAppProps): React.JSX.Element {
+export function LexiconApp({
+  initialBootstrap,
+  supabaseMode = false,
+  authUserEmail = null,
+}: LexiconAppProps): React.JSX.Element {
   const api = useLexiconApi(initialBootstrap);
   const [activeView, setActiveView] = useState<AppView>('decks');
   const [studyDeckId, setStudyDeckId] = useState<string | null>(null);
   const [browserDeckId, setBrowserDeckId] = useState<string>('all');
   const [importDeckId, setImportDeckId] = useState<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const studyDeck = studyDeckId ? api.decks.find((d) => d.id === studyDeckId) ?? null : null;
 
@@ -73,6 +80,24 @@ export function LexiconApp({ initialBootstrap }: LexiconAppProps): React.JSX.Ele
       });
   }
 
+  function handleLogout(): void {
+    setLoggingOut(true);
+    void fetch('/api/auth/logout', { method: 'POST' })
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error('Không thể đăng xuất. Vui lòng thử lại.');
+        }
+        window.location.assign('/login');
+      })
+      .catch((err) => {
+        setLoggingOut(false);
+        api.pushToast(
+          err instanceof Error ? err.message : 'Không thể đăng xuất.',
+          'error',
+        );
+      });
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen flex flex-col">
@@ -80,9 +105,13 @@ export function LexiconApp({ initialBootstrap }: LexiconAppProps): React.JSX.Ele
           activeView={activeView}
           resolvedTheme={api.resolvedTheme}
           totalDue={api.stats.totalDue}
+          supabaseMode={supabaseMode}
+          authUserEmail={authUserEmail}
+          loggingOut={loggingOut}
           onNavigate={handleNavigate}
           onToggleTheme={handleToggleTheme}
           onOpenSettings={() => setSettingsOpen(true)}
+          onLogout={handleLogout}
         />
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
@@ -147,7 +176,10 @@ export function LexiconApp({ initialBootstrap }: LexiconAppProps): React.JSX.Ele
         </main>
 
         <footer className="border-t border-line/70 py-4 text-center text-xs text-muted">
-          AeroMech Lexicon — Cơ khí &amp; Hàng không – Vũ trụ · Lưu trữ cục bộ bằng SQLite
+          AeroMech Lexicon — Cơ khí &amp; Hàng không – Vũ trụ ·{' '}
+          {supabaseMode
+            ? 'Lưu trữ đám mây bằng Supabase Postgres'
+            : 'Lưu trữ cục bộ bằng SQLite'}
         </footer>
 
         <SettingsModal

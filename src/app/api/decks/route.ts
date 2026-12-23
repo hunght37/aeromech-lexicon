@@ -1,18 +1,19 @@
 import { NextResponse } from 'next/server';
 import { MAX_JSON_BODY_BYTES } from '@/core/types';
 import { validateDeckCreate } from '@/core/validation';
-import { apiError, assertSameOrigin, readJsonBody } from '@/server/http';
-import { getRepository } from '@/server/repository';
+import { apiError, assertSameOrigin, readJsonBody, toErrorResponse } from '@/server/http';
+import { getActiveRepository } from '@/server/repo';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(): Promise<NextResponse> {
   try {
-    const decks = getRepository().listDecks(Date.now());
+    const repo = await getActiveRepository();
+    const decks = await repo.listDecks(Date.now());
     return NextResponse.json({ decks });
-  } catch {
-    return apiError(500, 'Không thể tải danh sách bộ thẻ.');
+  } catch (err) {
+    return toErrorResponse(err, 'Không thể tải danh sách bộ thẻ.');
   }
 }
 
@@ -27,9 +28,10 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!validated.ok) return apiError(400, validated.error);
 
   try {
-    const deck = getRepository().createDeck(validated.value, Date.now());
+    const repo = await getActiveRepository();
+    const deck = await repo.createDeck(validated.value, Date.now());
     return NextResponse.json({ deck }, { status: 201 });
-  } catch {
-    return apiError(500, 'Không thể tạo bộ thẻ mới.');
+  } catch (err) {
+    return toErrorResponse(err, 'Không thể tạo bộ thẻ mới.');
   }
 }

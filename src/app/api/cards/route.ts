@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import type { CardFilters, CardState } from '@/core/types';
 import { MAX_JSON_BODY_BYTES } from '@/core/types';
 import { validateCardCreate, validateId } from '@/core/validation';
-import { apiError, assertSameOrigin, readJsonBody } from '@/server/http';
-import { getRepository, isRepositoryError } from '@/server/repository';
+import { apiError, assertSameOrigin, readJsonBody, toErrorResponse } from '@/server/http';
+import { getActiveRepository } from '@/server/repo';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -45,10 +45,11 @@ export async function GET(request: Request): Promise<NextResponse> {
       filters.tag = tagParam.slice(0, 80);
     }
 
-    const cards = getRepository().listCards(filters);
+    const repo = await getActiveRepository();
+    const cards = await repo.listCards(filters);
     return NextResponse.json({ cards, total: cards.length });
-  } catch {
-    return apiError(500, 'Không thể tải danh sách thẻ.');
+  } catch (err) {
+    return toErrorResponse(err, 'Không thể tải danh sách thẻ.');
   }
 }
 
@@ -63,10 +64,10 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!validated.ok) return apiError(400, validated.error);
 
   try {
-    const card = getRepository().createCard(validated.value, Date.now());
+    const repo = await getActiveRepository();
+    const card = await repo.createCard(validated.value, Date.now());
     return NextResponse.json({ card }, { status: 201 });
   } catch (err) {
-    if (isRepositoryError(err)) return apiError(err.status, err.message);
-    return apiError(500, 'Không thể tạo thẻ từ vựng mới.');
+    return toErrorResponse(err, 'Không thể tạo thẻ từ vựng mới.');
   }
 }

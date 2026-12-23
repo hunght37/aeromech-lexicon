@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { MAX_FILE_SIZE_BYTES, THEME_COOKIE_NAME, type ThemeMode } from '@/core/types';
 import { parseJsonSafe, type ValidationResult } from '@/core/validation';
+import { isAuthRequiredError, isRepositoryError } from './errors';
 
 const MULTIPART_OVERHEAD_BYTES = 256 * 1024;
 
@@ -36,6 +37,23 @@ export function setThemeCookie(
 
 export function apiError(status: number, message: string): NextResponse {
   return NextResponse.json({ error: message }, { status });
+}
+
+export function toErrorResponse(err: unknown, fallbackMessage: string): NextResponse {
+  if (isAuthRequiredError(err)) {
+    return apiError(401, err.message);
+  }
+  if (isRepositoryError(err)) {
+    return apiError(err.status, err.message);
+  }
+  return apiError(500, fallbackMessage);
+}
+
+export function setAuthNoStoreHeaders(response: NextResponse): NextResponse {
+  response.headers.set('Cache-Control', 'private, no-cache, no-store, must-revalidate, max-age=0');
+  response.headers.set('Pragma', 'no-cache');
+  response.headers.set('Expires', '0');
+  return response;
 }
 
 export function assertSameOrigin(request: Request): NextResponse | null {

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { validateId } from '@/core/validation';
-import { apiError } from '@/server/http';
-import { getRepository, isRepositoryError } from '@/server/repository';
+import { apiError, toErrorResponse } from '@/server/http';
+import { getActiveRepository } from '@/server/repo';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,12 +17,12 @@ export async function GET(request: Request): Promise<NextResponse> {
       deckId = idRes.value;
     }
     const includeFutureLearning = url.searchParams.get('includeFuture') === '1';
-    const result = getRepository().getStudyQueue(Date.now(), deckId, {
+    const repo = await getActiveRepository();
+    const result = await repo.getStudyQueue(Date.now(), deckId, {
       includeFutureLearning,
     });
     return NextResponse.json(result);
   } catch (err) {
-    if (isRepositoryError(err)) return apiError(err.status, err.message);
-    return apiError(500, 'Không thể tải hàng đợi ôn tập.');
+    return toErrorResponse(err, 'Không thể tải hàng đợi ôn tập.');
   }
 }

@@ -1,0 +1,231 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createSeedState } from '@/core/seed';
+import type { AppState } from '@/core/types';
+import { getSupabaseConfig, isSupabaseConfigured } from '@/lib/supabase/config';
+import {
+  AuthRequiredError,
+  RepositoryError,
+  isAuthRequiredError,
+  isRepositoryError,
+} from '@/server/errors';
+import {
+  mapPgCardRow,
+  mapSupabaseError,
+  remapBackupForUser,
+  remapSeedForUser,
+  toRpcCardPayload,
+} from '@/server/supabase-mappers';
+
+const ORIG_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const ORIG_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+afterEach(() => {
+  if (ORIG_URL === undefined) {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  } else {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = ORIG_URL;
+  }
+  if (ORIG_KEY === undefined) {
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  } else {
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = ORIG_KEY;
+  }
+});
+
+describe('Supabase config & mapper helpers', () => {
+  it('isSupabaseConfigured returns true only when both URL and publishable key are non-empty', () => {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    expect(isSupabaseConfigured()).toBe(false);
+    expect(getSupabaseConfig()).toBeNull();
+
+    process.env.NEXT_PUBLIC_SUPABASE_URL = '   ';
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test';
+    expect(isSupabaseConfigured()).toBe(false);
+
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = '   ';
+    expect(isSupabaseConfigured()).toBe(false);
+
+    process.env.NEXT_PUBLIC_SUPABASE_URL = '  https://example.supabase.co  ';
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = '  sb_publishable_test  ';
+    expect(isSupabaseConfigured()).toBe(true);
+    expect(getSupabaseConfig()).toEqual({
+      url: 'https://example.supabase.co',
+      publishableKey: 'sb_publishable_test',
+    });
+  });
+
+  it('remapSeedForUser assigns unique UUID-based IDs and updates every card.deckId reference', () => {
+    const seed = createSeedState(1_700_000_000_000);
+    const first = remapSeedForUser(seed);
+    const second = remapSeedForUser(seed);
+
+    const origDeckIds = new Set(seed.decks.map((d) => d.id));
+    const origCardIds = new Set(seed.cards.map((c) => c.id));
+    const firstDeckIds = new Set(first.decks.map((d) => d.id));
+    const firstCardIds = new Set(first.cards.map((c) => c.id));
+    const secondDeckIds = new Set(second.decks.map((d) => d.id));
+    const secondCardIds = new Set(second.cards.map((c) => c.id));
+
+    expect(first.decks).toHaveLength(seed.decks.length);
+    expect(first.cards).toHaveLength(seed.cards.length);
+    expect(firstDeckIds.size).toBe(seed.decks.length);
+    expect(firstCardIds.size).toBe(seed.cards.length);
+
+    for (const id of firstDeckIds) {
+      expect(id.startsWith('deck-')).toBe(true);
+      expect(origDeckIds.has(id)).toBe(false);
+      expect(secondDeckIds.has(id)).toBe(false);
+    }
+    for (const id of firstCardIds) {
+      expect(id.startsWith('card-')).toBe(true);
+      expect(origCardIds.has(id)).toBe(false);
+      expect(secondCardIds.has(id)).toBe(false);
+    }
+    for (const card of first.cards) {
+      expect(firstDeckIds.has(card.deckId)).toBe(true);
+    }
+
+    // RPC payload includes normalized term for duplicate checks in Postgres.
+    const rpcCard = toRpcCardPayload(first.cards[0]!);
+    expect(rpcCard.normTerm.length).toBeGreaterThan(0);
+    expect(rpcCard.deckId).toBe(first.cards[0]!.deckId);
+  });
+
+  it('remapBackupForUser remaps deck/card/log IDs and foreign keys cleanly without mutating prototypes', () => {
+    const seed = createSeedState(1_700_000_000_000);
+    const deck = seed.decks[0]!;
+    const card = seed.cards.find((c) => c.deckId === deck.id)!;
+    const backup: AppState = {
+      schemaVersion: 1,
+      decks: [deck],
+      cards: [card],
+      reviewLogs: [
+        {
+          id: 'log-orig-1',
+          cardId: card.id,
+          deckId: deck.id,
+          rating: 3,
+          reviewedAt: 1_700_000_010_000,
+          dayKey: '2023-11-14',
+          prevState: 'new',
+          prevSnapshot: {
+            state: 'new',
+            easeFactor: 2.5,
+            intervalDays: 0,
+            reps: 0,
+            lapses: 0,
+            stepIndex: 0,
+            dueAt: 1_700_000_000_000,
+            lastReviewedAt: null,
+            updatedAt: 1_700_000_000_000,
+          },
+          newState: 'learning',
+          newIntervalDays: 0,
+        },
+      ],
+      settings: {
+        dailyNewLimit: 25,
+        dailyReviewLimit: 180,
+        accent: 'en-US',
+        theme: 'dark',
+        defaultStudyMode: 'cloze',
+      },
+    };
+
+    const beforeProtoKeys = Object.keys(Object.prototype);
+    const remapped = remapBackupForUser(backup);
+    expect(Object.keys(Object.prototype)).toEqual(beforeProtoKeys);
+
+    expect(remapped.decks[0]!.id).not.toBe(deck.id);
+    expect(remapped.cards[0]!.id).not.toBe(card.id);
+    expect(remapped.reviewLogs[0]!.id).not.toBe('log-orig-1');
+    expect(remapped.cards[0]!.deckId).toBe(remapped.decks[0]!.id);
+    expect(remapped.reviewLogs[0]!.deckId).toBe(remapped.decks[0]!.id);
+    expect(remapped.reviewLogs[0]!.cardId).toBe(remapped.cards[0]!.id);
+    expect(remapped.settings).toEqual(backup.settings);
+
+    // Rejects broken FK reference cleanly.
+    expect(() =>
+      remapBackupForUser({
+        ...backup,
+        reviewLogs: [
+          {
+            ...backup.reviewLogs[0]!,
+            cardId: 'card-does-not-exist',
+          },
+        ],
+      }),
+    ).toThrow(RepositoryError);
+  });
+
+  it('guards AuthRequiredError and RepositoryError across module boundaries', () => {
+    const authErr = new AuthRequiredError();
+    expect(isAuthRequiredError(authErr)).toBe(true);
+    expect(isRepositoryError(authErr)).toBe(false);
+
+    const crossChunkAuth = new Error('Login required');
+    crossChunkAuth.name = 'AuthRequiredError';
+    Object.assign(crossChunkAuth, { status: 401 });
+    expect(isAuthRequiredError(crossChunkAuth)).toBe(true);
+
+    const wrongStatusAuth = new Error('Nope');
+    wrongStatusAuth.name = 'AuthRequiredError';
+    Object.assign(wrongStatusAuth, { status: 500 });
+    expect(isAuthRequiredError(wrongStatusAuth)).toBe(false);
+
+    const repoErr = new RepositoryError(404, 'Not found');
+    expect(isRepositoryError(repoErr)).toBe(true);
+    expect(isAuthRequiredError(repoErr)).toBe(false);
+
+    const crossChunkRepo = new Error('Bad request');
+    crossChunkRepo.name = 'RepositoryError';
+    Object.assign(crossChunkRepo, { status: 400 });
+    expect(isRepositoryError(crossChunkRepo)).toBe(true);
+
+    expect(isAuthRequiredError(new Error('plain'))).toBe(false);
+    expect(isRepositoryError(null)).toBe(false);
+  });
+
+  it('sanitizes Supabase errors and maps Postgres card rows with bigint strings safely', () => {
+    const unauth = mapSupabaseError(
+      { code: '42501', message: 'Authentication required' },
+      'fallback',
+    );
+    expect(isAuthRequiredError(unauth)).toBe(true);
+
+    const unknown = mapSupabaseError(
+      { code: 'XX000', message: 'internal postgres secret path /var/lib/pg' },
+      'Không thể tải dữ liệu.',
+    );
+    expect(unknown).toBeInstanceOf(RepositoryError);
+    expect((unknown as RepositoryError).status).toBe(500);
+    expect(unknown.message).toBe('Không thể tải dữ liệu.');
+
+    const mapped = mapPgCardRow({
+      id: 'card-1',
+      deck_id: 'deck-1',
+      term: 'angle of attack',
+      ipa: '/ˈæŋ.ɡəl/',
+      pos: 'n.',
+      meaning_vi: 'góc tấn',
+      tags: ['AE101', ''],
+      suspended: true,
+      state: 'review',
+      ease_factor: 2.6,
+      interval_days: 7,
+      reps: 3,
+      lapses: 0,
+      step_index: 0,
+      due_at: '1700000000000',
+      last_reviewed_at: '1699900000000',
+      created_at: '1699000000000',
+      updated_at: '1699900000000',
+    });
+    expect(mapped.tags).toEqual(['AE101']);
+    expect(mapped.suspended).toBe(true);
+    expect(mapped.srs.dueAt).toBe(1_700_000_000_000);
+    expect(mapped.srs.lastReviewedAt).toBe(1_699_900_000_000);
+  });
+});

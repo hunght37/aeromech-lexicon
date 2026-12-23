@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { MAX_JSON_BODY_BYTES } from '@/core/types';
 import { validateReviewRequest } from '@/core/validation';
-import { apiError, assertSameOrigin, readJsonBody } from '@/server/http';
-import { getRepository } from '@/server/repository';
+import { apiError, assertSameOrigin, readJsonBody, toErrorResponse } from '@/server/http';
+import { getActiveRepository } from '@/server/repo';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,14 +18,15 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!validated.ok) return apiError(400, validated.error);
 
   try {
-    const result = getRepository().submitReview(
+    const repo = await getActiveRepository();
+    const result = await repo.submitReview(
       validated.value.cardId,
       validated.value.rating,
       Date.now(),
     );
     if (!result) return apiError(404, 'Không tìm thấy thẻ từ vựng.');
     return NextResponse.json(result);
-  } catch {
-    return apiError(500, 'Không thể lưu kết quả ôn tập.');
+  } catch (err) {
+    return toErrorResponse(err, 'Không thể lưu kết quả ôn tập.');
   }
 }

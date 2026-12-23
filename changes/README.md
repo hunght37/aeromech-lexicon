@@ -19,3 +19,4 @@ changes/YYYY-MM-DD-<mo-ta-ngan-khong-dau>.md
 
 - [2026-12-24-v1.0.0-khoi-tao-va-kiem-toan.md](./2026-12-24-v1.0.0-khoi-tao-va-kiem-toan.md) — Khởi tạo AeroMech Lexicon v1.0.0 và hoàn tất quy trình 7 subagent + bản vá Turbopack `isRepositoryError`.
 - [2026-12-24-them-excel-template-va-thu-muc-changes.md](./2026-12-24-them-excel-template-va-thu-muc-changes.md) — Thêm file Excel template hướng dẫn tự hiểu, nút tải trong UI, test `XLS-09`, dừng server, thiết lập thư mục `changes/` và đẩy lên GitHub.
+- [2026-12-24-tich-hop-supabase-va-deploy-vercel.md](./2026-12-24-tich-hop-supabase-va-deploy-vercel.md) — Tích hợp Supabase Postgres + RLS + Auth, dual-mode repository, `src/proxy.ts`, cấu hình và deploy Vercel.

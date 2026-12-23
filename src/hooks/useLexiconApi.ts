@@ -27,6 +27,10 @@ export interface ToastItem {
 }
 
 async function readApiError(res: Response, fallback: string): Promise<string> {
+  if (res.status === 401 && typeof window !== 'undefined') {
+    window.location.assign('/login');
+    return 'Phiên đăng nhập đã hết hạn. Đang chuyển tới trang đăng nhập…';
+  }
   try {
     const data = (await res.json()) as { error?: unknown };
     if (typeof data.error === 'string' && data.error.trim().length > 0) {

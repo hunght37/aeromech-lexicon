@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { MAX_JSON_BODY_BYTES } from '@/core/types';
 import { validateCardUpdate, validateId } from '@/core/validation';
-import { apiError, assertSameOrigin, readJsonBody } from '@/server/http';
-import { getRepository, isRepositoryError } from '@/server/repository';
+import { apiError, assertSameOrigin, readJsonBody, toErrorResponse } from '@/server/http';
+import { getActiveRepository } from '@/server/repo';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,12 +25,12 @@ export async function PATCH(
   if (!validated.ok) return apiError(400, validated.error);
 
   try {
-    const card = getRepository().updateCard(idRes.value, validated.value, Date.now());
+    const repo = await getActiveRepository();
+    const card = await repo.updateCard(idRes.value, validated.value, Date.now());
     if (!card) return apiError(404, 'Không tìm thấy thẻ từ vựng.');
     return NextResponse.json({ card });
   } catch (err) {
-    if (isRepositoryError(err)) return apiError(err.status, err.message);
-    return apiError(500, 'Không thể cập nhật thẻ từ vựng.');
+    return toErrorResponse(err, 'Không thể cập nhật thẻ từ vựng.');
   }
 }
 
@@ -46,10 +46,11 @@ export async function DELETE(
   if (!idRes.ok) return apiError(400, idRes.error);
 
   try {
-    const deleted = getRepository().deleteCard(idRes.value);
+    const repo = await getActiveRepository();
+    const deleted = await repo.deleteCard(idRes.value);
     if (!deleted) return apiError(404, 'Không tìm thấy thẻ từ vựng.');
     return NextResponse.json({ deleted: true, id: idRes.value });
-  } catch {
-    return apiError(500, 'Không thể xóa thẻ từ vựng.');
+  } catch (err) {
+    return toErrorResponse(err, 'Không thể xóa thẻ từ vựng.');
   }
 }

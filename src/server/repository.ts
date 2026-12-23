@@ -35,6 +35,9 @@ import type {
 import { DEFAULT_SETTINGS, LEECH_THRESHOLD, SCHEMA_VERSION } from '@/core/types';
 import { parseJsonSafe } from '@/core/validation';
 import { getDefaultDbPath, openLexiconDatabase, runInTransaction } from './db';
+import { RepositoryError, isRepositoryError } from './errors';
+
+export { RepositoryError, isRepositoryError };
 
 type SqlRow = Record<string, unknown>;
 
@@ -169,27 +172,6 @@ function mapSettingsRow(row: SqlRow | undefined): StudySettings {
     theme: VALID_THEMES.has(themeRaw) ? (themeRaw as ThemeMode) : 'light',
     defaultStudyMode: VALID_MODES.has(modeRaw) ? (modeRaw as StudyMode) : 'standard',
   };
-}
-
-export class RepositoryError extends Error {
-  readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.name = 'RepositoryError';
-    this.status = status;
-  }
-}
-
-export function isRepositoryError(err: unknown): err is RepositoryError {
-  if (err instanceof RepositoryError) return true;
-  if (!(err instanceof Error) || err.name !== 'RepositoryError') return false;
-  const candidate = err as { status?: unknown };
-  return (
-    typeof candidate.status === 'number' &&
-    Number.isInteger(candidate.status) &&
-    candidate.status >= 400 &&
-    candidate.status <= 599
-  );
 }
 
 export interface LexiconRepository {

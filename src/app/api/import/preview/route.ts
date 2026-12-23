@@ -5,11 +5,16 @@ import {
   extractSheetTable,
   parseSpreadsheetBytes,
 } from '@/core/excel';
-import type { ColumnMapping, ImportPreviewResponse } from '@/core/types';
+import type { Card, ColumnMapping, ImportPreviewResponse } from '@/core/types';
 import { MAX_COLUMNS_PER_SHEET } from '@/core/types';
 import { parseJsonSafe, validateColumnMapping, validateId } from '@/core/validation';
-import { apiError, assertSameOrigin, readMultipartFormWithLimit } from '@/server/http';
-import { getRepository } from '@/server/repository';
+import {
+  apiError,
+  assertSameOrigin,
+  readMultipartFormWithLimit,
+  toErrorResponse,
+} from '@/server/http';
+import { getActiveRepository, getCurrentUserSummary, isSupabaseMode } from '@/server/repo';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,6 +22,13 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request): Promise<NextResponse> {
   const originError = assertSameOrigin(request);
   if (originError) return originError;
+
+  if (isSupabaseMode()) {
+    const user = await getCurrentUserSummary();
+    if (!user) {
+      return apiError(401, 'Vui lòng đăng nhập để tiếp tục.');
+    }
+  }
 
   const upload = await readMultipartFormWithLimit(request);
   if (!upload.ok) return upload.response;
@@ -56,15 +68,16 @@ export async function POST(request: Request): Promise<NextResponse> {
     mapping = autoMapColumns(hasHeader ? table.rawHeaders : table.headers);
   }
 
-  let existingCards = [] as ReturnType<ReturnType<typeof getRepository>['listCardsByDeck']>;
+  let existingCards: Card[] = [];
   const deckIdRaw = upload.formData.get('deckId');
   if (typeof deckIdRaw === 'string' && deckIdRaw.trim().length > 0 && deckIdRaw !== '__new__') {
     const idRes = validateId(deckIdRaw, 'Mã bộ thẻ');
     if (!idRes.ok) return apiError(400, idRes.error);
     try {
-      existingCards = getRepository().listCardsByDeck(idRes.value);
-    } catch {
-      return apiError(500, 'Không thể đối chiếu dữ liệu với bộ thẻ hiện tại.');
+      const repo = await getActiveRepository();
+      existingCards = await repo.listCardsByDeck(idRes.value);
+    } catch (err) {
+      return toErrorResponse(err, 'Không thể đối chiếu dữ liệu với bộ thẻ hiện tại.');
     }
   }
 

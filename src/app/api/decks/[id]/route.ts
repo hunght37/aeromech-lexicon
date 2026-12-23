@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { MAX_JSON_BODY_BYTES } from '@/core/types';
 import { validateDeckUpdate, validateId } from '@/core/validation';
-import { apiError, assertSameOrigin, readJsonBody } from '@/server/http';
-import { getRepository } from '@/server/repository';
+import { apiError, assertSameOrigin, readJsonBody, toErrorResponse } from '@/server/http';
+import { getActiveRepository } from '@/server/repo';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,11 +25,12 @@ export async function PATCH(
   if (!validated.ok) return apiError(400, validated.error);
 
   try {
-    const deck = getRepository().updateDeck(idRes.value, validated.value, Date.now());
+    const repo = await getActiveRepository();
+    const deck = await repo.updateDeck(idRes.value, validated.value, Date.now());
     if (!deck) return apiError(404, 'Không tìm thấy bộ thẻ.');
     return NextResponse.json({ deck });
-  } catch {
-    return apiError(500, 'Không thể cập nhật bộ thẻ.');
+  } catch (err) {
+    return toErrorResponse(err, 'Không thể cập nhật bộ thẻ.');
   }
 }
 
@@ -45,10 +46,11 @@ export async function DELETE(
   if (!idRes.ok) return apiError(400, idRes.error);
 
   try {
-    const deleted = getRepository().deleteDeck(idRes.value);
+    const repo = await getActiveRepository();
+    const deleted = await repo.deleteDeck(idRes.value);
     if (!deleted) return apiError(404, 'Không tìm thấy bộ thẻ.');
     return NextResponse.json({ deleted: true, id: idRes.value });
-  } catch {
-    return apiError(500, 'Không thể xóa bộ thẻ.');
+  } catch (err) {
+    return toErrorResponse(err, 'Không thể xóa bộ thẻ.');
   }
 }

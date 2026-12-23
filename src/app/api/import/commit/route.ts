@@ -7,8 +7,13 @@ import {
   validateColumnMapping,
   validateId,
 } from '@/core/validation';
-import { apiError, assertSameOrigin, readMultipartFormWithLimit } from '@/server/http';
-import { getRepository, isRepositoryError } from '@/server/repository';
+import {
+  apiError,
+  assertSameOrigin,
+  readMultipartFormWithLimit,
+  toErrorResponse,
+} from '@/server/http';
+import { getActiveRepository, getCurrentUserSummary, isSupabaseMode } from '@/server/repo';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,6 +23,13 @@ const VALID_STRATEGIES: ReadonlySet<string> = new Set(['skip', 'update', 'keep']
 export async function POST(request: Request): Promise<NextResponse> {
   const originError = assertSameOrigin(request);
   if (originError) return originError;
+
+  if (isSupabaseMode()) {
+    const user = await getCurrentUserSummary();
+    if (!user) {
+      return apiError(401, 'Vui lòng đăng nhập để tiếp tục.');
+    }
+  }
 
   const upload = await readMultipartFormWithLimit(request);
   if (!upload.ok) return upload.response;
@@ -69,7 +81,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   try {
-    const result = getRepository().commitImport({
+    const repo = await getActiveRepository();
+    const result = await repo.commitImport({
       fileBytes: upload.fileBytes,
       fileName: upload.file.name,
       sheetName: sheetNameRaw,
@@ -82,7 +95,6 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
     return NextResponse.json(result);
   } catch (err) {
-    if (isRepositoryError(err)) return apiError(err.status, err.message);
-    return apiError(500, 'Không thể nhập dữ liệu vào cơ sở dữ liệu.');
+    return toErrorResponse(err, 'Không thể nhập dữ liệu vào cơ sở dữ liệu.');
   }
 }

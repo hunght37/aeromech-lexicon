@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { validateId } from '@/core/validation';
-import { apiError, assertSameOrigin } from '@/server/http';
-import { getRepository } from '@/server/repository';
+import { apiError, assertSameOrigin, toErrorResponse } from '@/server/http';
+import { getActiveRepository } from '@/server/repo';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,10 +18,11 @@ export async function POST(
   if (!idRes.ok) return apiError(400, idRes.error);
 
   try {
-    const card = getRepository().resetCardProgress(idRes.value, Date.now());
+    const repo = await getActiveRepository();
+    const card = await repo.resetCardProgress(idRes.value, Date.now());
     if (!card) return apiError(404, 'Không tìm thấy thẻ từ vựng.');
     return NextResponse.json({ card });
-  } catch {
-    return apiError(500, 'Không thể đặt lại tiến độ học của thẻ.');
+  } catch (err) {
+    return toErrorResponse(err, 'Không thể đặt lại tiến độ học của thẻ.');
   }
 }
