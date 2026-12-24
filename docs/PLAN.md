@@ -483,3 +483,159 @@ const [errorField, setErrorField] = useState<CardFormErrorField | null>(null);
 5. **Cổng 2 — `reviewer-2`**: Review độc lập đối kháng sau khi vòng 1 đã sửa xong; cập nhật `docs/REVIEW_ROUND_2.md`. **Nếu có bất kỳ mục cần hành động nào, `coder` PHẢI sửa xong + chạy lại `typecheck`/`test`/`build` exit `0` TRƯỚC KHI chuyển sang `security-auditor`.**
 6. **Cổng 3 — `security-auditor`**: Kiểm toán bảo mật và cập nhật `docs/SECURITY_AUDIT.md`. **Nếu có lỗ hổng `Critical`/`High` (hoặc `Medium` cần hành động), `coder` PHẢI sửa xong + kiểm chứng lại (`typecheck`/`test`/`build` exit `0`) TRƯỚC KHI chuyển sang `changelog-writer`.**
 7. **Cổng 4 — `changelog-writer`**: Cập nhật `CHANGELOG.md`, thêm `changes/2026-12-24-<mo-ta-ngan>.md` và cập nhật `changes/README.md`.
+
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-25 (Nâng cấp màu sắc Heatmap chuỗi học)
+
+### 1. Bối cảnh & Phạm vi (Scope)
+
+- **Phản hồi người dùng**: *"đoạn này từng ô cho steak nên thêm màu sắc vào chứ nhỉ. Tôi thấy hơi tối"* (kèm ảnh Dark Mode cho thấy các ô heatmap `"Nhịp học 12 tuần gần nhất"` mang sắc xanh-xám tối xỉn, bậc `0` `#202b36` và bậc `1` `#23425c` gần như không phân biệt được — `CR = 1.37:1`, `ΔE = 14.3` — và dải chú thích `Ít ... Nhiều` trông nhợt nhạt).
+- **Hướng thiết kế**: Chuyển dải màu heatmap sang **xanh ngọc lục bảo (Emerald)** theo phong cách GitHub contribution, hòa hợp hệ thẩm mỹ **Editorial Scholarly Studio** và đồng bộ ý nghĩa với `--rating-good` (`#166534` sáng / `#86efac` tối).
+- **Hai tệp mã nguồn duy nhất cần `coder` chỉnh sửa**:
+  1. `src/app/globals.css` — cập nhật `--heat-0..4`, bổ sung `--heat-0-border`, `--heat-future-border`, `--heat-today-ring` tại `@theme inline`, `:root` và `.dark`.
+  2. `src/components/ReviewHeatmap.tsx` — chỉnh kích thước/đệm SVG (`14px` cell, `4px` gap), viền ô bậc `0` và ô `isFuture`, tách vòng đánh dấu `isToday` thành `<rect>` ngoài độc lập, và đồng bộ kích thước/viền cho dải chú thích `Ít ... Nhiều`.
+- **Không sửa** (giữ phạm vi gọn chặt / YAGNI): `src/core/stats.ts` (giữ nguyên ngưỡng `getHeatLevel`: `0`, `1–5`, `6–15`, `16–30`, `31+` vì phù hợp hạn mức SRS mặc định và đã có test `STA-03`, `STA-E03`), `src/components/DeckDashboard.tsx`, `src/components/ui/*`, `src/app/api/*`, `src/server/*`, `package.json`, `tests/` (Vitest chạy môi trường `node`, không cài thêm `jsdom`/`@testing-library/react`).
+
+---
+
+### 2. Chẩn đoán vấn đề hiện tại
+
+| Hạng mục | Hiện trạng (Dark Mode trên `#182028`) | Hạn chế |
+|----------|---------------------------------------|---------|
+| `heat-0` → `heat-1` | `#202b36` → `#23425c` | `CR = 1.37:1`, `ΔL = +0.0273`, `ΔE = 14.3` — ngày có `1–5` lượt ôn gần như tiệp màu ô trống. |
+| `heat-0` → `--bg-surface` | `#202b36` trên `#182028` (`stroke="transparent"`) | `CR = 1.14:1`, không viền — lưới ô trống chìm vào mặt thẻ. |
+| `isToday` ring | `stroke="var(--accent)"` (`#7fb3d5`) trực tiếp trên ô `12px` | Chồng lên fill làm co ô nhỏ; **`CR = 1.00:1`** trên `heat-4` cũ (`#7fb3d5`) và `1.00:1` tương tự ở Light Mode (`#1e3a5f` trên `heat-4` cũ) — vòng hôm nay **biến mất hoàn toàn** khi đạt bậc 4! |
+| `isFuture` border | `stroke="var(--border)"` (`#27323e` tối / `#e5e0d6` sáng) | `CR = 1.26:1` (tối) và `1.32:1` (sáng) — đường nét đứt gần như vô hình. |
+| Legend `Ít ... Nhiều` | `h-2.5 w-2.5`, `border border-line/50` cho cả 5 ô | Mờ/bẹt hơn ô SVG thực tế, viền đục cả lên ô có màu. |
+
+---
+
+### 3. Hệ màu ngữ nghĩa & Kiểm chứng độ tương phản / ΔL / ΔE
+
+Toàn bộ màu đi qua biến CSS (0 mã hex inline trong JS/TSX) để chuyển Sáng/Tối tức thì qua View Transitions.
+
+#### A. Bảng token mới (`src/app/globals.css`)
+
+```css
+/* Trong @theme inline (cạnh --color-heat-0..4 hiện có): */
+--color-heat-0-border: var(--heat-0-border);
+--color-heat-future-border: var(--heat-future-border);
+--color-heat-today-ring: var(--heat-today-ring);
+
+/* Trong :root (Light Mode — --bg-surface: #ffffff, L = 1.0000): */
+--heat-0: #ebe6dc;
+--heat-1: #9fe4b8;
+--heat-2: #48c77a;
+--heat-3: #1f8f4e;
+--heat-4: #14582f;
+--heat-0-border: #d5cec1;
+--heat-future-border: #9c9385;
+--heat-today-ring: #1a1d21;
+
+/* Trong .dark (Dark Mode — --bg-surface: #182028, L = 0.0138): */
+--heat-0: #212d38;
+--heat-1: #14643c;
+--heat-2: #1d9355;
+--heat-3: #2dc674;
+--heat-4: #7ce9ac;
+--heat-0-border: #334354;
+--heat-future-border: #586c81;
+--heat-today-ring: #f1f5f9;
+```
+
+*(Liên kết với `--rating-good`: Light `heat-4` `#14582f` cách `#166534` `ΔE = 7.1`; Dark `heat-4` `#7ce9ac` cách `#86efac` `ΔE = 3.7` — đồng điệu trực quan nhưng vẫn tối ưu độ đều của cả 5 bậc.)*
+
+#### B. Kiểm chứng toán học — Dark Mode (`--bg-surface: #182028`, `L = 0.0138`)
+
+| Token | Hex | Luminance `L` | `ΔL` vs bậc trước | `CR` vs surface | `CR` vs bậc trước | `ΔE` (CIELAB) vs bậc trước | `CR` vs `--heat-today-ring` (`#f1f5f9`) |
+|-------|-----|--------------:|------------------:|----------------:|------------------:|---------------------------:|----------------------------------------:|
+| `heat-0` | `#212d38` | `0.0249` | `+0.0111` | `1.17:1` | `1.17:1` | `6.4` | `12.80:1` |
+| `heat-1` | `#14643c` | `0.0959` | `+0.0710` | **`2.29:1`** | **`1.95:1`** | **`44.7`** | `6.57:1` |
+| `heat-2` | `#1d9355` | `0.2178` | `+0.1220` | `4.20:1` | `1.84:1` | **`22.3`** | `3.58:1` |
+| `heat-3` | `#2dc674` | `0.4221` | `+0.2042` | `7.40:1` | `1.76:1` | **`21.4`** | `2.03:1` |
+| `heat-4` | `#7ce9ac` | `0.6554` | `+0.2333` | `11.06:1` | `1.49:1` | **`21.0`** | `1.36:1` *(tách bằng hào quang surface)* |
+| `heat-0-border` | `#334354` | `0.0536` | — | `1.62:1` | `1.38:1` *(vs `heat-0`)* | — | — |
+| `heat-future-border` | `#586c81` | `0.1438` | — | **`3.04:1`** *(WCAG 1.4.11 ≥ 3:1)* | — | — | — |
+| `heat-today-ring` | `#f1f5f9` | `0.9085` | — | **`15.02:1`** | — | — | — |
+
+- Đơn điệu tăng nghiêm ngặt: `surface (0.0138) < heat-0 (0.0249) < heat-1 (0.0959) < heat-2 (0.2178) < heat-3 (0.4221) < heat-4 (0.6554)`.
+- Bước `0 → 1` tăng gấp **3.1×** về `ΔE` (`14.3 → 44.7`) — chỉ `1` lượt ôn lập tức nổi bật rõ rệt bằng màu xanh ngọc!
+- Các bước hoạt động `1 → 2 → 3 → 4` có khoảng cách cảm nhận gần như đều tuyệt đối (`ΔE = 22.3 / 21.4 / 21.0`).
+
+#### C. Kiểm chứng toán học — Light Mode (`--bg-surface: #ffffff`, `L = 1.0000`)
+
+| Token | Hex | Luminance `L` | `ΔL` vs bậc trước | `CR` vs surface | `CR` vs bậc trước | `ΔE` (CIELAB) vs bậc trước | `CR` vs `--heat-today-ring` (`#1a1d21`) |
+|-------|-----|--------------:|------------------:|----------------:|------------------:|---------------------------:|----------------------------------------:|
+| `heat-0` | `#ebe6dc` | `0.7942` | `-0.2058` | `1.24:1` | `1.24:1` | `10.2` | `13.60:1` |
+| `heat-1` | `#9fe4b8` | `0.6632` | `-0.1310` | `1.47:1` | `1.18:1` | **`32.5`** | `11.49:1` |
+| `heat-2` | `#48c77a` | `0.4363` | `-0.2269` | `2.16:1` | `1.47:1` | **`28.8`** | `7.83:1` |
+| `heat-3` | `#1f8f4e` | `0.2049` | `-0.2314` | `4.12:1` | `1.91:1` | **`20.8`** | `4.11:1` |
+| `heat-4` | `#14582f` | `0.0733` | `-0.1315` | `8.51:1` | `2.07:1` | **`25.8`** | `1.99:1` *(tách bằng hào quang surface)* |
+| `heat-0-border` | `#d5cec1` | `0.6214` | — | `1.56:1` | `1.26:1` *(vs `heat-0`)* | — | — |
+| `heat-future-border` | `#9c9385` | `0.2963` | — | **`3.03:1`** *(WCAG 1.4.11 ≥ 3:1)* | — | — | — |
+| `heat-today-ring` | `#1a1d21` | `0.0121` | — | **`16.91:1`** | — | — | — |
+
+- Đơn điệu giảm nghiêm ngặt: `surface (1.0000) > heat-0 (0.7942) > heat-1 (0.6632) > heat-2 (0.4363) > heat-3 (0.2049) > heat-4 (0.0733)` — tránh lỗi đảo chiều độ sáng thường gặp khi chọn mint quá nhạt (`#bbf7d0` có `L = 0.8164 > #ebe6dc` `0.7942`).
+- Nhãn thứ trong tuần (`--text-secondary` trên `--bg-surface`): Light `6.89:1`, Dark `6.42:1` (đạt dư WCAG AA).
+
+---
+
+### 4. Đặc tả cập nhật `src/components/ReviewHeatmap.tsx`
+
+- **Giữ nguyên**: props `ReviewHeatmapProps`, `formatDateVi`, `DAY_LABELS`, `role="img"` + `aria-label`, `<title>` bên trong `<rect>` từng ngày, tiêu đề `"Nhịp học 12 tuần gần nhất"` và dòng thống kê lượt ôn/chuỗi ngày.
+- **Kích thước & tọa độ SVG** (không cắt vòng `isToday` ở bất kỳ biên nào):
+  - `cellSize = 14`, `gap = 4`, `step = cellSize + gap` (`18`)
+  - `labelOffset = 24`, `padTop = 3`, `padRight = 4`, `padBottom = 4`
+  - `svgWidth = labelOffset + weeksCount * step - gap + padRight` → `240px` cho `12` tuần (cũ: `201px`).
+  - `svgHeight = padTop + 7 * step - gap + padBottom` → `129px` (cũ: `106px`).
+  - Tọa độ ô `(col, row)`: `x = labelOffset + col * step`, `y = padTop + row * step`, `rx={3}`, `ry={3}`.
+  - Nhãn thứ: `x={0}`, `y={padTop + rowIdx * step + cellSize - 3.5}` (`fontSize={9}`, `fill="var(--text-secondary)"`, `className="font-mono"`).
+- **Quy tắc vẽ ô & vòng `isToday`** (tránh co ô, giữ tooltip và tương phản tuyệt đối trên cả 5 bậc):
+  - Ô ngày bình thường/tương lai (`<rect>` chính):
+    - `fill={day.isFuture ? 'transparent' : HEAT_FILLS[day.level]}`
+    - `stroke={day.isFuture ? 'var(--heat-future-border)' : day.level === 0 ? 'var(--heat-0-border)' : 'transparent'}`
+    - `strokeWidth={day.isFuture ? 1 : day.level === 0 ? 0.75 : 0}`
+    - `strokeDasharray={day.isFuture ? '2 2' : undefined}`
+    - Giữ `<title>{label}</title>` làm con trực tiếp của `<rect>` này.
+  - Vòng đánh dấu `day.isToday` (**chỉ render khi `day.isToday && !day.isFuture`**, đặt ngay sau ô trong cùng `<g key={day.dayKey}>`):
+    - `<rect x={x - 1.5} y={y - 1.5} width={cellSize + 3} height={cellSize + 3} rx={4} ry={4} fill="none" stroke="var(--heat-today-ring)" strokeWidth={1.5} pointerEvents="none" aria-hidden="true" />`
+    - *Kiểm chứng khe hở*: Mép trong vòng cách mép fill `0.75px` (tạo hào quang `--bg-surface` sắc nét kể cả khi ô đạt `heat-4` sáng rực, với độ tương phản vòng/nền `15.02:1` tối / `16.91:1` sáng); mép ngoài vòng cách ô kề bên `1.75px` (`gap = 4 - 2.25`); biên trên `y = 0.75 > 0`, biên dưới `127.25 < 129`, biên trái `x = 21.75` (xa nhãn thứ), biên phải `238.25 < 240`.
+    - `pointerEvents="none"` đảm bảo tooltip `<title>` của ô không bị chặn; `aria-hidden="true"` tránh rác cho screen reader.
+- **Dải chú thích `Ít ... Nhiều`**:
+  - Dùng static class map `HEAT_LEGEND_CLASSES: Record<0 | 1 | 2 | 3 | 4, string>` trỏ thẳng tới `bg-heat-0`..`bg-heat-4` (không dùng inline `style`, không dynamic class string):
+    - `0`: `'bg-heat-0 border border-heat-0-border'`
+    - `1`: `'bg-heat-1 border border-transparent'`
+    - `2`: `'bg-heat-2 border border-transparent'`
+    - `3`: `'bg-heat-3 border border-transparent'`
+    - `4`: `'bg-heat-4 border border-transparent'`
+  - Kích thước mỗi swatch: `inline-block h-3 w-3 rounded-[2.5px]` (khớp tỷ lệ ô `14px` và khớp viền 1:1 với SVG).
+- **Layout `375px` / `1440px`**:
+  - **`375px`**: `<main className="px-4">` (`343px`) trừ card `p-5` (`40px`) còn `303px` khả dụng → `svgWidth = 240px` dư `63px`, **không tràn ngang / không cần thanh cuộn**. Header flex đã có `flex-wrap` nên `Ít ... Nhiều` tự xuống dòng gọn nếu hẹp.
+  - **`1440px`**: `<main className="max-w-6xl">` (`1152px`, nội dung card `1064px`). Giữ nguyên căn trái gọn kiểu GitHub contribution (`240px`), **không** kéo giãn SVG làm biến dạng ô vuông và **không** tái cấu trúc bố cục `DeckDashboard.tsx` (giữ phạm vi tối giản theo yêu cầu).
+
+---
+
+### 5. Trường hợp biên & Ma trận kiểm chứng
+
+| ID | Kịch bản / Trường hợp biên | Kỳ vọng kiểm chứng |
+|----|----------------------------|---------------------|
+| `HEAT-01` | Dark Mode ngày có `1` lượt ôn (`level = 1`) cạnh ô trống (`level = 0`) | `#14643c` bật màu xanh ngọc rõ rệt cạnh `#212d38` (`CR = 1.95:1`, `ΔE = 44.7`; `CR` vs surface `2.29:1`). |
+| `HEAT-02` | Tính đơn điệu độ sáng ở cả hai giao diện | Dark: `surface < heat-0 < ... < heat-4`; Light: `surface > heat-0 > ... > heat-4` (không bị đảo bậc `0/1`). |
+| `HEAT-03` | Vòng `isToday` trên cả 5 bậc (`0..4`) và ở 4 cạnh SVG (`row=0, 6`, `col=0, 11`) | Hào quang `--bg-surface` `0.75px` tách hẳn vòng `#f1f5f9` (tối, `15.02:1`) / `#1a1d21` (sáng, `16.91:1`) khỏi fill kể cả ở `level = 4`; không cắt viền ở cạnh SVG, không chạm ô kề (`1.75px` khe). |
+| `HEAT-04` | Ô `isFuture` nét đứt cuối tuần (T2–T7) | `fill="transparent"`, `stroke="var(--heat-future-border)"` đạt `3.04:1` (tối) / `3.03:1` (sáng), `strokeDasharray="2 2"`, không hiện vòng `isToday`. |
+| `HEAT-05` | Chuyển Dark/Light via View Transitions & 0 inline hex | Chuyển màu tức thì theo class `.dark` trên `<html>`; không có mã `#rrggbb` nào trong `ReviewHeatmap.tsx`; mọi biến được khai báo đủ ở `@theme inline`, `:root`, `.dark`. |
+| `HEAT-06` | Responsive `375px` & `1440px` | `375px`: `240px < 303px` không tràn ngang, legend wrap sạch; `1440px`: ô vuông cân đối, không kéo méo. |
+| `HEAT-07` | Tooltip `<title>` & parity chú thích `Ít ... Nhiều` | `<rect>` vòng ngoài có `pointerEvents="none"` nên hover tooltip luôn hiển thị bình thường; legend chỉ có viền trên bậc `0` (`border-heat-0-border`), đồng bộ SVG. |
+| `HEAT-08` | Cổng tự động hiện có | `npm run typecheck`, `npm test` (gồm `STA-03`, `STA-E03`), và `npm run build` đều exit code `0`. |
+
+---
+
+### 6. Các bước thực thi tuần tự cho `coder` & chuỗi cổng review
+
+1. Cập nhật `src/app/globals.css` đúng mục §3.A (không chạm bất kỳ token nào ngoài nhóm `--heat-*` / `--color-heat-*`).
+2. Cập nhật `src/components/ReviewHeatmap.tsx` đúng mục §4 (giữ nguyên prop interface, `formatDateVi`, `aria-label`, `<title>`, không dùng inline hex).
+3. Chạy `npm run typecheck`, `npm test`, `npm run build` xác nhận tất cả exit code `0`; kiểm tra `git diff` chỉ chạm `src/app/globals.css`, `src/components/ReviewHeatmap.tsx` và `docs/PLAN.md`.
+4. Kiểm chứng trực quan nhanh trên trình duyệt ở **cả Dark Mode lẫn Light Mode** tại `1440px` và `375px` (chú ý ô `level 0`, `level 1`, `isToday`, `isFuture`, legend `Ít ... Nhiều`, và chuyển theme).
+5. Tuân thủ đúng cổng sửa lỗi tuần tự trong `AGENTS.md`: `reviewer-1` → sửa hết mục cần hành động + `typecheck`/`test`/`build` exit `0` → `reviewer-2` → sửa hết mục cần hành động + `typecheck`/`test`/`build` exit `0` → `security-auditor` (kiểm tra tĩnh không thêm inline script/HTML, không thêm dependency, không rò rỉ dữ liệu trong SVG) → sửa & kiểm chứng → `changelog-writer` (cập nhật `CHANGELOG.md`, thêm `changes/2026-12-25-<mo-ta-ngan>.md` và cập nhật `changes/README.md`).

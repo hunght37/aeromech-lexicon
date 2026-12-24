@@ -28,6 +28,9 @@
   --color-heat-2: var(--heat-2);
   --color-heat-3: var(--heat-3);
   --color-heat-4: var(--heat-4);
+  --color-heat-0-border: var(--heat-0-border);
+  --color-heat-future-border: var(--heat-future-border);
+  --color-heat-today-ring: var(--heat-today-ring);
 
   /* shadcn/ui semantic aliases bound to Editorial Scholarly Studio tokens */
   --color-background: var(--bg-canvas);
@@ -78,10 +81,13 @@
   --rating-easy-soft: #eff6ff;
 
   --heat-0: #ebe6dc;
-  --heat-1: #bfd3e4;
-  --heat-2: #7fa6c7;
-  --heat-3: #3f6e99;
-  --heat-4: #1e3a5f;
+  --heat-1: #9fe4b8;
+  --heat-2: #48c77a;
+  --heat-3: #1f8f4e;
+  --heat-4: #14582f;
+  --heat-0-border: #d5cec1;
+  --heat-future-border: #9c9385;
+  --heat-today-ring: #1a1d21;
 
   --focus-ring: #1e3a5f;
   color-scheme: light;
@@ -108,11 +114,14 @@
   --rating-easy: #93c5fd;
   --rating-easy-soft: #172540;
 
-  --heat-0: #202b36;
-  --heat-1: #23425c;
-  --heat-2: #346082;
-  --heat-3: #5088b2;
-  --heat-4: #7fb3d5;
+  --heat-0: #212d38;
+  --heat-1: #14643c;
+  --heat-2: #1d9355;
+  --heat-3: #2dc674;
+  --heat-4: #7ce9ac;
+  --heat-0-border: #334354;
+  --heat-future-border: #586c81;
+  --heat-today-ring: #f1f5f9;
 
   --focus-ring: #7fb3d5;
   color-scheme: dark;

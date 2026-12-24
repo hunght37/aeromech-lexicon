@@ -16,6 +16,14 @@ const HEAT_FILLS: Record<0 | 1 | 2 | 3 | 4, string> = {
   4: 'var(--heat-4)',
 };
 
+const HEAT_LEGEND_CLASSES: Record<0 | 1 | 2 | 3 | 4, string> = {
+  0: 'bg-heat-0 border border-heat-0-border',
+  1: 'bg-heat-1 border border-transparent',
+  2: 'bg-heat-2 border border-transparent',
+  3: 'bg-heat-3 border border-transparent',
+  4: 'bg-heat-4 border border-transparent',
+};
+
 const DAY_LABELS = ['T2', '', 'T4', '', 'T6', '', 'CN'];
 
 function formatDateVi(dayKey: string): string {
@@ -30,11 +38,16 @@ export function ReviewHeatmap({
   totalStudiedToday,
 }: ReviewHeatmapProps): React.JSX.Element {
   const weeksCount = Math.ceil(days.length / 7);
-  const cellSize = 12;
-  const gap = 3;
-  const labelOffset = 22;
-  const svgWidth = labelOffset + weeksCount * (cellSize + gap) - gap + 2;
-  const svgHeight = 7 * (cellSize + gap) - gap + 4;
+  const cellSize = 14;
+  const gap = 4;
+  const step = cellSize + gap;
+  const labelOffset = 24;
+  const padTop = 3;
+  const padRight = 4;
+  const padBottom = 4;
+  const svgWidth =
+    weeksCount > 0 ? labelOffset + weeksCount * step - gap + padRight : labelOffset + padRight;
+  const svgHeight = padTop + 7 * step - gap + padBottom;
 
   const total12Weeks = days.reduce((sum, d) => sum + d.count, 0);
 
@@ -53,8 +66,7 @@ export function ReviewHeatmap({
           {([0, 1, 2, 3, 4] as const).map((lvl) => (
             <span
               key={lvl}
-              className="inline-block h-2.5 w-2.5 rounded-[2px] border border-line/50"
-              style={{ backgroundColor: HEAT_FILLS[lvl] }}
+              className={`inline-block h-3 w-3 rounded-[2.5px] ${HEAT_LEGEND_CLASSES[lvl]}`}
             />
           ))}
           <span>Nhiều</span>
@@ -75,7 +87,7 @@ export function ReviewHeatmap({
               <text
                 key={rowIdx}
                 x={0}
-                y={rowIdx * (cellSize + gap) + cellSize - 2}
+                y={padTop + rowIdx * step + cellSize - 3.5}
                 fontSize={9}
                 fill="var(--text-secondary)"
                 className="font-mono"
@@ -88,34 +100,50 @@ export function ReviewHeatmap({
           {days.map((day, idx) => {
             const col = Math.floor(idx / 7);
             const row = idx % 7;
-            const x = labelOffset + col * (cellSize + gap);
-            const y = 2 + row * (cellSize + gap);
+            const x = labelOffset + col * step;
+            const y = padTop + row * step;
             const label = day.isFuture
               ? `${formatDateVi(day.dayKey)}: chưa tới`
               : `${formatDateVi(day.dayKey)}: ${day.count} lượt ôn`;
 
             return (
-              <rect
-                key={day.dayKey}
-                x={x}
-                y={y}
-                width={cellSize}
-                height={cellSize}
-                rx={2.5}
-                ry={2.5}
-                fill={day.isFuture ? 'transparent' : HEAT_FILLS[day.level]}
-                stroke={
-                  day.isToday
-                    ? 'var(--accent)'
-                    : day.isFuture
-                      ? 'var(--border)'
-                      : 'transparent'
-                }
-                strokeWidth={day.isToday ? 1.5 : 0.75}
-                strokeDasharray={day.isFuture ? '2 2' : undefined}
-              >
-                <title>{label}</title>
-              </rect>
+              <g key={day.dayKey}>
+                <rect
+                  x={x}
+                  y={y}
+                  width={cellSize}
+                  height={cellSize}
+                  rx={3}
+                  ry={3}
+                  fill={day.isFuture ? 'transparent' : HEAT_FILLS[day.level]}
+                  stroke={
+                    day.isFuture
+                      ? 'var(--heat-future-border)'
+                      : day.level === 0
+                        ? 'var(--heat-0-border)'
+                        : 'transparent'
+                  }
+                  strokeWidth={day.isFuture ? 1 : day.level === 0 ? 0.75 : 0}
+                  strokeDasharray={day.isFuture ? '2 2' : undefined}
+                >
+                  <title>{label}</title>
+                </rect>
+                {day.isToday && !day.isFuture ? (
+                  <rect
+                    x={x - 1.5}
+                    y={y - 1.5}
+                    width={cellSize + 3}
+                    height={cellSize + 3}
+                    rx={4}
+                    ry={4}
+                    fill="none"
+                    stroke="var(--heat-today-ring)"
+                    strokeWidth={1.5}
+                    pointerEvents="none"
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </g>
             );
           })}
         </svg>

@@ -33,6 +33,15 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
   - Cập nhật §7, §8, §9 và dòng mở đầu `:10` (giữ nguyên §1–§6 và 2 block Next.js tự sinh) để bắt buộc khép kín từng cổng trước khi sang cổng kế tiếp: `planner` → `coder` (`typecheck`/`test`/`build` exit `0`) → `reviewer-1` → sửa hết mục cần hành động & kiểm chứng exit `0` → `reviewer-2` độc lập → sửa hết mục cần hành động & kiểm chứng exit `0` → `security-auditor` → sửa hết `Critical`/`High` & `Medium` cần hành động & kiểm chứng exit `0` → `changelog-writer` (kèm ghi chú chi tiết trong `changes/`).
   - Bổ sung quy tắc cấm âm thầm bỏ qua phát hiện: mọi mục chủ đích giữ nguyên/hoãn/ngoài phạm vi phải ghi thành mục riêng kèm đủ **mã ID**, **lý do**, và **nguồn quyết định**.
   - Khắc phục `R1E-01` và `R1E-02` sau Review Vòng 1 và kiểm chứng lại trước khi gọi `reviewer-2`: đồng nhất thứ tự `5. reviewer-2` → `6. security-auditor` kèm mệnh đề tiền điều kiện tại `AGENTS.md:10, 180–181`; sửa `docs/PLAN.md:457` từ `R2D-03` thành `R2D-03(2)` (và đồng bộ số dòng lịch sử theo `R1D-03` / `R2D-02` tại `docs/PLAN.md` §2/§5).
+- **Nâng cấp màu sắc Heatmap chuỗi học sang xanh ngọc lục bảo (Emerald)** *(working tree trên `2b8e322`, chưa commit; `2026-12-25`)*:
+  - `src/app/globals.css` (`+18/-9` dòng): bổ sung 3 alias `@theme inline` (`--color-heat-0-border`, `--color-heat-future-border`, `--color-heat-today-ring`), cập nhật dải `--heat-0..4` và thêm `--heat-0-border`, `--heat-future-border`, `--heat-today-ring` cho cả `:root` và `.dark` (`0` mã hex inline trong TSX):
+    - Light Mode (`--bg-surface: #ffffff`, giảm đơn điệu `1.0000 → 0.0733`): `--heat-0: #ebe6dc`, `--heat-1: #9fe4b8`, `--heat-2: #48c77a`, `--heat-3: #1f8f4e`, `--heat-4: #14582f`, `--heat-0-border: #d5cec1`, `--heat-future-border: #9c9385` (`3.03:1`), `--heat-today-ring: #1a1d21` (`16.91:1` vs surface).
+    - Dark Mode (`--bg-surface: #182028`, tăng đơn điệu `0.0138 → 0.6554`): `--heat-0: #212d38`, `--heat-1: #14643c`, `--heat-2: #1d9355`, `--heat-3: #2dc674`, `--heat-4: #7ce9ac`, `--heat-0-border: #334354`, `--heat-future-border: #586c81` (`3.04:1`), `--heat-today-ring: #f1f5f9` (`15.02:1` vs surface). Bước `0 → 1` tăng `CR = 1.95:1`, `ΔE76 = 44.7` (từ `14.3`, gấp `3.1×`; `ΔE2000 = 29.7`; `CR` vs surface `2.29:1`).
+  - `src/components/ReviewHeatmap.tsx` (`+59/-31` dòng):
+    - Thay inline `style={{ backgroundColor: HEAT_FILLS[lvl] }}` duy nhất ở chú thích `Ít ... Nhiều` bằng map class Tailwind tĩnh `HEAT_LEGEND_CLASSES` (`bg-heat-0 border border-heat-0-border`, `bg-heat-1..4 border border-transparent`), phóng ô legend `h-3 w-3 rounded-[2.5px]` (`border-box`: bậc `0` fill `10×10px` + viền `1px`, bậc `1..4` fill `12×12px` khớp khung ngoài `12×12px`).
+    - Cập nhật hình học SVG **`240×129`** cho `12` tuần (cũ: `201×106`): `cellSize = 14`, `gap = 4`, `step = 18`, `labelOffset = 24`, `padTop = 3`, `padRight = 4`, `padBottom = 4`, guard `weeksCount > 0` (`28×129` khi `days = []`), `rx={3}` / `ry={3}`, căn nhãn thứ `y = padTop + rowIdx * step + cellSize - 3.5`.
+    - Gắn viền `--heat-0-border` (`0.75px`) cho ô bậc `0` và `--heat-future-border` (`1px`, nét đứt `2 2`) cho ô `isFuture`; tách vòng `isToday` thành `<rect>` ngoài độc lập (`x - 1.5`, `y - 1.5`, `cellSize + 3`, `rx={4}`, `ry={4}`, `stroke="var(--heat-today-ring)"`, `strokeWidth={1.5}`, `pointerEvents="none"`, `aria-hidden="true"`) chỉ render khi `day.isToday && !day.isFuture` (tạo hào quang `--bg-surface` `0.75px`, khắc phục lỗi vòng hôm nay mất tương phản `1.00:1` trên `level 4` cũ mà không chặn tooltip `<title>`).
+  - Giữ nguyên `src/core/stats.ts`, `src/components/DeckDashboard.tsx`, `src/components/ui/*`, API, DB, `package.json` và `tests/`.
 
 ### Fixed (Sửa lỗi)
 
@@ -67,6 +76,15 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
 - **`reviewer-2`** (`docs/REVIEW_ROUND_2.md`): **`APPROVE`** — **0** phát hiện cần hành động (P0/P1/P2/P3: `0`); xác minh `R1E-01` và `R1E-02` **VERIFIED FIXED**; ghi nhận 8 mục giữ nguyên/hoãn (gồm 2 quan sát có sẵn `R2E-01`, `R2E-02`).
 - **`security-auditor`** (`docs/SECURITY_AUDIT.md`): **`APPROVE`** — Critical **0** · High **0** · Medium **0** · Low **0** · Info **0**; `npm audit --omit=dev --json`: exit **`0`**, **0 lỗ hổng** trên **89** prod dependencies.
 
+Đợt nâng cấp màu sắc Heatmap chuỗi học *(working tree trên `2b8e322`, `2026-12-25`)* đã hoàn tất đủ cổng tuần tự theo `AGENTS.md`:
+
+- **`planner`** (`docs/PLAN.md`): bổ sung mục `## Kế Hoạch Bổ Sung — 2026-12-25 (Nâng cấp màu sắc Heatmap chuỗi học)`.
+- **`coder`**: triển khai `src/app/globals.css` và `src/components/ReviewHeatmap.tsx`, kiểm chứng `typecheck=0`, `test=0`, `build=0`.
+- **`reviewer-1`** (`docs/REVIEW_ROUND_1.md`): **`APPROVE`** — **0** phát hiện cần hành động (P0/P1/P2/P3: `0/0/0/0`); ghi nhận `5` mục giữ nguyên/hoãn (`R1F-01..05`).
+- **`reviewer-2`** (`docs/REVIEW_ROUND_2.md`, độc lập): **`APPROVE`** — **0** phát hiện cần hành động (P0/P1/P2/P3: `0/0/0/0`); xác minh `R1F-01..05` (`VERIFIED DEFERRED`), bổ sung `3` ghi chú P3 (`R2F-01..03`) và đính chính chi tiết `border-box` của legend.
+- **`security-auditor`** (`docs/SECURITY_AUDIT.md`): **`APPROVE`** — Critical **0** · High **0** · Medium **0** · Low **0** · Info **0** (`0/0/0/0/0`); `npm audit --omit=dev --json`: exit **`0`**, **0 lỗ hổng** trên **89** prod dependencies (`149` dev, `131` optional, `286` total); xác nhận `0` CSS/SVG injection, `0` inline `style=`/`<script>`, `0` secret, `0` `.map` trong `.next/static`.
+- **`changelog-writer`**: cập nhật `CHANGELOG.md`, thêm `changes/2026-12-25-nang-cap-mau-heatmap-chuoi-hoc.md` và liên kết trong `changes/README.md`.
+
 ### Verification (Kiểm chứng thực tế — chạy trực tiếp bởi `changelog-writer`)
 
 | Lệnh | Exit code | Kết quả thực tế |
@@ -85,6 +103,16 @@ Kiểm chứng chạy trực tiếp cho đợt cổng sửa lỗi tuần tự & 
 | `npm test` (`vitest run`) | **`0`** | **15/15 test files passed, 123/123 tests passed** (`1.41s`). |
 | `npm run build` (`next build`) | **`0`** | Next.js `16.5.3` (Turbopack), biên dịch `948ms`, TypeScript `1736ms`, **25** dynamic routes + `ƒ Proxy (Middleware)`. |
 
+Kiểm chứng chạy trực tiếp cho đợt nâng cấp màu sắc Heatmap chuỗi học *(working tree trên `2b8e322`, `2026-12-25`, PowerShell 5.1)*:
+
+| Lệnh | Exit code | Kết quả thực tế |
+|------|-----------|-----------------|
+| `npm run typecheck` (`tsc --noEmit`) | **`0`** | Không có lỗi TypeScript (`strict: true`). |
+| `npm test` (`vitest run`) | **`0`** | **15/15 test files passed, 123/123 tests passed** (`1.03s`). |
+| `npm run build` (`next build`) | **`0`** | Next.js `16.5.3` (Turbopack), biên dịch `611ms`, TypeScript `1275ms`, **25** dynamic routes (không tính `/_not-found`) + `ƒ Proxy (Middleware)`. |
+
+*Trích dẫn kiểm toán bảo mật (`docs/SECURITY_AUDIT.md`): `npm audit --omit=dev --json` trả exit **`0`**, **0** lỗ hổng trên **89** prod dependencies (`149` dev, `131` optional, `286` total).*
+
 ### Notes & Deferred Items (Ghi chú & Mục hoãn)
 
 - **`CardFormModal.tsx` (`R1D-01..03`, `R2D-01..03`, `S-11`)**:
@@ -94,6 +122,7 @@ Kiểm chứng chạy trực tiếp cho đợt cổng sửa lỗi tuần tự & 
   - `R2D-03` *(P3)*: hàng `Tạm ẩn` chưa có `gap-3`, placeholder ô `Từ loại / Phân loại` cắt nhẹ ở `375px`, `DialogDescription` chỉ nêu 2 trường bắt buộc chính (chưa nêu `Bộ thẻ *`).
 - **Commit `d0bf74a` (`R2C-03`, `R2C-05`, `S-12`)**: biên Greek final sigma / ký tự vô hình dán từ PDF (`R2C-03`), gộp nút file mẫu trên mobile `375px` & tái sử dụng nhãn tab (`R2C-05`), và info tra cứu object bằng union tĩnh (`S-12`). Lưu ý theo `changes/2026-12-24-them-3-loai-the-don.md`: bảo đảm đã chạy `supabase/migrations/20261224172000_add_card_type.sql` trên project Supabase `aeromech-lexicon` (`ifypvicnnqgduehafjkc`) trước khi dùng tính năng 3 loại thẻ trên production.
 - **Mục giữ nguyên / hoãn đợt cổng sửa lỗi tuần tự & ARIA `CardFormModal.tsx`** *(mã ID, lý do, nguồn quyết định chi tiết trong `changes/2026-12-24-cong-sua-loi-2-vong-va-aria-card-form.md`)*: `R1D-01` / `S-11` (bỏ `*` thị giác sau `Nghĩa tiếng Việt`, đã bù trừ ARIA), `R1D-02` / `R2D-02(a)` (không thêm lại gợi ý trong ngoặc trên `<Label>`), `R1D-03` (giữ `CARD_FIELD_META` bảo toàn hợp đồng Excel), `R2D-03(2)` (placeholder `card-pos` cắt nhẹ ở `375px`), `R1E-03` (`useEffect` fallback `decks` không xóa `errorField === 'deck'`, UI đang `disabled` khi rỗng), `R1E-04` (giữ `role="alert"` khi submit lặp, không auto-focus, `cardType` luôn mặc định `'basic'`), `R2E-01` (tương phản track/viền `<Switch>` khi tắt dưới `3:1` có sẵn tại `src/components/ui/switch.tsx:13`), `R2E-02` (thứ tự liệt kê tên tệp báo cáo có sẵn tại `AGENTS.md:189`), cùng các quyết định nền `S-03`, `S-04`, `S-09`, `S-12`.
+- **Mục giữ nguyên / hoãn đợt nâng cấp màu sắc Heatmap chuỗi học (`2026-12-25`)** *(mã ID, lý do và nguồn quyết định chi tiết trong `changes/2026-12-25-nang-cap-mau-heatmap-chuoi-hoc.md`)*: `R1F-01` (`padTop = 3` lệch `1px`, không cắt biên), `R1F-02` (`rx={4}` lệch `0.5px` so với `4.5`), `R1F-03` (Light Mode `heat-0` vs `heat-1` `CR = 1.18:1`, bù bằng viền `heat-0-border`), `R1F-04` (`<svg>` thiếu `h-auto`, an toàn với 12 tuần `240px`), `R1F-05` (không thêm DOM test để giữ Vitest môi trường `node`), `R2F-01` (Light Mode `heat-0-border` vs `heat-1` dưới CVD Machado 2009 và Dark Mode `3→4` `ΔE2000 = 10.8`), `R2F-02` (viền nét đứt `isFuture` dưới deuter Dark `2.99:1` và anti-aliasing `1× DPR`), `R2F-03` (5 chi tiết nhỏ tài liệu/UX kế thừa trong `docs/PLAN.md` và `ReviewHeatmap.tsx`), cùng các quyết định nền `S-03`, `S-04`, `S-09`. Lưu ý thêm: kiểm tra trực quan thủ công trên trình duyệt ở `1440px` và `375px` (Dark/Light Mode, `docs/PLAN.md` §6.4) nằm ngoài phạm vi CLI review tĩnh.
 - *Các giới hạn nền từ `v1.0.0` (Web Speech API, `S-03`, `S-04`, `S-05`, `S-09`, `S-10`, `R1-14`, `R1-15`, `R2-06`, `R2-08`, `R2-09`) vẫn nằm ở mục [Giới hạn hiện tại & Mục hoãn](#known-limitations--deferred-notes-giới-hạn-hiện-tại--mục-hoãn) bên dưới.*
 
 ---

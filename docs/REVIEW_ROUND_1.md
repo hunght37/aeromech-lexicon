@@ -443,3 +443,46 @@
 | `R2D-03(2)` (placeholder `card-pos` ở `375px`) | P3 | Placeholder `"n. / law / abbr. / unit"` chỉ cắt nhẹ bên trong `<input>` cột hẹp ở `375px` (không tràn trang, cả 2 nhãn vẫn đủ chữ). | Ngoài phạm vi đợt ARIA không đổi giao diện (`docs/PLAN.md` §4) |
 | `R1E-03` (`useEffect` fallback `decks` tại `CardFormModal.tsx:125–128`) | P3 | `useEffect` gán `deckId` khi `decks` nạp trễ không xóa `errorField === 'deck'` (vì bỏ qua `onValueChange`). Cả `CardBrowser.tsx:212` và `DeckDashboard.tsx:217` đều `disabled={decks.length === 0}` nên nhánh này không kích hoạt được qua UI bình thường. | Ngoài phạm vi / YAGNI (ghi nhận phòng xa, không cần tăng diff code) |
 | `R1E-04` (bấm Submit 2 lần liên tiếp cùng lỗi / không tự `.focus()` ô lỗi / `Loại thẻ *` không có `aria-required`) | P3 | Bấm Submit lặp lại giữ nguyên node `role="alert"` (đã chấp nhận trong `docs/PLAN.md` `CFM-A11Y-02`); `cardType` luôn có giá trị mặc định `'basic'` và bị chặn giá trị rỗng nên `DialogDescription` chỉ liệt kê đúng 3 trường kiểm tra trong `handleSubmit`. | YAGNI / phạm vi `docs/PLAN.md` §3 & §5 |
+
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-25 (Nâng cấp màu sắc Heatmap chuỗi học)
+
+- **Ngày thực hiện**: 2026-12-25 (kiểm tra độc lập working tree `git diff -- src/app/globals.css src/components/ReviewHeatmap.tsx docs/PLAN.md`)
+- **Phạm vi**: Đối chiếu thay đổi với `AGENTS.md`, `docs/PLAN.md` (§1–§6 đợt 2026-12-25), và phản hồi người dùng (*"đoạn này từng ô cho steak nên thêm màu sắc vào chứ nhỉ. Tôi thấy hơi tối"*). Không chỉnh sửa `src/`, `tests/`, `AGENTS.md`, `docs/PLAN.md`, `CHANGELOG.md` hay `changes/`.
+- **Phán quyết (Verdict)**: **`APPROVE`** *(**0 P0 · 0 P1 · 0 P2 · 0 P3 cần hành động** — đủ điều kiện chuyển thẳng sang cổng `reviewer-2`)*
+- **Thống kê phát hiện**: **Actionable**: P0: 0 · P1: 0 · P2: 0 · P3: 0 | **Chủ đích giữ nguyên / hoãn**: 5 mục P3 (`R1F-01`–`R1F-05`, bảng §3)
+
+### 1. Kết quả kiểm chứng
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| `git status` & phạm vi diff | **PASS** | Chỉ 3 tệp modified: `docs/PLAN.md` (+156), `src/app/globals.css` (+18/-9), `src/components/ReviewHeatmap.tsx` (+59/-31) — tổng `233 insertions(+), 40 deletions(-)`. Không thêm dependency, không chạm `src/core/`, `DeckDashboard.tsx`, API hay DB. |
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (`exit 0`)** | 0 lỗi TypeScript (`strict: true`). |
+| `npm test` (`vitest run`) | **PASS (`exit 0`)** | **15/15 test files, 123/123 tests passed** (`998ms`), gồm `tests/stats.test.ts`. |
+| `npm run build` (`next build`) | **PASS (`exit 0`)** | Next.js `16.5.3` (Turbopack) biên dịch thành công (`638ms`), TypeScript `1299ms`. |
+| Tailwind v4 CSS bundle (`.next/static/chunks/1s_uhc72lfy95.css`, `68.806` bytes) | **PASS** | Đã xác minh phát sinh đủ `.bg-heat-0..4`, `.border-heat-0-border`, `.border-transparent`, `.h-3`, `.w-3`, `.rounded-\[2\.5px\]`, `.gap-1\.5`, 3 alias `--color-heat-0-border` / `--color-heat-future-border` / `--color-heat-today-ring`, và cả 8 biến `--heat-*` trong cả `:root` lẫn `.dark`. *(Ghi chú: các tệp cũ dưới `.next/dev/static/chunks/` là cache dev server trước khi sửa.)* |
+| Vệ sinh TSX, 0 inline hex & View Transitions | **PASS** | 0 mã `#hex` trong `src/components/ReviewHeatmap.tsx`; 0 `any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `innerHTML`, `eval(`, `new Function`. `html.theme-transitioning` (`globals.css:178–183`) chỉ transition `background-color, color` trên `html`/`body` nên không gây xung đột hay kẹt màu với biến `--heat-*` hoặc `::view-transition-*`. |
+| Độ tương phản, độ sáng đơn điệu & `ΔE` (tính độc lập bằng Node) | **PASS** | Toàn bộ số liệu khớp chính xác `docs/PLAN.md` §3.B–C (`L` tới 4 chữ số thập phân, `CR`/`ΔE` tới 2/1 chữ số): **Dark** đơn điệu tăng `surface (0.0138) < heat-0 (0.0249) < heat-1 (0.0959) < heat-2 (0.2178) < heat-3 (0.4221) < heat-4 (0.6554)`, bước `0→1` `CR = 1.95:1`, `ΔE = 44.7` (`CR` vs surface `2.29:1`), `heat-future-border = 3.04:1`, `heat-today-ring = 15.02:1` vs surface; **Light** đơn điệu giảm `1.0000 > 0.7942 > 0.6632 > 0.4363 > 0.2049 > 0.0733`, `heat-future-border = 3.03:1`, `heat-today-ring = 16.91:1` vs surface; `text-secondary` trên surface `6.42:1` (tối) / `6.89:1` (sáng). |
+| Mô phỏng mù màu (Brettel/Viénot linear sRGB) | **PASS (có ghi nhận `R1F-03`)** | **Dark** `0 vs 1`: `1.88:1` (deuter) / `2.09:1` (protan); các bậc `1→4`: `1.46–1.88:1`. **Light** `0 vs 1`: `1.23:1` (deuter) / `1.11:1` (protan), bù trừ bằng viền `heat-0-border` chỉ hiện trên bậc `0`; các bậc `1→4`: `1.40–2.13:1`. |
+| Hình học SVG & kiểm tra cắt biên | **PASS** | `12` tuần → `240×129`; `days = []` → `weeksCount = 0`, `svgWidth = 28`, `svgHeight = 129` (không âm/vỡ layout). Cả 4 góc `(col=0/11, row=0/6)` **không cắt viền**: vòng `isToday` (`strokeWidth=1.5`, nửa nét `0.75px`) có biên ngoài `[21.75..238.25, 0.75..127.25]` nằm gọn trong `[0..240, 0..129]`, cách chữ thứ (`x ≈ 11px`) `~10.75px`, hào quang mặt thẻ `0.75px` ở bậc `1–4` và `0.375px` ngoài `heat-0-border` (`±0.375px`) ở bậc `0` (không chồng nét), khe tới ô kề `1.75px`. Ô `isFuture` chu vi `50.85px` (`~12.71` chu kỳ `2 2`). `DAY_LABELS` khớp `buildHeatmapSeries` (`src/core/stats.ts:154–184`, bắt đầu Thứ 2, kết thúc CN), tâm chữ `~0.25px` dưới trung điểm ô. `375px` (`375 - 32 - 40 = 303px` khả dụng) dư `63px` so với `240px`. |
+| Khả năng truy cập (a11y) & legend parity | **PASS** | `<svg role="img" aria-label="...">` đọc tóm tắt rõ ràng; legend (`aria-hidden="true"`) và `<rect>` vòng `isToday` (`aria-hidden="true"`, `pointerEvents="none"`) không cản trở screen reader hay tooltip `<title>`; `day.isToday && !day.isFuture` phòng thủ sạch. Cả 5 ô legend (`h-3 w-3`, `border-box`) có cùng kích thước ngoài `12×12px` và vùng fill `10×10px`, chỉ bậc `0` mang `border-heat-0-border`. |
+
+### 2. Phát hiện CẦN HÀNH ĐỘNG (phải sửa trước khi vào `reviewer-2`)
+
+#### P0 / P1 / P2 / P3 (0)
+*Không phát hiện lỗi cần hành động ở đợt review này.*
+
+### 3. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN (không chặn `reviewer-2`)
+
+| Mã ID | Mức độ | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|--------|-------------------------|------------------|
+| `R1F-01` (`padTop = 3` lệch nhẹ so với `padBottom`/`padRight = 4`, `ReviewHeatmap.tsx:45`) | P3 | Vòng `isToday` hàng đầu (`row = 0`) có khoảng trống trên `0.75px` (`0.94px` ở `125%` DPR) so với `1.75px` ở đáy và phải; về mặt toán học không cắt biên (`0.75px > 0`). Tùy chọn tăng `padTop = 4` (`svgHeight = 130`) để đối xứng được hoãn nhằm giữ khớp tuyệt đối `docs/PLAN.md` §4. | Phạm vi đã chốt tại `docs/PLAN.md` §4 / YAGNI |
+| `R1F-02` (`rx={4} ry={4}` trên vòng `isToday`, `ReviewHeatmap.tsx:137–138`) | P3 | Bán kính đồng tâm lý thuyết cho ô `rx={3}` giãn `1.5px` là `4.5`, chênh lệch thực tế chỉ `0.5px` (không nhận thấy ở `14px`). | Phạm vi đã chốt tại `docs/PLAN.md` §4 / YAGNI |
+| `R1F-03` (Light Mode `heat-0` vs `heat-1`: `CR = 1.18:1` thường / `1.11:1` protan / `1.23:1` deuter) | P3 | Giữ sắc xanh mint sáng đúng bảng màu đã duyệt (`ΔE = 32.5` với thị lực thường), đã có tín hiệu phi màu từ viền `heat-0-border` chỉ gắn trên bậc `0`; Dark Mode (nền ảnh người dùng phản hồi) đạt `1.95:1` thường / `1.88–2.09:1` CVD. | Thiết kế bảng màu đã chốt tại `docs/PLAN.md` §3 |
+| `R1F-04` (`<svg className="block max-w-full">` chưa kèm `h-auto`, `ReviewHeatmap.tsx:83`) | P3 | Ở mọi viewport `320px–1440px` (`248px+` chiều rộng nội dung card > `240px`), SVG không bao giờ bị co; chỉ phát sinh khoảng trống dọc nếu nhét vào container `< 240px`. | Ngoài phạm vi / YAGNI |
+| `R1F-05` (chưa có DOM unit test cho `ReviewHeatmap.tsx`) | P3 | Vitest hiện chạy môi trường `node` không cài `jsdom`/`@testing-library/react`; logic phân bậc `getHeatLevel` và `buildHeatmapSeries` đã được phủ bởi `STA-03` và `STA-E03` trong `tests/stats.test.ts`. | Quyết định tối giản phụ thuộc tại `docs/PLAN.md` §1 (`AGENTS.md` §1) |
+
+*(Lưu ý kiểm chứng cuối: bước kiểm tra trực quan trên trình duyệt thực tại `1440px` và `375px` ở cả Dark/Light Mode trong `docs/PLAN.md` §6.4 nằm ngoài phạm vi kiểm tra tĩnh/CLI của `reviewer-1`; nên xác nhận trước khi phát hành và tiếp tục qua `reviewer-2` → `security-auditor` → `changelog-writer`.)*
