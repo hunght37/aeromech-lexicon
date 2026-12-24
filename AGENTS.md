@@ -157,14 +157,21 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 - Các script bắt buộc trong `package.json`:
   - `dev`, `build`, `start`, `test` (`vitest run`), `typecheck` (`tsc --noEmit`), `generate:sample` (`node scripts/generate-sample-xlsx.mjs`), `generate:template` (`node scripts/generate-template-xlsx.mjs`).
 - Mọi module trong `src/core/` (`srs.ts`, `excel.ts`, `cloze.ts`, `validation.ts`, `stats.ts`) VÀ `src/server/repository.ts` (dùng SQLite `:memory:`) PHẢI có test Vitest cho cả luồng chuẩn và các trường hợp biên.
-- **Quy tắc review bắt buộc (2 vòng)**: Bất kỳ đợt thay đổi mã nguồn nào (dù nhỏ hay lớn) đều BẮT BUỘC được kiểm tra qua **2 subagent review trong 2 vòng liên tiếp** (`reviewer-1` → sửa nếu có lỗi → `reviewer-2` → sửa nếu có lỗi) trước khi bàn giao/push.
+- **Quy trình bắt buộc cho mọi tính năng / thay đổi mã nguồn**: Mọi đợt phát triển tính năng hoặc thay đổi mã nguồn đều BẮT BUỘC đi tuần tự qua đủ các cổng subagent sau trước khi bàn giao/push:
+  1. **`planner` trước khi code**: Luôn dùng `planner` viết/cập nhật kế hoạch kỹ thuật trong `docs/PLAN.md` trước khi `coder` bắt đầu sửa mã nguồn.
+  2. **`coder` triển khai**: Code theo kế hoạch đã chốt và đảm bảo `typecheck`, `test`, `build` đều đạt `0` lỗi.
+  3. **2 vòng review độc lập**: Luôn kiểm tra qua **2 subagent review độc lập trong 2 vòng liên tiếp** (`reviewer-1` → sửa nếu có lỗi → `reviewer-2` kiểm tra độc lập lại → sửa nếu có lỗi).
+  4. **`security-auditor` sau khi review xong**: Sau khi hoàn tất cả 2 vòng review, luôn chạy `security-auditor` kiểm toán bảo mật và cập nhật `docs/SECURITY_AUDIT.md`; nếu có lỗ hổng `Critical`/`High` (hoặc `Medium` cần xử lý ngay) thì `coder` sửa và kiểm chứng lại.
+  5. **`changelog-writer` sau cùng**: Sau khi review 2 vòng và kiểm toán bảo mật hoàn tất, dùng `changelog-writer` cập nhật `CHANGELOG.md` như bình thường (đồng thời ghi file chi tiết trong `changes/YYYY-MM-DD-<mo-ta-ngan>.md` và thêm liên kết vào `changes/README.md`).
 - Đảm bảo 0 lỗi TypeScript, 0 lỗi build, 0 test fail trước khi qua bất kỳ cổng review nào.
 
 ---
 
 ## 8. Quy trình & Quyền sở hữu của 7 Subagent
 
-1. **`planner`** — Thiết kế kiến trúc, lược đồ DB, hợp đồng API, cây thư mục, kiểm soát bảo mật và ma trận test trong `docs/PLAN.md`. **Không sửa code `src/`.**
+Thứ tự bắt buộc khi triển khai tính năng/thay đổi mới: **`planner` → `coder` (+ `tester` khi cần kiểm thử sâu) → `reviewer-1` (sửa nếu có) → `reviewer-2` độc lập (sửa nếu có) → `security-auditor` (sửa nếu có) → `changelog-writer`**.
+
+1. **`planner`** — Thiết kế kiến trúc, lược đồ DB, hợp đồng API, cây thư mục, kiểm soát bảo mật và ma trận test trong `docs/PLAN.md` **trước khi code**. **Không sửa code `src/`.**
 2. **`coder`** — Xây dựng toàn bộ ứng dụng fullstack Next.js + backend SQLite + Route Handlers + giao diện + bộ test + file `.xlsx` mẫu, và thực hiện các đợt sửa lỗi sau `tester`, `reviewer-1`, `security-auditor`, `reviewer-2`.
 3. **`tester`** — Rà soát test hiện có, bổ sung test biên/SQLite/API/E2E (chỉ trong `tests/`), kiểm tra `public/mau-tu-vung-co-khi-hang-khong.xlsx`, chạy `typecheck`, `test`, `build` và viết `docs/TEST_REPORT.md`. **Không sửa `src/`.**
 4. **`reviewer-1`** — Review vòng 1 (Next.js App Router, ranh giới RSC/Client, giao dịch SQLite, thuật toán SRS, nhập/xuất Excel, chuẩn TypeScript, mức độ tuân thủ AGENTS.md). Ghi `docs/REVIEW_ROUND_1.md` (`P0`/`P1`/`P2`/`P3`). **Không sửa `src/`.**
@@ -178,6 +185,7 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 
 - Đáp ứng toàn bộ quy tắc trong `AGENTS.md`.
 - Đầy đủ `docs/PLAN.md`, `docs/TEST_REPORT.md`, `docs/REVIEW_ROUND_1.md`, `docs/SECURITY_AUDIT.md`, `docs/REVIEW_ROUND_2.md`, và `CHANGELOG.md` phản ánh đúng thực tế repo.
+- Đã hoàn tất đúng thứ tự quy trình bắt buộc (`planner` trước khi code → `coder` → `reviewer-1` → `reviewer-2` độc lập → `security-auditor` → `changelog-writer`).
 - Mọi lỗi `P0`/`P1` và lỗ hổng bảo mật `Critical`/`High` đã được khắc phục và kiểm chứng.
 - `npm run typecheck`, `npm test`, và `npm run build` đều trả về exit code `0`.
 - `public/mau-tu-vung-co-khi-hang-khong.xlsx` tồn tại và nhập được bình thường qua chức năng import.
