@@ -72,6 +72,7 @@ describe('stats helpers', () => {
     const baseCard: Card = {
       id: 'c1',
       deckId: 'd1',
+      cardType: 'basic',
       term: 'a',
       ipa: '',
       pos: '',

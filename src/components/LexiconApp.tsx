@@ -173,6 +173,7 @@ export function LexiconApp({
                   onCreateDeck={api.createDeck}
                   onUpdateDeck={api.updateDeck}
                   onDeleteDeck={api.deleteDeck}
+                  createCard={api.createCard}
                   onToast={api.pushToast}
                 />
               )}

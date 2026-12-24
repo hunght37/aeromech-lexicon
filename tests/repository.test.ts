@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import * as XLSX from 'xlsx';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createLexiconRepository, type LexiconRepository } from '@/server/repository';
@@ -128,5 +132,155 @@ describe('SQLite repository (:memory:)', () => {
     const hits = repo.listCards({ search: 'DROP TABLE' });
     expect(hits.some((c) => c.id === created.id && c.term === injection)).toBe(true);
     expect(repo.healthCheck().ok).toBe(true);
+  });
+
+  it('REP-07: round-trips basic, reverse, and typed cardType through CRUD and backup/restore', () => {
+    const deck = repo.createDeck({ name: 'Card Types', description: '' }, baseNow);
+    const basic = repo.createCard(
+      { deckId: deck.id, cardType: 'basic', term: 'thrust', meaningVi: 'lực đẩy' },
+      baseNow,
+    );
+    const reverse = repo.createCard(
+      { deckId: deck.id, cardType: 'reverse', term: 'drag', meaningVi: 'lực cản' },
+      baseNow,
+    );
+    const typed = repo.createCard(
+      { deckId: deck.id, cardType: 'typed', term: 'yaw', meaningVi: 'góc lệch hướng' },
+      baseNow,
+    );
+
+    expect(repo.getCard(basic.id)?.cardType).toBe('basic');
+    expect(repo.getCard(reverse.id)?.cardType).toBe('reverse');
+    expect(repo.getCard(typed.id)?.cardType).toBe('typed');
+
+    const updated = repo.updateCard(basic.id, { cardType: 'typed' }, baseNow + 100);
+    expect(updated?.cardType).toBe('typed');
+    expect(repo.getCard(basic.id)?.cardType).toBe('typed');
+
+    const snapshot = repo.exportFullState();
+    repo.deleteDeck(deck.id);
+    repo.restoreFullState(snapshot);
+
+    expect(repo.getCard(basic.id)?.cardType).toBe('typed');
+    expect(repo.getCard(reverse.id)?.cardType).toBe('reverse');
+    expect(repo.getCard(typed.id)?.cardType).toBe('typed');
+  });
+
+  it('REP-08: migrates legacy SQLite DB missing card_type column with default basic', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'aeromech-migrate-'));
+    const dbPath = path.join(dir, 'legacy.db');
+    let migratedRepo: LexiconRepository | null = null;
+    try {
+      const legacyDb = new DatabaseSync(dbPath);
+      legacyDb.exec(`
+        CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT INTO app_meta (key, value) VALUES ('seeded', '1');
+        CREATE TABLE decks (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        INSERT INTO decks (id, name, description, created_at, updated_at)
+        VALUES ('deck-legacy', 'Legacy', '', 1000, 1000);
+        CREATE TABLE cards (
+          id TEXT PRIMARY KEY,
+          deck_id TEXT NOT NULL,
+          term TEXT NOT NULL,
+          norm_term TEXT NOT NULL,
+          ipa TEXT NOT NULL DEFAULT '',
+          pos TEXT NOT NULL DEFAULT '',
+          meaning_vi TEXT NOT NULL,
+          definition_en TEXT NOT NULL DEFAULT '',
+          example TEXT NOT NULL DEFAULT '',
+          collocations TEXT NOT NULL DEFAULT '',
+          synonyms TEXT NOT NULL DEFAULT '',
+          antonyms TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          tags_json TEXT NOT NULL DEFAULT '[]',
+          suspended INTEGER NOT NULL DEFAULT 0,
+          state TEXT NOT NULL,
+          ease_factor REAL NOT NULL,
+          interval_days INTEGER NOT NULL,
+          reps INTEGER NOT NULL,
+          lapses INTEGER NOT NULL,
+          step_index INTEGER NOT NULL,
+          due_at INTEGER NOT NULL,
+          last_reviewed_at INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        INSERT INTO cards (
+          id, deck_id, term, norm_term, meaning_vi, state, ease_factor,
+          interval_days, reps, lapses, step_index, due_at, created_at, updated_at
+        ) VALUES (
+          'card-legacy', 'deck-legacy', 'mach', 'mach', 'số Mach', 'new', 2.5,
+          0, 0, 0, 0, 1000, 1000, 1000
+        );
+      `);
+      legacyDb.close();
+
+      migratedRepo = createLexiconRepository(dbPath, baseNow);
+      const card = migratedRepo.getCard('card-legacy');
+      expect(card).not.toBeNull();
+      expect(card?.cardType).toBe('basic');
+      expect(card?.formula).toBe('');
+
+      const createdTyped = migratedRepo.createCard(
+        { deckId: 'deck-legacy', cardType: 'typed', term: 'pitch', meaningVi: 'góc chúc ngóc' },
+        baseNow,
+      );
+      expect(migratedRepo.getCard(createdTyped.id)?.cardType).toBe('typed');
+    } finally {
+      migratedRepo?.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('REP-09: preserves existing cardType when commitImport runs with strategy update', () => {
+    const deck = repo.createDeck({ name: 'Preserve CardType', description: '' }, baseNow);
+    const typedCard = repo.createCard(
+      { deckId: deck.id, cardType: 'typed', term: 'Mach number', meaningVi: 'số Mach cũ' },
+      baseNow,
+    );
+    const reverseCard = repo.createCard(
+      { deckId: deck.id, cardType: 'reverse', term: 'Reynolds number', meaningVi: 'số Reynolds cũ' },
+      baseNow,
+    );
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Term', 'Meaning'],
+      ['Mach number', 'số Mach mới'],
+      ['Reynolds number', 'số Reynolds mới'],
+      ['Prandtl number', 'số Prandtl'],
+    ]);
+    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+    const bytes = new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
+
+    const res = repo.commitImport({
+      fileBytes: bytes,
+      fileName: 'update-cardtype.xlsx',
+      sheetName: 'Sheet1',
+      hasHeader: true,
+      mapping: ['term', 'meaningVi'],
+      strategy: 'update',
+      deckId: deck.id,
+      now: baseNow + 1_000,
+    });
+
+    expect(res.updatedCount).toBe(2);
+    expect(res.insertedCount).toBe(1);
+
+    const updatedTyped = repo.getCard(typedCard.id)!;
+    const updatedReverse = repo.getCard(reverseCard.id)!;
+    expect(updatedTyped.meaningVi).toBe('số Mach mới');
+    expect(updatedTyped.cardType).toBe('typed');
+    expect(updatedReverse.meaningVi).toBe('số Reynolds mới');
+    expect(updatedReverse.cardType).toBe('reverse');
+
+    const inserted = repo.listCardsByDeck(deck.id).find((c) => c.term === 'Prandtl number');
+    expect(inserted?.cardType).toBe('basic');
   });
 });

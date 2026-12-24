@@ -1,4 +1,5 @@
 export type CardState = 'new' | 'learning' | 'review' | 'relearning';
+export type CardType = 'basic' | 'reverse' | 'typed';
 export type Rating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
 export type StudyMode = 'standard' | 'reverse' | 'cloze';
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -33,6 +34,7 @@ export interface SrsState {
 export interface Card {
   id: string;
   deckId: string;
+  cardType: CardType;
   term: string;
   ipa: string;
   pos: string;
@@ -109,6 +111,7 @@ export interface UndoSummary {
 }
 
 export interface CardContentInput {
+  cardType?: CardType;
   term: string;
   ipa?: string;
   pos?: string;
@@ -273,6 +276,16 @@ export const DEFAULT_SETTINGS: StudySettings = {
   theme: 'light',
   defaultStudyMode: 'standard',
 };
+
+export const CARD_TYPE_META: ReadonlyArray<{
+  value: CardType;
+  labelVi: string;
+  shortLabelVi: string;
+}> = [
+  { value: 'basic', labelVi: 'Thẻ bình thường', shortLabelVi: 'Thường' },
+  { value: 'reverse', labelVi: 'Thẻ ngược', shortLabelVi: 'Ngược' },
+  { value: 'typed', labelVi: 'Nhập chính xác từ', shortLabelVi: 'Gõ từ' },
+];
 
 export const CARD_FIELD_META: ReadonlyArray<CardFieldMeta> = [
   { key: 'term', labelVi: 'Thuật ngữ / Cụm từ *', required: true, exportHeader: 'Thuật ngữ' },

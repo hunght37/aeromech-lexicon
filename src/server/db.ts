@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS decks (
 CREATE TABLE IF NOT EXISTS cards (
   id TEXT PRIMARY KEY,
   deck_id TEXT NOT NULL,
+  card_type TEXT NOT NULL DEFAULT 'basic' CHECK (card_type IN ('basic', 'reverse', 'typed')),
   term TEXT NOT NULL,
   norm_term TEXT NOT NULL,
   ipa TEXT NOT NULL DEFAULT '',
@@ -116,6 +117,12 @@ function migrateLegacySchema(db: DatabaseSync): void {
   if (!hasFormula) {
     db.exec("ALTER TABLE cards ADD COLUMN formula TEXT NOT NULL DEFAULT '';");
   }
+  const hasCardType = cols.some((col) => col.name === 'card_type');
+  if (!hasCardType) {
+    db.exec(
+      "ALTER TABLE cards ADD COLUMN card_type TEXT NOT NULL DEFAULT 'basic' CHECK (card_type IN ('basic', 'reverse', 'typed'));",
+    );
+  }
 }
 
 export function openLexiconDatabase(dbPath: string = getDefaultDbPath(), seedNow: number = Date.now()): DatabaseSync {
@@ -154,16 +161,17 @@ export function openLexiconDatabase(dbPath: string = getDefaultDbPath(), seedNow
 
         const insertCard = db.prepare(`
           INSERT INTO cards (
-            id, deck_id, term, norm_term, ipa, pos, meaning_vi, definition_en,
+            id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi, definition_en,
             formula, example, collocations, synonyms, antonyms, notes,
             tags_json, suspended, state, ease_factor, interval_days, reps,
             lapses, step_index, due_at, last_reviewed_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         for (const card of seed.cards) {
           insertCard.run(
             card.id,
             card.deckId,
+            card.cardType,
             card.term,
             normalizeForCompare(card.term),
             card.ipa,

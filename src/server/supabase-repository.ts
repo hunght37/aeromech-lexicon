@@ -562,6 +562,7 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
           id,
           user_id: userId,
           deck_id: input.deckId,
+          card_type: input.cardType ?? 'basic',
           term: input.term,
           norm_term: normalizeForCompare(input.term),
           ipa: input.ipa ?? '',
@@ -613,6 +614,7 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
         .from('cards')
         .update({
           deck_id: targetDeckId,
+          card_type: patch.cardType ?? existing.cardType,
           term: nextTerm,
           norm_term: normalizeForCompare(nextTerm),
           ipa: patch.ipa ?? existing.ipa,

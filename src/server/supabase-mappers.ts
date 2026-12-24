@@ -4,6 +4,7 @@ import type {
   AppState,
   Card,
   CardState,
+  CardType,
   Deck,
   PronunciationAccent,
   Rating,
@@ -13,6 +14,7 @@ import type {
   ThemeMode,
 } from '@/core/types';
 import { DEFAULT_SETTINGS } from '@/core/types';
+import { VALID_CARD_TYPES } from '@/core/validation';
 import { AuthRequiredError, RepositoryError } from './errors';
 
 export type SqlRow = Record<string, unknown>;
@@ -60,6 +62,13 @@ export function asCardState(value: unknown): CardState {
   return 'new';
 }
 
+export function asCardType(value: unknown): CardType {
+  if (typeof value === 'string' && VALID_CARD_TYPES.has(value)) {
+    return value as CardType;
+  }
+  return 'basic';
+}
+
 export function asRating(value: unknown): Rating {
   const num = asNumber(value, 3);
   if (VALID_RATINGS.has(num)) return num as Rating;
@@ -91,6 +100,7 @@ export function mapPgCardRow(row: SqlRow): Card {
   return {
     id: asString(row['id']),
     deckId: asString(row['deck_id']),
+    cardType: asCardType(row['card_type']),
     term: asString(row['term']),
     ipa: asString(row['ipa']),
     pos: asString(row['pos']),
@@ -164,6 +174,7 @@ export function mapPgSettingsRow(row: SqlRow | null | undefined): StudySettings 
 export interface RpcCardPayload {
   id: string;
   deckId: string;
+  cardType: CardType;
   term: string;
   normTerm: string;
   ipa: string;
@@ -185,6 +196,7 @@ export interface RpcCardPayload {
 
 export interface RpcUpdateCardPayload {
   id: string;
+  cardType: CardType;
   term: string;
   normTerm: string;
   ipa: string;
@@ -205,6 +217,7 @@ export function toRpcCardPayload(card: Card): RpcCardPayload {
   return {
     id: card.id,
     deckId: card.deckId,
+    cardType: card.cardType,
     term: card.term,
     normTerm: normalizeForCompare(card.term),
     ipa: card.ipa,
@@ -228,6 +241,7 @@ export function toRpcCardPayload(card: Card): RpcCardPayload {
 export function toRpcUpdateCardPayload(card: Card): RpcUpdateCardPayload {
   return {
     id: card.id,
+    cardType: card.cardType,
     term: card.term,
     normTerm: normalizeForCompare(card.term),
     ipa: card.ipa,

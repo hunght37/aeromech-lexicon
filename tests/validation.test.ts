@@ -5,7 +5,9 @@ import {
   parseAndValidateBackup,
   parseJsonSafe,
   serializeBackup,
+  validateAppState,
   validateCardCreate,
+  validateCardUpdate,
   validateDeckCreate,
   validateSettingsPatch,
 } from '@/core/validation';
@@ -72,5 +74,59 @@ describe('validation & prototype pollution guards', () => {
       cards: [{ ...seed.cards[0]!, deckId: 'missing-deck' }],
     };
     expect(parseAndValidateBackup(JSON.stringify(orphan)).ok).toBe(false);
+  });
+
+  it('VAL-05: validates cardType on create, update, and legacy v1 backups', () => {
+    const def = validateCardCreate({ deckId: 'd1', term: 'stall', meaningVi: 'thất tốc' });
+    expect(def.ok).toBe(true);
+    if (def.ok) expect(def.value.cardType).toBe('basic');
+
+    for (const ct of ['basic', 'reverse', 'typed'] as const) {
+      const ok = validateCardCreate({
+        deckId: 'd1',
+        cardType: ct,
+        term: 'stall',
+        meaningVi: 'thất tốc',
+      });
+      expect(ok.ok).toBe(true);
+      if (ok.ok) expect(ok.value.cardType).toBe(ct);
+
+      const upd = validateCardUpdate({ cardType: ct });
+      expect(upd.ok).toBe(true);
+      if (upd.ok) expect(upd.value.cardType).toBe(ct);
+    }
+
+    expect(validateCardCreate({ deckId: 'd1', cardType: 'mcq', term: 'a', meaningVi: 'b' }).ok).toBe(false);
+    expect(validateCardCreate({ deckId: 'd1', cardType: 123, term: 'a', meaningVi: 'b' }).ok).toBe(false);
+    expect(validateCardCreate({ deckId: 'd1', cardType: null, term: 'a', meaningVi: 'b' }).ok).toBe(false);
+    expect(validateCardUpdate({ cardType: 'mcq' }).ok).toBe(false);
+    expect(validateCardUpdate({ cardType: 123 }).ok).toBe(false);
+
+    // Legacy v1 backup without cardType defaults to 'basic'
+    const seed = createSeedState(1_700_000_000_000);
+    const { cardType: _omittedCardType, ...legacyCard } = seed.cards[0]!;
+    void _omittedCardType;
+    const legacyState = {
+      ...seed,
+      cards: [legacyCard],
+    };
+    const strictOk = validateAppState(legacyState, { strict: true });
+    expect(strictOk.ok).toBe(true);
+    if (strictOk.ok) {
+      expect(strictOk.value.state.cards[0]?.cardType).toBe('basic');
+    }
+
+    const badState = {
+      ...seed,
+      cards: [{ ...seed.cards[0]!, cardType: 'mcq' }],
+    };
+    expect(validateAppState(badState, { strict: true }).ok).toBe(false);
+
+    const lenientBad = validateAppState(badState, { strict: false });
+    expect(lenientBad.ok).toBe(true);
+    if (lenientBad.ok) {
+      expect(lenientBad.value.state.cards[0]?.cardType).toBe('basic');
+      expect(lenientBad.value.repairedCount).toBe(1);
+    }
   });
 });

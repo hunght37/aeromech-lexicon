@@ -17,6 +17,7 @@ import type {
   CardContentInput,
   CardFilters,
   CardState,
+  CardType,
   ColumnMapping,
   Deck,
   DeckWithStats,
@@ -33,7 +34,7 @@ import type {
   UndoSummary,
 } from '@/core/types';
 import { DEFAULT_SETTINGS, LEECH_THRESHOLD, SCHEMA_VERSION } from '@/core/types';
-import { parseJsonSafe } from '@/core/validation';
+import { parseJsonSafe, VALID_CARD_TYPES } from '@/core/validation';
 import { getDefaultDbPath, openLexiconDatabase, runInTransaction } from './db';
 import { RepositoryError, isRepositoryError } from './errors';
 
@@ -71,6 +72,13 @@ function asCardState(value: unknown): CardState {
   return 'new';
 }
 
+function asCardType(value: unknown): CardType {
+  if (typeof value === 'string' && VALID_CARD_TYPES.has(value)) {
+    return value as CardType;
+  }
+  return 'basic';
+}
+
 function asRating(value: unknown): Rating {
   const num = asNumber(value, 3);
   if (VALID_RATINGS.has(num)) return num as Rating;
@@ -104,6 +112,7 @@ function mapCardRow(row: SqlRow): Card {
   return {
     id: asString(row['id']),
     deckId: asString(row['deck_id']),
+    cardType: asCardType(row['card_type']),
     term: asString(row['term']),
     ipa: asString(row['ipa']),
     pos: asString(row['pos']),
@@ -253,15 +262,15 @@ export function createLexiconRepository(
     );
     const insertCardStmt = db.prepare(`
       INSERT INTO cards (
-        id, deck_id, term, norm_term, ipa, pos, meaning_vi, definition_en,
+        id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi, definition_en,
         formula, example, collocations, synonyms, antonyms, notes,
         tags_json, suspended, state, ease_factor, interval_days, reps,
         lapses, step_index, due_at, last_reviewed_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const updateCardContentStmt = db.prepare(`
       UPDATE cards SET
-        deck_id = ?, term = ?, norm_term = ?, ipa = ?, pos = ?,
+        deck_id = ?, card_type = ?, term = ?, norm_term = ?, ipa = ?, pos = ?,
         meaning_vi = ?, definition_en = ?, formula = ?, example = ?, collocations = ?,
         synonyms = ?, antonyms = ?, notes = ?,
         tags_json = ?, suspended = ?, updated_at = ?
@@ -286,6 +295,7 @@ export function createLexiconRepository(
     insertCardStmt.run(
       card.id,
       card.deckId,
+      card.cardType,
       card.term,
       normalizeForCompare(card.term),
       card.ipa,
@@ -583,6 +593,7 @@ export function createLexiconRepository(
       const card: Card = {
         id: `card-${randomUUID()}`,
         deckId: input.deckId,
+        cardType: input.cardType ?? 'basic',
         term: input.term,
         ipa: input.ipa ?? '',
         pos: input.pos ?? '',
@@ -614,6 +625,7 @@ export function createLexiconRepository(
       const updated: Card = {
         ...existing,
         deckId: targetDeckId,
+        cardType: patch.cardType ?? existing.cardType,
         term: patch.term ?? existing.term,
         ipa: patch.ipa ?? existing.ipa,
         pos: patch.pos ?? existing.pos,
@@ -632,6 +644,7 @@ export function createLexiconRepository(
 
       updateCardContentStmt.run(
         updated.deckId,
+        updated.cardType,
         updated.term,
         normalizeForCompare(updated.term),
         updated.ipa,
@@ -963,6 +976,7 @@ export function createLexiconRepository(
         for (const card of plan.toUpdate) {
           updateCardContentStmt.run(
             card.deckId,
+            card.cardType,
             card.term,
             normalizeForCompare(card.term),
             card.ipa,

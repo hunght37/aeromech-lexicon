@@ -1,27 +1,34 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowLeftRight,
   CheckCircle2,
   Clock,
   Eye,
+  Keyboard,
   RotateCcw,
   Volume2,
   VolumeX,
+  XCircle,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import { ClozeText } from '@/components/ClozeText';
 import { FormulaBlock, MathText } from '@/components/MathText';
 import { parseClozeSegments, splitListField } from '@/core/cloze';
 import { isLeech, previewIntervals } from '@/core/srs';
+import { checkTypedAnswer, type TypedAnswerResult, type TypedDiffStatus } from '@/core/typed-answer';
+import { MAX_CELL_LENGTH } from '@/core/types';
 import type {
   Card,
+  CardType,
   DeckWithStats,
   PronunciationAccent,
   Rating,
@@ -52,11 +59,53 @@ interface StudySessionProps {
   onToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
-const MODE_OPTIONS: ReadonlyArray<{ id: StudyMode; label: string }> = [
-  { id: 'standard', label: 'Tiêu chuẩn' },
+type StudyOverride = 'card' | 'reverse' | 'cloze' | 'typed';
+type EffectiveView = 'standard' | 'reverse' | 'cloze' | 'typed';
+
+const MODE_OPTIONS: ReadonlyArray<{ id: StudyOverride; label: string }> = [
+  { id: 'card', label: 'Theo thẻ' },
   { id: 'reverse', label: 'Đảo chiều' },
   { id: 'cloze', label: 'Cloze' },
+  { id: 'typed', label: 'Gõ từ' },
 ];
+
+const DIFF_CLASS: Record<TypedDiffStatus, string> = {
+  match: 'text-good',
+  wrong: 'rounded-xs bg-again-soft px-0.5 text-again line-through decoration-again',
+  extra: 'rounded-xs bg-again-soft px-0.5 text-again line-through decoration-again',
+  missing: 'rounded-xs bg-hard-soft px-0.5 text-hard underline decoration-hard underline-offset-2',
+};
+
+const DIFF_SR_LABEL: Record<TypedDiffStatus, string> = {
+  match: '',
+  wrong: ' (sai) ',
+  extra: ' (dư) ',
+  missing: ' (thiếu) ',
+};
+
+function renderDiffText(text: string, status: TypedDiffStatus): React.ReactNode {
+  if (status === 'match' || !text.includes(' ')) {
+    return text;
+  }
+  const pieces = text.split(' ');
+  return pieces.map((piece, idx) => (
+    <span key={idx}>
+      {piece}
+      {idx < pieces.length - 1 ? (
+        <>
+          <span aria-hidden="true">␣</span>
+          <span className="sr-only">{' khoảng trắng '}</span>
+        </>
+      ) : null}
+    </span>
+  ));
+}
+
+function cardTypeToView(cardType: CardType): EffectiveView {
+  if (cardType === 'reverse') return 'reverse';
+  if (cardType === 'typed') return 'typed';
+  return 'standard';
+}
 
 const RATING_META: ReadonlyArray<{
   rating: Rating;
@@ -130,18 +179,32 @@ export function StudySession({
   onExit,
   onToast,
 }: StudySessionProps): React.JSX.Element {
-  const [mode, setMode] = useState<StudyMode>(defaultMode);
+  const [override, setOverride] = useState<StudyOverride>(() =>
+    defaultMode === 'standard' ? 'card' : defaultMode,
+  );
   const [queueState, setQueueState] = useState<
     (StudyQueueResult & { latestUndo: UndoSummary | null }) | null
   >(null);
   const [loading, setLoading] = useState(true);
   const [revealed, setRevealed] = useState(false);
   const [showClozeHint, setShowClozeHint] = useState(false);
+  const [typedInput, setTypedInput] = useState('');
+  const [typedResult, setTypedResult] = useState<TypedAnswerResult | null>(null);
+  const [typedHint, setTypedHint] = useState('');
   const [busy, setBusy] = useState(false);
   const [sessionReviewedCount, setSessionReviewedCount] = useState(0);
   const [includeFuture, setIncludeFuture] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const typedInputRef = useRef<HTMLInputElement | null>(null);
   const speech = useSpeech(accent);
+
+  const resetCardTransientState = useCallback(() => {
+    setRevealed(false);
+    setShowClozeHint(false);
+    setTypedInput('');
+    setTypedResult(null);
+    setTypedHint('');
+  }, []);
 
   const loadQueue = useCallback(
     async (early: boolean = false) => {
@@ -150,15 +213,14 @@ export function StudySession({
         const result = await fetchStudyQueue(deck.id, early);
         setQueueState(result);
         setNowTick(Date.now());
-        setRevealed(false);
-        setShowClozeHint(false);
+        resetCardTransientState();
       } catch (err) {
         onToast(err instanceof Error ? err.message : 'Không thể tải hàng đợi học.', 'error');
       } finally {
         setLoading(false);
       }
     },
-    [deck.id, fetchStudyQueue, onToast],
+    [deck.id, fetchStudyQueue, onToast, resetCardTransientState],
   );
 
   useEffect(() => {
@@ -190,7 +252,50 @@ export function StudySession({
     return parseClozeSegments(currentCard.example, currentCard.term).blankCount > 0;
   }, [currentCard]);
 
-  const effectiveMode: StudyMode = mode === 'cloze' && !canCloze ? 'standard' : mode;
+  const cardOwnView: EffectiveView = currentCard ? cardTypeToView(currentCard.cardType) : 'standard';
+  const effectiveView: EffectiveView =
+    override === 'card'
+      ? cardOwnView
+      : override === 'cloze' && !canCloze
+        ? cardOwnView
+        : override;
+
+  const currentCardId = currentCard?.id ?? null;
+
+  useEffect(() => {
+    setTypedInput('');
+    setTypedResult(null);
+    setTypedHint('');
+  }, [currentCardId, effectiveView]);
+
+  useEffect(() => {
+    if (!currentCardId || effectiveView !== 'typed' || revealed) return;
+    const raf = window.requestAnimationFrame(() => {
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      typedInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [currentCardId, effectiveView, revealed]);
+
+  const submitTypedAnswer = useCallback(() => {
+    if (!currentCard || revealed) return;
+    if (typedInput.trim().length === 0) {
+      setTypedHint('Nhập từ vựng hoặc bấm Hiện đáp án.');
+      typedInputRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    setTypedResult(checkTypedAnswer(typedInput, currentCard.term));
+    setTypedHint('');
+    setRevealed(true);
+  }, [currentCard, revealed, typedInput]);
+
+  const handleCheckTypedAnswer = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      submitTypedAnswer();
+    },
+    [submitTypedAnswer],
+  );
 
   const handlePronounce = useCallback(() => {
     if (!currentCard) return;
@@ -214,15 +319,24 @@ export function StudySession({
         const refreshed = await fetchStudyQueue(deck.id, includeFuture);
         setQueueState(refreshed);
         setNowTick(Date.now());
-        setRevealed(false);
-        setShowClozeHint(false);
+        resetCardTransientState();
       } catch (err) {
         onToast(err instanceof Error ? err.message : 'Không thể lưu kết quả ôn tập.', 'error');
       } finally {
         setBusy(false);
       }
     },
-    [currentCard, busy, revealed, submitReview, fetchStudyQueue, deck.id, includeFuture, onToast],
+    [
+      currentCard,
+      busy,
+      revealed,
+      submitReview,
+      fetchStudyQueue,
+      deck.id,
+      includeFuture,
+      onToast,
+      resetCardTransientState,
+    ],
   );
 
   const handleUndo = useCallback(async () => {
@@ -234,24 +348,42 @@ export function StudySession({
       const refreshed = await fetchStudyQueue(deck.id, includeFuture);
       setQueueState(refreshed);
       setNowTick(Date.now());
-      setRevealed(false);
-      setShowClozeHint(false);
+      resetCardTransientState();
       onToast(`Đã hoàn tác thẻ "${res.restoredCard.term}".`, 'info');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Không thể hoàn tác lượt ôn.', 'error');
     } finally {
       setBusy(false);
     }
-  }, [busy, queueState?.latestUndo, undoLastReview, deck.id, fetchStudyQueue, includeFuture, onToast]);
+  }, [
+    busy,
+    queueState?.latestUndo,
+    undoLastReview,
+    deck.id,
+    fetchStudyQueue,
+    includeFuture,
+    onToast,
+    resetCardTransientState,
+  ]);
 
   // Study view keyboard shortcuts (strictly guarded against form controls and open dialogs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Do not intercept while any Radix Dialog / AlertDialog is open.
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
-      if (isTypingTarget(e.target)) return;
+      // Do not intercept while any Radix Dialog / AlertDialog / Select listbox is open.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
+
+      // Ignore keystrokes produced by an active IME composition (e.g. Vietnamese Telex).
+      if (e.isComposing || e.keyCode === 229) return;
 
       const key = e.key.toLowerCase();
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && key === 'escape') {
+        e.preventDefault();
+        onExit();
+        return;
+      }
+
+      if (isTypingTarget(e.target)) return;
 
       if ((e.ctrlKey || e.metaKey) && key === 'z' && !e.altKey) {
         if (queueState?.latestUndo) {
@@ -262,12 +394,6 @@ export function StudySession({
       }
 
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-
-      if (key === 'escape') {
-        e.preventDefault();
-        onExit();
-        return;
-      }
 
       if (!currentCard) {
         if (key === 'z' && queueState?.latestUndo) {
@@ -284,7 +410,7 @@ export function StudySession({
       }
 
       if (key === 'a') {
-        if (effectiveMode !== 'standard' && !revealed) return;
+        if (effectiveView !== 'standard' && !revealed) return;
         e.preventDefault();
         handlePronounce();
         return;
@@ -292,6 +418,13 @@ export function StudySession({
 
       if (!revealed && (key === ' ' || key === 'enter')) {
         if (isInteractiveControl(e.target)) return;
+        if (effectiveView === 'typed') {
+          if (key === 'enter') {
+            e.preventDefault();
+            submitTypedAnswer();
+          }
+          return;
+        }
         e.preventDefault();
         setRevealed(true);
         return;
@@ -305,7 +438,17 @@ export function StudySession({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentCard, revealed, effectiveMode, queueState?.latestUndo, handleUndo, handlePronounce, handleRate, onExit]);
+  }, [
+    currentCard,
+    revealed,
+    effectiveView,
+    queueState?.latestUndo,
+    submitTypedAnswer,
+    handleUndo,
+    handlePronounce,
+    handleRate,
+    onExit,
+  ]);
 
   const remainingTotal = queueState?.queue.length ?? 0;
   const sessionTotal = sessionReviewedCount + remainingTotal;
@@ -337,7 +480,7 @@ export function StudySession({
             className="inline-flex items-center rounded-xl border border-line bg-subtle p-1"
           >
             {MODE_OPTIONS.map((opt) => {
-              const active = mode === opt.id;
+              const active = override === opt.id;
               return (
                 <button
                   key={opt.id}
@@ -345,9 +488,8 @@ export function StudySession({
                   role="tab"
                   aria-selected={active}
                   onClick={() => {
-                    setMode(opt.id);
-                    setRevealed(false);
-                    setShowClozeHint(false);
+                    setOverride(opt.id);
+                    resetCardTransientState();
                   }}
                   className={cn(
                     'relative rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
@@ -414,7 +556,7 @@ export function StudySession({
         <div className="space-y-4">
           <AnimatePresence mode="wait">
             <motion.article
-              key={`${currentCard.id}-${effectiveMode}`}
+              key={`${currentCard.id}-${effectiveView}`}
               initial={{ opacity: 0, y: 10, scale: 0.992 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.992 }}
@@ -433,9 +575,27 @@ export function StudySession({
                           ? 'Học lại'
                           : 'Ôn tập'}
                   </Badge>
+                  {override === 'card' && currentCard.cardType === 'reverse' ? (
+                    <Badge variant="secondary">
+                      <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
+                      <span>Ngược</span>
+                    </Badge>
+                  ) : override === 'card' && currentCard.cardType === 'typed' ? (
+                    <Badge variant="easy">
+                      <Keyboard className="h-3 w-3" aria-hidden="true" />
+                      <span>Gõ từ</span>
+                    </Badge>
+                  ) : null}
                   {currentCard.pos ? <Badge variant="secondary">{currentCard.pos}</Badge> : null}
-                  {mode === 'cloze' && !canCloze ? (
-                    <Badge variant="outline">Không có ví dụ Cloze — dùng Tiêu chuẩn</Badge>
+                  {override === 'cloze' && !canCloze ? (
+                    <Badge variant="outline">
+                      Không có ví dụ Cloze — dùng{' '}
+                      {currentCard.cardType === 'reverse'
+                        ? 'Ngược'
+                        : currentCard.cardType === 'typed'
+                          ? 'Gõ từ'
+                          : 'Tiêu chuẩn'}
+                    </Badge>
                   ) : null}
                   {isLeech(currentCard.srs) ? (
                     <Badge variant="again">
@@ -445,7 +605,7 @@ export function StudySession({
                   ) : null}
                 </div>
 
-                {effectiveMode === 'standard' || revealed ? (
+                {effectiveView === 'standard' || revealed ? (
                   <Button
                     type="button"
                     variant="ghost"
@@ -473,7 +633,7 @@ export function StudySession({
 
               {/* Front prompt */}
               <div className="text-center py-4 sm:py-6">
-                {effectiveMode === 'standard' ? (
+                {effectiveView === 'standard' ? (
                   <>
                     <h2 className="font-serif text-3xl font-semibold tracking-tight text-ink sm:text-5xl break-words">
                       {currentCard.term}
@@ -482,7 +642,7 @@ export function StudySession({
                       <p className="mt-3 font-ipa text-lg text-muted">{currentCard.ipa}</p>
                     ) : null}
                   </>
-                ) : effectiveMode === 'reverse' ? (
+                ) : effectiveView === 'reverse' ? (
                   <div className="space-y-3">
                     <p className="text-xs font-semibold uppercase tracking-widest text-muted">
                       Gợi ý nghĩa — Nhớ lại từ vựng
@@ -494,6 +654,68 @@ export function StudySession({
                       <p className="mx-auto max-w-xl text-base italic text-muted">
                         “<MathText text={currentCard.definitionEn} />”
                       </p>
+                    ) : null}
+                  </div>
+                ) : effectiveView === 'typed' ? (
+                  <div className="space-y-3">
+                    <p className="text-xs font-semibold uppercase tracking-widest text-muted">
+                      Nhập chính xác từ vựng
+                    </p>
+                    <h2 className="text-2xl font-semibold leading-snug text-ink sm:text-3xl">
+                      {currentCard.meaningVi}
+                    </h2>
+                    {currentCard.definitionEn ? (
+                      <p className="mx-auto max-w-xl text-base italic text-muted">
+                        “<MathText text={currentCard.definitionEn} />”
+                      </p>
+                    ) : null}
+                    {!revealed ? (
+                      <form
+                        onSubmit={handleCheckTypedAnswer}
+                        className="mx-auto max-w-md space-y-3 pt-2"
+                      >
+                        <Input
+                          ref={typedInputRef}
+                          value={typedInput}
+                          onChange={(e) => {
+                            setTypedInput(e.target.value);
+                            if (typedHint) setTypedHint('');
+                          }}
+                          autoComplete="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          maxLength={MAX_CELL_LENGTH}
+                          aria-label="Nhập chính xác từ vựng"
+                          placeholder="Nhập từ vựng tiếng Anh..."
+                          className="h-11 text-center font-mono text-base"
+                        />
+                        {typedHint ? (
+                          <p className="text-xs font-medium text-hard" role="status">
+                            {typedHint}
+                          </p>
+                        ) : null}
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <Button type="submit" size="lg" className="min-w-36 flex-1 sm:flex-none">
+                            <span>Kiểm tra</span>
+                            <span className="ml-1 rounded border border-accent-contrast/35 px-1.5 py-0.5 font-mono text-[11px]">
+                              Enter
+                            </span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="lg"
+                            onClick={() => {
+                              setTypedResult(null);
+                              setTypedHint('');
+                              setRevealed(true);
+                            }}
+                          >
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                            <span>Hiện đáp án</span>
+                          </Button>
+                        </div>
+                      </form>
                     ) : null}
                   </div>
                 ) : (
@@ -538,9 +760,64 @@ export function StudySession({
                   >
                     <Separator />
 
+                    {/* Typed answer verification banner */}
+                    {effectiveView === 'typed' && typedResult !== null ? (
+                      typedResult.isExact ? (
+                        <div
+                          role="status"
+                          className="mx-auto max-w-lg rounded-2xl border border-good/35 bg-good-soft px-4 py-3 text-center text-good"
+                        >
+                          <div className="flex items-center justify-center gap-2 text-sm font-semibold">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>Chính xác</span>
+                          </div>
+                          {typedResult.caseDiffers ? (
+                            <p className="mt-1 font-mono text-xs text-ink">
+                              Dạng chuẩn: {typedResult.expected}
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <div
+                          role="status"
+                          className="mx-auto max-w-lg space-y-2.5 rounded-2xl border border-again/35 bg-again-soft px-4 py-3 text-left"
+                        >
+                          <div className="flex items-center justify-center gap-2 text-sm font-semibold text-again">
+                            <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>Chưa chính xác</span>
+                          </div>
+                          <div className="space-y-1.5 rounded-xl border border-line bg-surface px-3 py-2.5 text-sm">
+                            <p className="break-words font-mono text-xs text-muted">
+                              <span className="font-sans font-medium">Bạn nhập: </span>
+                              <span className="text-ink">{typedResult.submitted}</span>
+                            </p>
+                            <p className="break-words font-mono text-sm leading-relaxed">
+                              <span className="font-sans text-xs font-medium text-muted">
+                                Đối chiếu:{' '}
+                              </span>
+                              {typedResult.diff.map((part, idx) => (
+                                <span key={idx} className={DIFF_CLASS[part.status]}>
+                                  {renderDiffText(part.text, part.status)}
+                                  {DIFF_SR_LABEL[part.status] ? (
+                                    <span className="sr-only">{DIFF_SR_LABEL[part.status]}</span>
+                                  ) : null}
+                                </span>
+                              ))}
+                            </p>
+                            <p className="break-words font-mono text-xs text-muted">
+                              <span className="font-sans font-medium">Đáp án: </span>
+                              <span className="font-serif text-sm font-semibold text-ink">
+                                {typedResult.expected}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+                      )
+                    ) : null}
+
                     {/* Core reveal block */}
                     <div className="space-y-1.5 text-center">
-                      {effectiveMode !== 'standard' ? (
+                      {effectiveView !== 'standard' ? (
                         <div className="flex flex-col items-center">
                           <p className="font-serif text-2xl font-semibold text-accent sm:text-3xl">
                             {currentCard.term}
@@ -551,7 +828,7 @@ export function StudySession({
                         </div>
                       ) : null}
 
-                      {effectiveMode === 'standard' || effectiveMode === 'cloze' ? (
+                      {effectiveView === 'standard' || effectiveView === 'cloze' ? (
                         <>
                           <p className="text-xl font-semibold text-ink sm:text-2xl">
                             {currentCard.meaningVi}
@@ -576,7 +853,7 @@ export function StudySession({
                         </div>
                       ) : null}
 
-                      {currentCard.example && effectiveMode !== 'cloze' ? (
+                      {currentCard.example && effectiveView !== 'cloze' ? (
                         <div>
                           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
                             Ví dụ ngữ cảnh
@@ -667,17 +944,19 @@ export function StudySession({
 
           {/* Reveal / Rating controls */}
           {!revealed ? (
-            <Button
-              size="lg"
-              className="w-full h-12 text-base"
-              onClick={() => setRevealed(true)}
-            >
-              <Eye className="h-4 w-4" aria-hidden="true" />
-              <span>Hiện đáp án</span>
-              <span className="ml-1 rounded border border-accent-contrast/35 px-1.5 py-0.5 font-mono text-[11px]">
-                Space
-              </span>
-            </Button>
+            effectiveView !== 'typed' ? (
+              <Button
+                size="lg"
+                className="w-full h-12 text-base"
+                onClick={() => setRevealed(true)}
+              >
+                <Eye className="h-4 w-4" aria-hidden="true" />
+                <span>Hiện đáp án</span>
+                <span className="ml-1 rounded border border-accent-contrast/35 px-1.5 py-0.5 font-mono text-[11px]">
+                  Space
+                </span>
+              </Button>
+            ) : null
           ) : (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {RATING_META.map((item) => (
@@ -704,11 +983,47 @@ export function StudySession({
 
           {/* Subtle keyboard hint */}
           <p className="text-center text-xs text-muted">
-            Phím tắt: <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">Space</kbd> hiện đáp án ·{' '}
-            <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">1–4</kbd> đánh giá ·{' '}
-            <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">A</kbd> phát âm ·{' '}
-            <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">Z</kbd> hoàn tác ·{' '}
-            <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">Esc</kbd> thoát
+            {effectiveView === 'typed' && !revealed ? (
+              <>
+                Phím tắt:{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  Enter
+                </kbd>{' '}
+                kiểm tra ·{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  Esc
+                </kbd>{' '}
+                thoát
+              </>
+            ) : (
+              <>
+                Phím tắt:{' '}
+                {!revealed ? (
+                  <>
+                    <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                      Space
+                    </kbd>{' '}
+                    hiện đáp án ·{' '}
+                  </>
+                ) : null}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  1–4
+                </kbd>{' '}
+                đánh giá ·{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  A
+                </kbd>{' '}
+                phát âm ·{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  Z
+                </kbd>{' '}
+                hoàn tác ·{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  Esc
+                </kbd>{' '}
+                thoát
+              </>
+            )}
           </p>
         </div>
       ) : (

@@ -26,9 +26,15 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
+import { CardFormModal } from '@/components/CardFormModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ReviewHeatmap } from '@/components/ReviewHeatmap';
-import type { DeckWithStats, StatsSummary } from '@/core/types';
+import type {
+  Card as LexiconCard,
+  CardContentInput,
+  DeckWithStats,
+  StatsSummary,
+} from '@/core/types';
 import { triggerDownloadFromUrl } from '@/utils/download';
 
 interface DeckDashboardProps {
@@ -40,6 +46,7 @@ interface DeckDashboardProps {
   onCreateDeck: (input: { name: string; description: string }) => Promise<DeckWithStats>;
   onUpdateDeck: (id: string, patch: { name?: string; description?: string }) => Promise<DeckWithStats>;
   onDeleteDeck: (id: string) => Promise<void>;
+  createCard: (input: CardContentInput & { deckId: string; suspended?: boolean }) => Promise<LexiconCard>;
   onToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
@@ -52,9 +59,12 @@ export function DeckDashboard({
   onCreateDeck,
   onUpdateDeck,
   onDeleteDeck,
+  createCard,
   onToast,
 }: DeckDashboardProps): React.JSX.Element {
   const [createOpen, setCreateOpen] = useState(false);
+  const [cardModalOpen, setCardModalOpen] = useState(false);
+  const [cardModalDeckId, setCardModalDeckId] = useState('');
   const [editingDeck, setEditingDeck] = useState<DeckWithStats | null>(null);
   const [deletingDeck, setDeletingDeck] = useState<DeckWithStats | null>(null);
   const [nameInput, setNameInput] = useState('');
@@ -86,6 +96,18 @@ export function DeckDashboard({
     setNameInput(deck.name);
     setDescInput(deck.description);
     setEditingDeck(deck);
+  }
+
+  function openCreateCardModal(deckId?: string): void {
+    setCardModalDeckId(deckId || decks[0]?.id || '');
+    setCardModalOpen(true);
+  }
+
+  async function handleSaveCard(
+    payload: CardContentInput & { deckId: string; suspended?: boolean },
+  ): Promise<void> {
+    await createCard(payload);
+    onToast(`Đã thêm thẻ "${payload.term}".`, 'success');
   }
 
   async function handleCreateSubmit(e: React.FormEvent): Promise<void> {
@@ -188,6 +210,15 @@ export function DeckDashboard({
           <Button variant="outline" size="sm" onClick={() => onOpenImport()}>
             <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
             <span>Nhập Excel</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={decks.length === 0}
+            onClick={() => openCreateCardModal()}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Thêm thẻ</span>
           </Button>
           <Button size="sm" onClick={openCreateDialog}>
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -304,6 +335,15 @@ export function DeckDashboard({
                       </div>
 
                       <div className="flex items-center gap-0.5 shrink-0">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => openCreateCardModal(deck.id)}
+                          aria-label={`Thêm thẻ vào bộ thẻ ${deck.name}`}
+                          title="Thêm thẻ"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
                         <Button
                           variant="ghost"
                           size="icon-sm"
@@ -475,6 +515,15 @@ export function DeckDashboard({
           </form>
         </DialogContent>
       </Dialog>
+
+      <CardFormModal
+        open={cardModalOpen}
+        decks={decks}
+        initialDeckId={cardModalDeckId}
+        editingCard={null}
+        onClose={() => setCardModalOpen(false)}
+        onSave={handleSaveCard}
+      />
 
       {/* Delete Confirmation */}
       <ConfirmDialog

@@ -69,6 +69,7 @@ function makeCard(overrides: Partial<Card> & { id: string }): Card {
   const now = new Date(2026, 5, 10, 10, 0, 0, 0).getTime();
   return {
     deckId: 'deck-a',
+    cardType: 'basic',
     term: `term-${overrides.id}`,
     ipa: '',
     pos: 'n.',

@@ -102,6 +102,7 @@ describe('excel import/export', () => {
       {
         id: 'existing-1',
         deckId: 'd1',
+        cardType: 'basic',
         term: 'ubiquitous',
         ipa: '/juːˈbɪk.wɪ.təs/',
         pos: 'adj.',
@@ -192,6 +193,7 @@ describe('excel import/export', () => {
     const card: Card = {
       id: 'c1',
       deckId: 'd1',
+      cardType: 'basic',
       term: 'salient',
       ipa: '/ˈseɪ.li.ənt/',
       pos: 'adj.',

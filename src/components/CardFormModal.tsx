@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeftRight, CreditCard, Keyboard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -12,6 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import {
   Select,
   SelectContent,
@@ -23,7 +25,15 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { FormulaBlock } from '@/components/MathText';
 import { splitTagsInput } from '@/core/cloze';
-import type { Card, CardContentInput, DeckWithStats } from '@/core/types';
+import type { Card, CardContentInput, CardType, DeckWithStats } from '@/core/types';
+import { CARD_TYPE_META } from '@/core/types';
+import { cn } from '@/lib/utils';
+
+const CARD_TYPE_ICONS: Record<CardType, React.ComponentType<{ className?: string }>> = {
+  basic: CreditCard,
+  reverse: ArrowLeftRight,
+  typed: Keyboard,
+};
 
 interface CardFormModalProps {
   open: boolean;
@@ -46,6 +56,7 @@ export function CardFormModal({
   onSave,
 }: CardFormModalProps): React.JSX.Element {
   const [deckId, setDeckId] = useState(initialDeckId);
+  const [cardType, setCardType] = useState<CardType>('basic');
   const [term, setTerm] = useState('');
   const [ipa, setIpa] = useState('');
   const [pos, setPos] = useState('');
@@ -61,12 +72,21 @@ export function CardFormModal({
   const [suspended, setSuspended] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const prevResetKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      prevResetKeyRef.current = null;
+      return;
+    }
+    const resetKey = editingCard ? editingCard.id : `new::${initialDeckId}`;
+    if (prevResetKeyRef.current === resetKey) return;
+    prevResetKeyRef.current = resetKey;
+
     setError('');
     if (editingCard) {
       setDeckId(editingCard.deckId);
+      setCardType(editingCard.cardType);
       setTerm(editingCard.term);
       setIpa(editingCard.ipa);
       setPos(editingCard.pos);
@@ -81,7 +101,8 @@ export function CardFormModal({
       setTagsText(editingCard.tags.join('; '));
       setSuspended(editingCard.suspended);
     } else {
-      setDeckId(initialDeckId || decks[0]?.id || '');
+      setDeckId(initialDeckId);
+      setCardType('basic');
       setTerm('');
       setIpa('');
       setPos('');
@@ -96,6 +117,11 @@ export function CardFormModal({
       setTagsText('');
       setSuspended(false);
     }
+  }, [open, editingCard, initialDeckId]);
+
+  useEffect(() => {
+    if (!open || editingCard || decks.length === 0) return;
+    setDeckId((prev) => prev || initialDeckId || decks[0]?.id || '');
   }, [open, editingCard, initialDeckId, decks]);
 
   async function handleSubmit(e: React.FormEvent): Promise<void> {
@@ -121,6 +147,7 @@ export function CardFormModal({
       await onSave(
         {
           deckId,
+          cardType,
           term: cleanTerm,
           ipa: ipa.trim(),
           pos: pos.trim(),
@@ -171,6 +198,46 @@ export function CardFormModal({
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <span id="card-type-label" className="block text-sm font-medium leading-none text-ink">
+                Loại thẻ *
+              </span>
+              <RadioGroup
+                value={cardType}
+                onValueChange={(value) => {
+                  if (value === 'basic' || value === 'reverse' || value === 'typed') {
+                    setCardType(value);
+                  }
+                }}
+                aria-labelledby="card-type-label"
+                className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+              >
+                {CARD_TYPE_META.map((opt) => {
+                  const Icon = CARD_TYPE_ICONS[opt.value];
+                  const active = cardType === opt.value;
+                  const optionId = `card-type-${opt.value}`;
+                  return (
+                    <label
+                      key={opt.value}
+                      htmlFor={optionId}
+                      className={cn(
+                        'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition-colors cursor-pointer',
+                        active
+                          ? 'border-accent bg-accent-soft text-accent font-medium'
+                          : 'border-line bg-surface text-ink hover:border-accent/40 hover:bg-subtle/50',
+                      )}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span className="leading-snug whitespace-normal">{opt.labelVi}</span>
+                      </span>
+                      <RadioGroupItem value={opt.value} id={optionId} className="shrink-0" />
+                    </label>
+                  );
+                })}
+              </RadioGroup>
             </div>
 
             <div className="space-y-1.5">

@@ -6,6 +6,7 @@ import type {
   CardContentInput,
   CardFieldKey,
   CardState,
+  CardType,
   Deck,
   PronunciationAccent,
   Rating,
@@ -36,6 +37,11 @@ const VALID_CARD_STATES: ReadonlySet<string> = new Set([
   'learning',
   'review',
   'relearning',
+]);
+export const VALID_CARD_TYPES: ReadonlySet<string> = new Set([
+  'basic',
+  'reverse',
+  'typed',
 ]);
 const VALID_RATINGS: ReadonlySet<number> = new Set([1, 2, 3, 4]);
 const VALID_ACCENTS: ReadonlySet<string> = new Set(['en-GB', 'en-US']);
@@ -239,6 +245,14 @@ export function validateCardCreate(
   const deckIdRes = validateId(raw['deckId'], 'Mã bộ thẻ');
   if (!deckIdRes.ok) return deckIdRes;
 
+  let cardType: CardType = 'basic';
+  if ('cardType' in raw && raw['cardType'] !== undefined) {
+    if (typeof raw['cardType'] !== 'string' || !VALID_CARD_TYPES.has(raw['cardType'])) {
+      return { ok: false, error: 'Loại thẻ không hợp lệ.' };
+    }
+    cardType = raw['cardType'] as CardType;
+  }
+
   const term = cleanText(raw['term'], MAX_CELL_LENGTH);
   if (!term) {
     return { ok: false, error: 'Vui lòng nhập thuật ngữ / cụm từ.' };
@@ -271,6 +285,7 @@ export function validateCardCreate(
     ok: true,
     value: {
       deckId: deckIdRes.value,
+      cardType,
       term,
       meaningVi,
       ipa: ipa.ok ? (ipa.value ?? '') : '',
@@ -303,6 +318,13 @@ export function validateCardUpdate(
     patch.deckId = deckIdRes.value;
     hasChange = true;
   }
+  if ('cardType' in raw && raw['cardType'] !== undefined) {
+    if (typeof raw['cardType'] !== 'string' || !VALID_CARD_TYPES.has(raw['cardType'])) {
+      return { ok: false, error: 'Loại thẻ không hợp lệ.' };
+    }
+    patch.cardType = raw['cardType'] as CardType;
+    hasChange = true;
+  }
   if ('term' in raw && raw['term'] !== undefined) {
     if (typeof raw['term'] !== 'string') {
       return { ok: false, error: 'Từ vựng phải là văn bản.' };
@@ -326,7 +348,7 @@ export function validateCardUpdate(
     hasChange = true;
   }
 
-  const optionalPairs: Array<[keyof Omit<CardContentInput, 'term' | 'meaningVi' | 'tags'>, string]> = [
+  const optionalPairs: Array<[keyof Omit<CardContentInput, 'cardType' | 'term' | 'meaningVi' | 'tags'>, string]> = [
     ['ipa', 'Phiên âm'],
     ['pos', 'Từ loại / Phân loại'],
     ['definitionEn', 'Định nghĩa tiếng Anh'],
@@ -706,12 +728,24 @@ export function validateAppState(
       repairedCount += 1;
       continue;
     }
+    const rawCardType = item['cardType'];
+    let cardType: CardType = 'basic';
+    if (rawCardType !== undefined) {
+      if (typeof rawCardType === 'string' && VALID_CARD_TYPES.has(rawCardType)) {
+        cardType = rawCardType as CardType;
+      } else if (strict) {
+        return { ok: false, error: `Loại thẻ của "${term}" không hợp lệ.` };
+      } else {
+        repairedCount += 1;
+      }
+    }
     const createdAt = item['createdAt'];
     const updatedAt = item['updatedAt'];
     cardIds.add(idRes.value);
     cards.push({
       id: idRes.value,
       deckId: deckIdRes.value,
+      cardType,
       term,
       ipa: cleanText(item['ipa'], MAX_CELL_LENGTH),
       pos: cleanText(item['pos'], MAX_CELL_LENGTH),

@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Eye,
   EyeOff,
+  Keyboard,
   Pencil,
   Plus,
   RotateCcw,
@@ -34,7 +36,15 @@ import {
 import { CardFormModal } from '@/components/CardFormModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { isLeech } from '@/core/srs';
-import type { Card, CardContentInput, CardFilters, CardState, DeckWithStats } from '@/core/types';
+import { CARD_TYPE_META } from '@/core/types';
+import type {
+  Card,
+  CardContentInput,
+  CardFilters,
+  CardState,
+  CardType,
+  DeckWithStats,
+} from '@/core/types';
 
 interface CardBrowserProps {
   decks: readonly DeckWithStats[];
@@ -57,6 +67,10 @@ const STATE_LABEL: Record<CardState, { text: string; variant: 'easy' | 'hard' | 
   review: { text: 'Ôn tập', variant: 'good' },
   relearning: { text: 'Học lại', variant: 'again' },
 };
+
+const CARD_TYPE_SHORT_LABEL = new Map<CardType, string>(
+  CARD_TYPE_META.map((meta) => [meta.value, meta.shortLabelVi]),
+);
 
 export function CardBrowser({
   decks,
@@ -318,6 +332,17 @@ export function CardBrowser({
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                         {card.ipa ? <span className="font-ipa">{card.ipa}</span> : null}
                         {card.pos ? <span className="italic">{card.pos}</span> : null}
+                        {card.cardType === 'reverse' ? (
+                          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                            <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
+                            <span>{CARD_TYPE_SHORT_LABEL.get('reverse')}</span>
+                          </Badge>
+                        ) : card.cardType === 'typed' ? (
+                          <Badge variant="easy" className="px-1.5 py-0 text-[10px]">
+                            <Keyboard className="h-3 w-3" aria-hidden="true" />
+                            <span>{CARD_TYPE_SHORT_LABEL.get('typed')}</span>
+                          </Badge>
+                        ) : null}
                         {card.formula ? (
                           <Badge variant="default" className="px-1.5 py-0 text-[10px]">
                             <Sigma className="h-3 w-3" aria-hidden="true" />

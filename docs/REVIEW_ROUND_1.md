@@ -238,3 +238,100 @@
 
 ##### `R1B-07` — Bổ sung unit test cho luồng optimistic theme trong `useLexiconApi`
 - Hiện có 13 file test trong `tests/`, nhưng chưa có bài test nào cho logic `updateSettings` optimistic / rollback / race / `restoreBackup` của `src/hooks/useLexiconApi.ts`. Nên tách state machine nhỏ (hoặc mock `fetch` + `documentElement`) để kiểm thử các kịch bản: mixed patch fail rollback đủ trường, response đến lệch thứ tự, `restoreBackup` thắng PATCH đang bay, và `prefers-reduced-motion` không gắn `theme-transitioning`.
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-24 (3 Loại Thẻ Đơn)
+
+- **Ngày thực hiện**: 2026-12-24 (working tree `git diff` + 3 file mới: `src/core/typed-answer.ts`, `supabase/migrations/20261224172000_add_card_type.sql`, `tests/typed-answer.test.ts`)
+- **Phạm vi**: Toàn bộ 20 file modified và 3 file untracked của tính năng **3 Loại Thẻ (`basic` / `reverse` / `typed`)** tạo lẻ & ôn tập.
+- **Phán quyết (Verdict)**: **`APPROVE`** *(không có lỗi `P0`/`P1`; đề xuất xử lý các mục `P2`/`P3` ở đợt hoàn thiện kế tiếp)*
+- **Thống kê phát hiện**: **P0: 0** · **P1: 0** · **P2: 5** · **P3: 4** (Tổng: 9 mục)
+
+### 1. Kết quả kiểm chứng (chỉ đọc)
+
+| Kiểm tra | Trạng thái | Ghi chú thực tế |
+|----------|------------|-----------------|
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (exit 0)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`). |
+| `npm test` (`vitest run`) | **PASS (exit 0)** | **15/15 test files, 120/120 tests passed** (2.69s), bao gồm `typed-answer.test.ts` (6), `VAL-05`, `REP-07`, `REP-08`, và mapper tests. |
+| Quét mẫu cấm & `src/core/` purity | **PASS** | 0 kết quả cho `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `eval(`, `new Function`, `window.confirm`, emoji surrogate pair; `src/core/*` không import React/DOM/`next/*`/`node:sqlite`. |
+| Đối chiếu schema SQLite ↔ Supabase ↔ Mappers | **PASS** | `20261224172000_add_card_type.sql` khớp 100% với `20261224000000_init_aeromech_schema.sql`, `supabase-mappers.ts`, `supabase-repository.ts` và `db.ts`/`repository.ts` (đủ 28 cột Postgres / 27 cột SQLite, CHECK `('basic','reverse','typed')`, `SECURITY INVOKER`, `search_path = ''`, `revoke`/`grant` cả 4 RPC). |
+| Bảo toàn `card_type` khi import `update` & backup cũ | **PASS** | `mergeCardContent()` (`src/core/excel.ts:739-778`) giữ nguyên `base.cardType`; `commit_import_tx` dùng `coalesce(nullif(u->>'cardType', ''), target.card_type)`; SQLite `commitImport` ghi lại `card.cardType`. `validateAppState()` mặc định `'basic'` khi v1 backup thiếu `cardType` và từ chối giá trị sai ở chế độ `strict: true`. |
+| Migration SQLite cũ (`migrateLegacySchema`) | **PASS** | `src/server/db.ts:109-121` thêm an toàn cả `formula` và/hoặc `card_type` khi thiếu; đã kiểm chứng trường hợp thiếu đồng thời cả hai bằng `REP-08`. |
+| Chống lộ đáp án (`reverse` / `cloze` / `typed`) | **PASS** | Nút loa (`StudySession.tsx:562`) và phím `A` (`StudySession.tsx:369`) đều chặn khi `effectiveView !== 'standard' && !revealed`. `formula`, `example`, `collocations`, `notes`, `aria-label` không lộ `term` trước khi mở đáp án. |
+| Độ tương phản WCAG các cặp màu đánh giá/diff | **PASS** | Đã tính trực tiếp: Light `5.91:1 – 7.13:1`, Dark `8.30:1 – 11.72:1` (tất cả đều vượt xa ngưỡng AA 4.5:1). |
+| Probe biên `src/core/typed-answer.ts` (Node ESM) | **Ghi nhận** | NFC/NFD tiếng Việt, surrogate pair (`👍`, `🚀`, `𝐀`), `Ω→Ω`, `\u00A0` khoảng trắng không ngắt và chuỗi `> 200` ký tự (`MAX_DP_CELLS = 40_000`) chạy đúng và không treo; phát hiện lỗi tách dấu tổ hợp không ghép trước (`R1C-03`) và lưu ý nhỏ `İ` (`R1C-07`). |
+
+### 2. Danh sách phát hiện (`R1C-*`)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (0)
+*Không phát hiện lỗi P1.*
+
+#### P2 — Minor (5)
+
+##### `R1C-01` — `CardFormModal` reset toàn bộ dữ liệu đang nhập khi `decks` đổi tham chiếu (lỗi nền dễ lộ khi thoát `StudySession`)
+- **Vị trí**: `src/components/CardFormModal.tsx:76-111` (liên quan `src/components/LexiconApp.tsx:41,52`).
+- **Tái hiện & tác động**: Thoát màn hình học (`handleExitStudy` gọi nền `void api.refreshBootstrap().catch(() => {})` không await), bấm ngay `+` trên bộ thẻ hoặc **Thêm thẻ**, chọn `Nhập chính xác từ` và gõ dở `term`/`meaningVi`. Khi `refreshBootstrap()` trả về, `api.decks` có mảng mới khiến `useEffect([open, editingCard, initialDeckId, decks])` chạy lại và **xóa trắng toàn bộ form + đặt lại `cardType` về `'basic'`**.
+- **Cách khắc phục đề xuất**: Loại `decks` khỏi dependency của `useEffect` reset form (hoặc chỉ reset khi `open` chuyển từ `false → true` / đổi `editingCard?.id`), và dùng một effect riêng chỉ gán fallback `decks[0]?.id` nếu `deckId` hiện tại đang rỗng.
+
+##### `R1C-02` — Mâu thuẫn phím tắt `Esc` / `Enter` trong chế độ `Gõ từ` (`typed`)
+- **Vị trí**: `src/components/StudySession.tsx:351-352, 364-368, 381-385, 941-952`.
+- **Mô tả & tác động**:
+  1. Ô `<Input>` tự động được focus khi vào thẻ `typed`, và dòng gợi ý ngay phía dưới ghi `Phím tắt: Enter kiểm tra · Esc thoát`. Tuy nhiên `if (isTypingTarget(e.target)) return;` chạy trước nhánh `key === 'escape'`, nên nhấn `Esc` trong ô nhập **không có tác dụng**.
+  2. Nếu người dùng bấm ra nền thẻ (mất focus khỏi `<Input>`) sau khi đã gõ đáp án rồi nhấn `Enter`, nhánh dòng `381-385` gọi thẳng `setRevealed(true)` làm mất kết quả đối chiếu (`typedResult = null`) thay vì chấm điểm đáp án đã nhập.
+- **Cách khắc phục đề xuất**: Cho phép `Esc` (khi không có `[role="dialog"], [role="alertdialog"]`) blur ô nhập (lần 1) hoặc thoát phiên học nếu ô trống (lần 2) — hoặc cập nhật dòng gợi ý cho chính xác; và ở nhánh `key === 'enter'` khi `effectiveView === 'typed' && !revealed && typedInput.trim().length > 0`, gọi `checkTypedAnswer(typedInput, currentCard.term)` trước khi đặt `revealed = true`.
+
+##### `R1C-03` — `checkTypedAnswer` tách theo code point (`Array.from`) làm rời dấu tổ hợp không ghép trước
+- **Vị trí**: `src/core/typed-answer.ts:138-140` và render `src/components/StudySession.tsx:752-759`.
+- **Bằng chứng tái hiện (Node probe)**:
+  - `checkTypedAnswer('v', 'v\u0307')` → `[{ text: 'v', status: 'match' }, { text: '\u0307', status: 'missing' }]`
+  - `checkTypedAnswer('\u03C1\u0304', '\u03C1')` → `[{ text: 'ρ', status: 'match' }, { text: '\u0304', status: 'extra' }]`
+  - `checkTypedAnswer('p\u0304', 'p\u0302')` → `[{ text: 'p', status: 'match' }, { text: '\u0304', status: 'wrong' }, { text: '\u0302', status: 'missing' }]`
+- **Tác động**: Với ký hiệu kỹ thuật có dấu chấm đạo hàm / gạch ngang trung bình không có dạng dựng sẵn NFC (như `v̇`, `ρ̄`, `p̄`), dấu tổ hợp bị tách sang một thẻ `<span>` riêng làm vỡ hình dạng glyph và khó đọc với trình đọc màn hình.
+- **Cách khắc phục đề xuất**: Tách chuỗi thành grapheme cluster bằng `Intl.Segmenter(undefined, { granularity: 'grapheme' })` (fallback sang `Array.from` nếu runtime thiếu `Intl.Segmenter`).
+
+##### `R1C-04` — `CardFormModal`: nhãn `Label` thiếu `htmlFor` và nhãn `"Nhập chính xác từ"` sát ngưỡng bị cắt `truncate` ở breakpoint `sm:`
+- **Vị trí**: `src/components/CardFormModal.tsx:189-221`.
+- **Mô tả**:
+  1. `<Label id="card-type-label">` sinh thẻ `<label>` không có `htmlFor` (nên dùng `<span>`/`<p>` hoặc `<fieldset>`/`<legend>` cho nhóm `RadioGroup`).
+  2. Trong `sm:grid-cols-3` của `DialogContent max-w-2xl`, mỗi ô có khoảng `~128px` cho chữ ở `14px`, khiến chuỗi `"Nhập chính xác từ"` rất dễ bị cắt thành `"Nhập chính xác t..."` quanh mốc `640px`. (Trên mobile `375px`, `grid-cols-1` hiển thị gọn và không tràn ngang.)
+- **Cách khắc phục đề xuất**: Dùng `<span id="card-type-label">` (hoặc `<fieldset>` + `<legend>`), giảm `truncate` thành `leading-tight` (hoặc dùng `opt.shortLabelVi` / `text-xs sm:text-[13px]` khi chật).
+
+##### `R1C-05` — Thiếu kiểm thử bảo toàn `cardType` trong `commitImport` (`strategy: 'update'`) và các biên Unicode
+- **Vị trí**: `tests/repository.test.ts` (sau `REP-08`) và `tests/typed-answer.test.ts`.
+- **Mô tả**:
+  - Chưa có bài test gọi `repo.commitImport()` với `strategy: 'update'` lên thẻ đang có `cardType: 'typed'` hoặc `'reverse'` để xác nhận khóa không bị ghi đè về `'basic'`.
+  - `tests/typed-answer.test.ts` chưa kiểm tra các ca: dấu tổ hợp không ghép trước (`v\u0307`, `ρ\u0304`), dấu nháy cong `’` (`\u2019`), cả hai chuỗi đều chỉ có khoảng trắng (`'   '` vs `'  '`), và khác biệt mở rộng độ dài của `toLowerCase()` (`'İx'` vs `'i\u0307y'`).
+- **Cách khắc phục đề xuất**: Bổ sung 1 test `REP-09` cho `commitImport` (`update` bảo toàn `cardType`) và mở rộng `typed-answer.test.ts`.
+
+#### P3 — Suggestion (4)
+
+##### `R1C-06` — Hiển thị dấu cách sai/dư/thiếu và giới hạn `maxLength` cho ô nhập `typed`
+- **Vị trí**: `src/components/StudySession.tsx:70-74, 633-642, 752-759`.
+- Khi `part.text === ' '` có `status: 'wrong' | 'extra' | 'missing'` (ví dụ `skin friction` vs `skin-friction`), dấu gạch ngang trên khoảng trắng rất mảnh khó nhận biết — có thể thêm `whitespace-pre-wrap` hoặc hiển thị ký hiệu `␣` kèm `.sr-only` `"khoảng trắng"`. Đồng thời cân nhắc gắn `maxLength={MAX_CELL_LENGTH}` (`2000`) lên `<Input>` ở dòng `633` để hạn chế cấp phát chuỗi lớn khi người dùng dán nhầm.
+
+##### `R1C-07` — Nhất quán `toLowerCase()` giữa `isExact` và diff; cân nhắc dấu nháy cong `’` trên bàn phím di động
+- **Vị trí**: `src/core/typed-answer.ts:34-36, 127-130`.
+- `isExact` so sánh `.toLowerCase()` toàn chuỗi, trong khi `charsEqualIgnoreCase` so từng code point nên cặp như `'İx'` vs `'i\u0307y'` cho diff đánh sai `'İ'` và thiếu `'i\u0307'` dù chúng bằng nhau khi `.toLowerCase()`. Ngoài ra, `’` (`\u2019`) bị chấm sai với `'` (đúng hợp đồng `TYPED-04`, nhưng trên bàn phím iOS/mobile hay tự chuyển nháy thẳng thành nháy cong — có thể giữ strict hoặc ghi chú nhỏ nếu người dùng gặp phiền).
+
+##### `R1C-08` — Đồng bộ nhãn `CARD_TYPE_META`, nhắc phím sau reveal và bảo toàn `cardType` khi xuất/nhập Excel
+- **Vị trí**: `src/components/CardBrowser.tsx:323-333`, `src/components/StudySession.tsx:953-975`, `src/core/excel.ts:854`.
+- `CardBrowser` nên tái sử dụng `CARD_TYPE_META` thay vì ghi cứng `'Ngược'`/`'Gõ từ'`; có thể cân nhắc thêm bộ lọc theo `cardType` ở phiên bản sau.
+- Ở `StudySession.tsx:953-975`, sau khi đã lật đáp án ở thẻ `typed`, dòng gợi ý phím vẫn hiển thị `Space hiện đáp án` (chỉ cần nhắc `1–4`, `A`, `Z`, `Esc` khi `revealed === true`).
+- `exportDeckToXlsxBytes` không xuất cột `cardType`, nên nếu xuất bộ thẻ có thẻ `reverse`/`typed` ra `.xlsx` rồi nhập lại vào bộ thẻ mới thì chúng sẽ trở về `'basic'` (chấp nhận được với phạm vi "tạo lẻ 3 loại thẻ", đáng cân nhắc bổ sung cột tùy chọn ở đợt sau).
+
+##### `R1C-09` — Tinh chỉnh nhỏ về độ gọn mã và bố cục di động
+- **Vị trí**: `src/components/StudySession.tsx:241-244, 418-446`, `src/components/DeckDashboard.tsx:332-369`.
+- `StudySession` đang xóa `typedInput`/`typedResult`/`typedHint` ở cả `resetCardTransientState()` lẫn `useEffect([currentCardId, effectiveView])` — an toàn nhưng hơi lặp (chỉ cần giữ 1 nơi rõ ràng hoặc giữ effect khi `effectiveView` đổi do fallback `canCloze`).
+- `tablist` chọn chế độ học chưa hỗ trợ mũi tên trái/phải roving tabindex (hành vi có sẵn từ trước).
+- Hàng tiêu đề thẻ deck trong `DeckDashboard` nay có 4 nút icon (`+`, Xuất, Sửa, Xóa) nên ở `375px` chỉ còn `~155px` cho tên bộ thẻ (tự xuống dòng không tràn, ổn định).
+
+### 3. Ghi chú xác minh luồng `DeckDashboard` tạo thẻ lẻ
+- Khi có `0` bộ thẻ: nút **Thêm thẻ** ở toolbar bị vô hiệu hóa (`disabled={decks.length === 0}`, `DeckDashboard.tsx:214-217`), không có nút `+` nào hiện ra.
+- Khi bấm `+` trên một bộ thẻ: mở `CardFormModal` chọn sẵn `deckId` của bộ đó (`DeckDashboard.tsx:100-103, 333-342`).
+- Khi lưu thành công: `createCard` gọi `POST /api/cards` rồi `await refreshBootstrap()` (`useLexiconApi.ts:397-409`), cập nhật ngay thống kê deck và ribbon trên cùng.
+- Khi API trả lỗi: `handleSubmit` trong `CardFormModal.tsx:148-156` giữ modal mở và hiển thị lỗi tiếng Việt rõ ràng.

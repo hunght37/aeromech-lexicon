@@ -324,3 +324,105 @@ All ratios computed directly from `src/app/globals.css` hex tokens using standar
 ### 4. Bước tiếp theo đề xuất
 
 Một lượt sửa ngắn gọn cho **`R2B-01`–`R2B-04`** (mỗi mục ~5–15 dòng trong `src/core/theme-queue.ts` và `src/hooks/useLexiconApi.ts`, cộng test biên trong `tests/theme-queue.test.ts`, tùy chọn xử lý thêm `R2B-05`–`R2B-07`), sau đó chạy lại `npm run typecheck`, `npm test`, và `npm run build`.
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-24 (3 Loại Thẻ Đơn)
+
+- **Ngày thực hiện**: 2026-12-24 (kiểm chứng đối kháng `git diff` + 3 file mới: `src/core/typed-answer.ts`, `supabase/migrations/20261224172000_add_card_type.sql`, `tests/typed-answer.test.ts`)
+- **Phạm vi**: Toàn bộ 20 file modified và 3 file untracked của tính năng **3 Loại Thẻ (`basic` / `reverse` / `typed`)** tạo lẻ & ôn tập.
+- **Phán quyết (Verdict)**: **`CHANGES_REQUESTED`** *(0 P0 · 0 P1 · 2 P2 · 3 P3 — mọi kiểm tra bảo mật, SQLite/Supabase migration, WCAG contrast và grapheme diff đều đạt tốt; chỉ còn 2 bản vá rất gọn trong `StudySession.tsx` cho IME `Escape`/`Enter` và khoảng trắng `sr-only` trước khi chốt.)*
+- **Thống kê phát hiện**: **P0: 0** · **P1: 0** · **P2: 2** · **P3: 3** (Tổng: 5 mục)
+
+> Không chỉnh sửa bất kỳ tệp nào trong `src/`, `tests/`, `public/`, `package.json`, `supabase/`, `AGENTS.md`, `docs/REVIEW_ROUND_1.md`, `CHANGELOG.md` hay `changes/`.
+
+### 1. Kết quả kiểm chứng (chỉ đọc)
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (`TYPECHECK_EXIT=0`)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`). |
+| `npm test` (`vitest run`) | **PASS (`TEST_EXIT=0`)** | **15/15 test files, 123/123 tests passed** (`1.48s`), gồm `typed-answer.test.ts` (8), `validation.test.ts` `VAL-05`, `repository.test.ts` `REP-07..09`, và `supabase-helpers.test.ts`. |
+| Quét mẫu cấm (18 file modified/added) | **PASS (0 hits)** | 0 kết quả cho `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `.innerHTML`, `.outerHTML`, `eval(`, `new Function`, `window.confirm`, emoji `\p{Extended_Pictographic}`, `console.*`. |
+| Đối chiếu SQL migration `20261224172000_add_card_type.sql` | **PASS** | Đủ 28 cột `public.cards` ở cả 4 RPC (`ensure_seeded_tx`, `commit_import_tx`, `restore_backup_tx`, `reset_seed_tx`); `check (card_type in ('basic', 'reverse', 'typed'))`; `commit_import_tx` dùng `coalesce(nullif(u->>'cardType', ''), target.card_type)` giữ nguyên `card_type` khi `null`/`''`/thiếu khóa; `restore_backup_tx` mặc định `'basic'` với backup cũ; `security invoker`, `set search_path = ''`, `revoke`/`grant` khớp đủ chữ ký hàm; `apply_review_tx`/`undo_latest_review_tx` không ghi đè `card_type` (`to_jsonb(v_card)` tự trả kèm cột mới). |
+| Đối chiếu read/write paths SQLite & Supabase | **PASS** | `Select-String` xác nhận mọi truy vấn `cards` ở `src/server/repository.ts` và `src/server/supabase-repository.ts` đều đi qua `mapCardRow`/`mapPgCardRow` và `toRpcCardPayload`/`toRpcUpdateCardPayload` / `card_type`. Chuyển `'typed' → 'basic'` khi sửa thẻ hoạt động đúng và bền vững sau reload. |
+| Probe đối kháng `src/core/typed-answer.ts` (in-memory qua `esbuild`) | **Ghi nhận** | `İ`/`i\u0307` (cả 2 chiều), tổ hợp dấu lệch thứ tự CCC (`a\u0323\u0302` vs `a\u0302\u0323`), CRLF/tab, emoji ZWJ (`👨‍🚀`), chuỗi 2000 ký tự (`1.35ms`, fallback tuyến tính), `m=10, n=1999` (`1.99ms`), `m=1, n=2000` (`0.75ms`), `normalizeTypedAnswer` 50k khoảng trắng (`0.16ms`, không ReDoS) đều đạt. Phát hiện 2 biên nhỏ (`R2C-03`): chữ Hy Lạp final sigma `'ΟΣ x'` vs `'ος y'` và ký tự ẩn `\u200B`/`\u00AD`. |
+| Kiểm tra độ tương phản WCAG 2.1 (tính trực tiếp) | **PASS** | **Light**: diff match `7.13:1`, wrong/extra `5.91:1`, missing `6.84:1`, banner exact `6.81:1` (`caseDiffers` ink `16.16:1`), `typedHint` `7.09:1`, badge `Ngược` `14.35:1`, badge `Gõ từ` `6.16:1`, cardType active `10.04:1`. **Dark**: diff match `11.72:1`, wrong/extra `8.30:1`, missing `9.59:1`, banner exact `10.27:1` (`caseDiffers` `13.16:1`), `typedHint` `11.41:1`, badge `Ngược` `13.13:1`, badge `Gõ từ` `8.47:1`, cardType active `6.24:1`. Tất cả đều vượt ngưỡng AA `4.5:1`. |
+| Kiểm tra bố cục `375px` & `sm:640px` | **PASS** | `CardFormModal`: ở `sm:640px`, mỗi ô `sm:grid-cols-3` có `~181px` (`~109px` vùng chữ) với `leading-snug whitespace-normal`, không còn `truncate`. `StudySession`: thanh 4 tab `~272px` ≤ `343px`, nút `Hoàn tác` tự xuống dòng gọn. `DeckDashboard`: 5 nút toolbar có `flex-wrap`, không tràn ngang *(nhưng xếp 2–3 hàng trên mobile, xem `R2C-05`)*. |
+
+---
+
+### 2. Lens A — Bảng xác minh bản vá Round 1 (`R1C-01..R1C-09`)
+
+| ID | Mức độ | Trạng thái | Bằng chứng code / test |
+|----|--------|------------|------------------------|
+| `R1C-01` | P2 | **VERIFIED FIXED** | `src/components/CardFormModal.tsx:76-127` dùng `prevResetKeyRef` (`${editingCard?.id ?? 'new'}::${initialDeckId}`), bỏ `decks` khỏi dependency của effect reset và tách effect riêng chỉ gán fallback `deckId` khi rỗng. *(Còn ca biên nhỏ khi `initialDeckId` tự đổi lúc modal đang mở — theo dõi ở `R2C-04`.)* |
+| `R1C-02` | P2 | **PARTIALLY FIXED** | `src/components/StudySession.tsx:355-360` đã đưa `Escape` lên trên `isTypingTarget` (giữ guard `[role="dialog"], [role="alertdialog"]`), và `lines 387-395` gọi `submitTypedAnswer()` khi nhấn `Enter` ngoài `<Input>` với `typedInput.trim().length > 0`. **Còn mở**: thiếu guard `e.isComposing` / `keyCode === 229` (bộ gõ tiếng Việt/IME bấm `Esc` hủy chữ đang gõ sẽ thoát phiên học), thiếu `[role="listbox"]`, và `Enter` ngoài `<Input>` lúc ô rỗng không hiện `typedHint` (xem **`R2C-02`**). |
+| `R1C-03` | P2 | **VERIFIED FIXED** | `src/core/typed-answer.ts:17-27, 146-147` dùng `Intl.Segmenter(undefined, { granularity: 'grapheme' })` (fallback `Array.from`). `tests/typed-answer.test.ts` `TYPED-07` (`v\u0307`, `ρ\u0304`, `p\u0304` vs `p\u0302`) và probe emoji ZWJ đều PASS. |
+| `R1C-04` | P2 | **VERIFIED FIXED** | `src/components/CardFormModal.tsx:194-228` đổi sang `<span id="card-type-label">` + `aria-labelledby="card-type-label"` trên `RadioGroup`, bỏ `truncate` thay bằng `leading-snug whitespace-normal`. |
+| `R1C-05` | P2 | **VERIFIED FIXED** | `tests/repository.test.ts:238-285` thêm `REP-09` kiểm chứng `commitImport` (`strategy: 'update'`) giữ nguyên `cardType` `'typed'`/`'reverse'` và thẻ mới mặc định `'basic'`. `tests/typed-answer.test.ts:105-143` thêm `TYPED-07` và `TYPED-08`. |
+| `R1C-06` | P3 | **PARTIALLY FIXED** | `src/components/StudySession.tsx:86-102, 682` đã thêm ký hiệu `␣` (`aria-hidden="true"`) và `maxLength={MAX_CELL_LENGTH}` trên `<Input>`. **Còn mở**: `<span className="sr-only">khoảng trắng</span>` thiếu khoảng trắng bao quanh nên trình đọc màn hình đọc dính chữ (xem **`R2C-01`**). |
+| `R1C-07` | P3 | **PARTIALLY FIXED** | Nhờ `Intl.Segmenter`, cặp `'İx'` vs `'i\u0307y'` (và chiều ngược `'i\u0307x'` vs `'İy'`) đã khớp `'İ'`/`'i\u0307'` nhất quán (`TYPED-08` PASS). Dấu nháy cong `’` giữ strict theo hợp đồng `TYPED-04`. **Còn biên nhỏ**: chữ Hy Lạp final sigma `'ΟΣ x'` vs `'ος y'` (xem **`R2C-03`**). |
+| `R1C-08` | P3 | **PARTIALLY FIXED** | `src/components/CardBrowser.tsx:73-75, 323-331` đã tái sử dụng `CARD_TYPE_META` (`CARD_TYPE_SHORT_LABEL`), và `src/components/StudySession.tsx:969-992` đã ẩn `Space hiện đáp án` sau reveal. **Còn mở**: `StudySession.tsx:557-578` vẫn ghi cứng `'Ngược'`/`'Gõ từ'`/`'Tiêu chuẩn'`; `exportDeckToXlsxBytes` chưa xuất cột `cardType` (chấp nhận được với phạm vi tạo thẻ lẻ). |
+| `R1C-09` | P3 | **DEFERRED / OPEN** | Còn giữ nguyên: reset kép ở `StudySession.tsx:212-218` và `255-259`, `tablist` chưa hỗ trợ mũi tên trái/phải roving tabindex, và hàng tiêu đề bộ thẻ trong `DeckDashboard` có 4 nút icon (không tràn ngang tại `375px`). |
+
+---
+
+### 3. Lens B — Phát hiện mới vòng 2 (`R2C-*`)
+
+| ID | Mức độ | Khu vực | Vị trí | Tóm tắt |
+|----|--------|---------|--------|---------|
+| `R2C-01` | **P2** | A11y / Screen Reader | `src/components/StudySession.tsx:86-101` | `<span className="sr-only">khoảng trắng</span>` thiếu dấu cách bao quanh khiến trình đọc màn hình đọc dính liền với ký tự/từ kề bên. |
+| `R2C-02` | **P2** | Keyboard / IME | `src/components/StudySession.tsx:351-396` | Thiếu guard `e.isComposing` / `keyCode === 229` (bấm `Esc` hủy gõ Telex/IME sẽ thoát phiên học), thiếu guard `[role="listbox"]`, và `Enter` ngoài `<Input>` khi ô rỗng chưa hiện `typedHint`. |
+| `R2C-03` | **P3** | Unicode / Diff | `src/core/typed-answer.ts:30-32, 44-46, 134` | Lệch xử lý chữ Hy Lạp final sigma (`'ΟΣ x'` vs `'ος y'`); ký tự điều khiển vô hình (`\u200B`, `\u00AD`) dán từ PDF không được lọc hoặc hiển thị ký hiệu cảnh báo trong diff. |
+| `R2C-04` | **P3** | Modal State | `src/components/CardFormModal.tsx:82-84`, `src/components/CardBrowser.tsx:446` | `resetKey` vẫn chứa `initialDeckId` nên có thể reset form khi `decks[0]` thay đổi lúc modal đang mở trên `CardBrowser` (`deckFilter === 'all'`), kể cả khi đang sửa thẻ. |
+| `R2C-05` | **P3** | UX / Consistency | `src/components/DeckDashboard.tsx:189-225`, `src/components/StudySession.tsx:557-578, 734, 771` | 5 nút toolbar `DeckDashboard` xếp 2–3 hàng ở `375px`; `StudySession` ghi cứng nhãn loại thẻ thay vì dùng `CARD_TYPE_META`; khi gõ sai, `currentCard.term` hiển thị lặp lại liên tiếp (`Đáp án:` + heading serif). |
+
+#### Chi tiết tái hiện & cách sửa
+
+##### `R2C-01` [P2] — `renderDiffText()` làm dính chữ khi đọc bằng trình đọc màn hình
+- **Vị trí**: `src/components/StudySession.tsx:86-101`.
+- **Tái hiện**:
+  - `text = 'a b'`, `status = 'wrong'` → DOM xuất `a<span aria-hidden="true">␣</span><span class="sr-only">khoảng trắng</span>b<span class="sr-only"> (sai) </span>` → screen reader đọc **`"akhoảng trắngb (sai) "`**.
+  - `checkTypedAnswer('skin friction', 'skin-friction')` → screen reader đọc **`"skinkhoảng trắng (sai) - (thiếu) friction"`**.
+- **Cách khắc phục**: Thêm khoảng trắng đầu/cuối bên trong `<span className="sr-only"> khoảng trắng </span>` (dòng `96`) để tách rõ khỏi ký tự/từ liền kề (đồng bộ với `DIFF_SR_LABEL` ở dòng `79-82`).
+
+##### `R2C-02` [P2] — `onKeyDown` thiếu kiểm tra `e.isComposing` (bộ gõ IME/Telex) & `[role="listbox"]`
+- **Vị trí**: `src/components/StudySession.tsx:351-396`.
+- **Tái hiện & tác động**:
+  1. Ở thẻ `typed`, người dùng bật bộ gõ IME/Telex/CJK và đang ở giữa chuỗi tổ hợp phím trong `<Input>`. Bấm `Escape` để hủy tổ hợp IME sẽ kích hoạt dòng `355-360` và **thoát ngay khỏi phiên học** (tương tự `Enter`/`Space`/`1-4`/`A`/`Z` cũng chưa kiểm tra `e.isComposing`).
+  2. Dòng `351` chỉ chặn `[role="dialog"], [role="alertdialog"]`; nếu sau này thêm `<Select>`/dropdown (`[role="listbox"]`) trong phiên học, bấm `Escape` đóng dropdown sẽ đồng thời thoát cả phiên học.
+  3. Nhấn `Enter` khi focus ở `document.body` trên thẻ `typed` với ô nhập rỗng (`lines 389-394`) không làm gì cả, khác với nhấn `Enter` trong `<Input>` hoặc bấm `Kiểm tra` (vốn hiển thị `typedHint` và focus ô nhập).
+- **Cách khắc phục**:
+  1. Thêm `if (e.isComposing || e.keyCode === 229) return;` ngay đầu `onKeyDown` (sau check `dialog`/`alertdialog`, hoặc kèm `[role="listbox"]`).
+  2. Trong nhánh `effectiveView === 'typed'`, gọi `submitTypedAnswer()` khi `key === 'enter'` kể cả khi `typedInput.trim().length === 0` (giữ `isInteractiveControl(e.target)` phía trên để không chặn nút `Hiện đáp án`).
+
+##### `R2C-03` [P3] — Greek final sigma (`ΟΣ` vs `ος`) & ký tự ẩn (`\u200B`, `\u00AD`)
+- **Vị trí**: `src/core/typed-answer.ts:30-32, 44-46, 134`.
+- **Bằng chứng thực nghiệm (Node probe)**:
+  - `checkTypedAnswer('ΟΣ', 'ος')` → `isExact: true, caseDiffers: true`.
+  - `checkTypedAnswer('ΟΣ x', 'ος y')` → `[{ text: 'Ο', status: 'match' }, { text: 'Σ', status: 'wrong' }, { text: 'ς', status: 'missing' }, { text: ' ', status: 'match' }, { text: 'x', status: 'wrong' }, { text: 'y', status: 'missing' }]` (do `'Σ'.toLowerCase() === 'σ' !== 'ς'`).
+  - `checkTypedAnswer('lift\u200Bforce', 'lift force')` → đánh dấu `wrong: '\u200B'` (một ô đỏ trống rỗng không nhìn thấy) và `missing: ' '`. Tương tự với soft hyphen `\u00AD` khi copy từ PDF/tài liệu kỹ thuật.
+- **Cách khắc phục**: Cân nhắc loại bỏ `[\u200B-\u200D\uFEFF\u00AD]` (chỉ với ký tự định dạng vô hình, thận trọng không phá ZWJ emoji nếu cần) trong `normalizeTypedAnswer`, hoặc hiển thị nhãn rõ trong `renderDiffText`; với Greek final sigma có thể so sánh `a.toLowerCase()` sau khi chuẩn hóa `ς → σ` nếu muốn đồng nhất hoàn toàn với `isExact` (cũng có thể bổ sung case test tương ứng).
+
+##### `R2C-04` [P3] — `CardFormModal` `resetKey` vẫn nhạy với `initialDeckId` đổi trong lúc mở
+- **Vị trí**: `src/components/CardFormModal.tsx:82-84` và `src/components/CardBrowser.tsx:446`.
+- **Tái hiện**: Mở modal tạo/sửa thẻ từ `CardBrowser` khi `deckFilter === 'all'`. `initialDeckId` được tính động từ `decks[0]?.id ?? ''`. Nếu một đợt `refreshBootstrap()` nền làm đổi thứ tự hoặc xóa `decks[0]`, `resetKey` đổi và xóa dữ liệu đang gõ dở (kể cả khi `editingCard !== null`, vốn bỏ qua `initialDeckId`).
+- **Cách khắc phục**: Khi `editingCard !== null`, đặt `resetKey = editingCard.id`; khi tạo mới, chỉ reset khi `open` chuyển `false → true` (hoặc giữ `prevOpenRef` thay vì reset khi `initialDeckId` đổi giữa phiên nhập).
+
+##### `R2C-05` [P3] — Tinh chỉnh UX di động `DeckDashboard` & đồng bộ hiển thị `StudySession`
+- **Vị trí**: `src/components/DeckDashboard.tsx:189-225`, `src/components/StudySession.tsx:557-578, 734, 771`.
+- **Chi tiết**:
+  - Trên `375px`, 5 nút toolbar ở `DeckDashboard` (`Template hướng dẫn`, `File Excel mẫu`, `Nhập Excel`, `Thêm thẻ`, `Tạo bộ thẻ`) wrap an toàn không tràn ngang nhưng chiếm 2–3 hàng phía trên ribbon thống kê; có thể nhóm 2 nút tải file mẫu gọn hơn trên `< sm` nếu muốn ưu tiên hiển thị nhanh.
+  - `StudySession.tsx:557-578` vẫn ghi cứng `'Ngược'` / `'Gõ từ'` / `'Tiêu chuẩn'` — nên tái sử dụng `CARD_TYPE_META` giống `CardBrowser.tsx`.
+  - Khi gõ sai ở chế độ `typed`, `currentCard.term` hiển thị hai lần sát nhau (dòng `Đáp án:` ở dòng `734` và tiêu đề serif ở dòng `771`). Có thể cân nhắc ẩn bớt 1 dòng lặp nếu muốn thẻ gọn hơn.
+
+---
+
+### 4. Ghi chú xác minh bổ sung (`typed` focus & flow)
+- Khi bấm `Enter` trong `<Input>` của chế độ `typed` để chấm điểm, `{!revealed ? <form>...</form> : null}` unmount `<Input>`, trình duyệt trả focus về `document.body` → người học bấm ngay `1`/`2`/`3`/`4`/`A`/`Z` ở nhịp tiếp theo đều hoạt động tức thì (không bị kẹt bởi `isTypingTarget`).
+- Khi bấm `Again` trên thẻ duy nhất còn lại trong hàng đợi (khi `currentCardId` không đổi), `resetCardTransientState()` xóa `typedInput`/`typedResult`/`typedHint`/`revealed`, và effect auto-focus chạy lại vì `revealed` chuyển `true → false`.
+- Khi `effectiveView === 'typed'` hoặc `'reverse'` và `!revealed`, cả nút loa lẫn phím tắt `A`, `formula`, `example`, `collocations`, `synonyms`, `antonyms`, `notes`, `tags` đều ẩn sạch, không lộ đáp án.
+
+### 5. Bước tiếp theo đề xuất
+Một lượt vá rất nhỏ (~10 dòng) trong `src/components/StudySession.tsx` cho **`R2C-01`** (thêm dấu cách trong `sr-only`) và **`R2C-02`** (guard `e.isComposing`/`keyCode === 229` + `[role="listbox"]` + `Enter` ô rỗng hiện `typedHint`), tùy chọn dọn thêm **`R2C-03`–`R2C-05`**, rồi chạy lại `npm run typecheck`, `npm test` và `npm run build`.

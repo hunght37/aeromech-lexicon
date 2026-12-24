@@ -14,6 +14,7 @@ import {
   remapBackupForUser,
   remapSeedForUser,
   toRpcCardPayload,
+  toRpcUpdateCardPayload,
 } from '@/server/supabase-mappers';
 
 const ORIG_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -91,6 +92,8 @@ describe('Supabase config & mapper helpers', () => {
     const rpcCard = toRpcCardPayload(first.cards[0]!);
     expect(rpcCard.normTerm.length).toBeGreaterThan(0);
     expect(rpcCard.deckId).toBe(first.cards[0]!.deckId);
+    expect(rpcCard.cardType).toBe('basic');
+    expect(toRpcUpdateCardPayload({ ...first.cards[0]!, cardType: 'typed' }).cardType).toBe('typed');
   });
 
   it('remapBackupForUser remaps deck/card/log IDs and foreign keys cleanly without mutating prototypes', () => {
@@ -206,6 +209,7 @@ describe('Supabase config & mapper helpers', () => {
     const mapped = mapPgCardRow({
       id: 'card-1',
       deck_id: 'deck-1',
+      card_type: 'typed',
       term: 'angle of attack',
       ipa: '/ˈæŋ.ɡəl/',
       pos: 'n.',
@@ -223,9 +227,11 @@ describe('Supabase config & mapper helpers', () => {
       created_at: '1699000000000',
       updated_at: '1699900000000',
     });
+    expect(mapped.cardType).toBe('typed');
     expect(mapped.tags).toEqual(['AE101']);
     expect(mapped.suspended).toBe(true);
     expect(mapped.srs.dueAt).toBe(1_700_000_000_000);
     expect(mapped.srs.lastReviewedAt).toBe(1_699_900_000_000);
+    expect(mapPgCardRow({ id: 'card-2', deck_id: 'deck-1', card_type: 'invalid' }).cardType).toBe('basic');
   });
 });

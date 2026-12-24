@@ -851,6 +851,7 @@ export function planImportCommit(params: {
     const newCard: Card = {
       id: idFactory(),
       deckId,
+      cardType: 'basic',
       term: incoming.term,
       ipa: incoming.ipa ?? '',
       pos: incoming.pos ?? '',

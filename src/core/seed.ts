@@ -321,6 +321,7 @@ export function createSeedState(now: number = Date.now()): AppState {
     cards.push({
       id: `seed-aero-${String(i + 1).padStart(2, '0')}`,
       deckId: aeroDeck.id,
+      cardType: 'basic',
       term: entry.term,
       ipa: entry.ipa,
       pos: entry.pos,
@@ -347,6 +348,7 @@ export function createSeedState(now: number = Date.now()): AppState {
     cards.push({
       id: `seed-thermo-${String(i + 1).padStart(2, '0')}`,
       deckId: thermoDeck.id,
+      cardType: 'basic',
       term: entry.term,
       ipa: entry.ipa,
       pos: entry.pos,
