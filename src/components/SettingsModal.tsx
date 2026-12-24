@@ -228,7 +228,6 @@ export function SettingsModal({
                   <SelectContent>
                     <SelectItem value="standard">Tiêu chuẩn</SelectItem>
                     <SelectItem value="reverse">Đảo chiều</SelectItem>
-                    <SelectItem value="cloze">Điền Cloze</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

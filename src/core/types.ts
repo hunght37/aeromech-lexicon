@@ -1,7 +1,7 @@
 export type CardState = 'new' | 'learning' | 'review' | 'relearning';
 export type CardType = 'basic' | 'reverse' | 'typed';
 export type Rating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
-export type StudyMode = 'standard' | 'reverse' | 'cloze';
+export type StudyMode = 'standard' | 'reverse';
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type PronunciationAccent = 'en-GB' | 'en-US';
 export type DuplicateStrategy = 'skip' | 'update' | 'keep';
@@ -12,12 +12,9 @@ export type CardFieldKey =
   | 'pos'
   | 'meaningVi'
   | 'definitionEn'
-  | 'formula'
-  | 'example'
   | 'collocations'
   | 'synonyms'
   | 'antonyms'
-  | 'notes'
   | 'tags';
 
 export interface SrsState {
@@ -40,12 +37,9 @@ export interface Card {
   pos: string;
   meaningVi: string;
   definitionEn: string;
-  formula: string;
-  example: string;
   collocations: string;
   synonyms: string;
   antonyms: string;
-  notes: string;
   tags: string[];
   suspended: boolean;
   srs: SrsState;
@@ -117,12 +111,9 @@ export interface CardContentInput {
   pos?: string;
   meaningVi: string;
   definitionEn?: string;
-  formula?: string;
-  example?: string;
   collocations?: string;
   synonyms?: string;
   antonyms?: string;
-  notes?: string;
   tags?: string[];
 }
 
@@ -293,11 +284,8 @@ export const CARD_FIELD_META: ReadonlyArray<CardFieldMeta> = [
   { key: 'pos', labelVi: 'Từ loại / Phân loại', required: false, exportHeader: 'Từ loại' },
   { key: 'meaningVi', labelVi: 'Nghĩa tiếng Việt *', required: true, exportHeader: 'Nghĩa tiếng Việt' },
   { key: 'definitionEn', labelVi: 'Định nghĩa tiếng Anh', required: false, exportHeader: 'Định nghĩa tiếng Anh' },
-  { key: 'formula', labelVi: 'Công thức / Phương trình', required: false, exportHeader: 'Công thức' },
-  { key: 'example', labelVi: 'Câu ví dụ', required: false, exportHeader: 'Ví dụ' },
   { key: 'collocations', labelVi: 'Cụm từ đi kèm / Thuật ngữ liên quan', required: false, exportHeader: 'Cụm từ đi kèm' },
   { key: 'synonyms', labelVi: 'Đồng nghĩa', required: false, exportHeader: 'Đồng nghĩa' },
   { key: 'antonyms', labelVi: 'Trái nghĩa', required: false, exportHeader: 'Trái nghĩa' },
-  { key: 'notes', labelVi: 'Ghi chú / Đơn vị / Tham chiếu', required: false, exportHeader: 'Ghi chú / Đơn vị' },
   { key: 'tags', labelVi: 'Học phần / Thẻ phân loại', required: false, exportHeader: 'Học phần / Tags' },
 ];

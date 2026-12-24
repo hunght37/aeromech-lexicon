@@ -5,8 +5,6 @@ import katex from 'katex';
 import {
   hasForbiddenLatexMacro,
   MAX_KATEX_EXPAND,
-  MAX_MATH_EXPR_LENGTH,
-  normalizeFormulaInput,
   tokenizeMathText,
 } from '@/core/math';
 import { cn } from '@/lib/utils';
@@ -83,45 +81,5 @@ export function MathText({ text, className }: MathTextProps): React.JSX.Element 
         return <KatexNode key={idx} expr={token.content} displayMode={false} />;
       })}
     </span>
-  );
-}
-
-interface FormulaBlockProps {
-  formula: string;
-  className?: string;
-}
-
-export function FormulaBlock({ formula, className }: FormulaBlockProps): React.JSX.Element | null {
-  const expr = useMemo(() => normalizeFormulaInput(formula), [formula]);
-  if (!expr) return null;
-
-  if (expr.length > MAX_MATH_EXPR_LENGTH || hasForbiddenLatexMacro(expr)) {
-    const isMacroBlocked = hasForbiddenLatexMacro(expr);
-    return (
-      <div
-        className={cn(
-          'max-w-full overflow-x-auto rounded-xl border border-line bg-surface px-4 py-3 text-left font-mono text-xs text-ink',
-          className,
-        )}
-      >
-        <p className="break-words">{expr}</p>
-        <p className="mt-1.5 font-sans text-[11px] text-muted">
-          {isMacroBlocked
-            ? 'Công thức chứa lệnh định nghĩa macro không được phép nên hiển thị dạng văn bản thuần.'
-            : `Công thức vượt quá giới hạn ${MAX_MATH_EXPR_LENGTH} ký tự nên hiển thị dạng văn bản thuần.`}
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className={cn(
-        'w-full max-w-full overflow-x-auto rounded-xl border border-line bg-surface px-4 py-3 text-center text-ink',
-        className,
-      )}
-    >
-      <KatexNode expr={expr} displayMode />
-    </div>
   );
 }

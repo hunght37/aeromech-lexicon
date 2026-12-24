@@ -23,8 +23,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { FormulaBlock } from '@/components/MathText';
-import { splitTagsInput } from '@/core/cloze';
+import { splitTagsInput } from '@/core/text';
 import type { Card, CardContentInput, CardType, DeckWithStats } from '@/core/types';
 import { CARD_TYPE_META } from '@/core/types';
 import { cn } from '@/lib/utils';
@@ -64,12 +63,9 @@ export function CardFormModal({
   const [pos, setPos] = useState('');
   const [meaningVi, setMeaningVi] = useState('');
   const [definitionEn, setDefinitionEn] = useState('');
-  const [formula, setFormula] = useState('');
-  const [example, setExample] = useState('');
   const [collocations, setCollocations] = useState('');
   const [synonyms, setSynonyms] = useState('');
   const [antonyms, setAntonyms] = useState('');
-  const [notes, setNotes] = useState('');
   const [tagsText, setTagsText] = useState('');
   const [suspended, setSuspended] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -96,12 +92,9 @@ export function CardFormModal({
       setPos(editingCard.pos);
       setMeaningVi(editingCard.meaningVi);
       setDefinitionEn(editingCard.definitionEn);
-      setFormula(editingCard.formula);
-      setExample(editingCard.example);
       setCollocations(editingCard.collocations);
       setSynonyms(editingCard.synonyms);
       setAntonyms(editingCard.antonyms);
-      setNotes(editingCard.notes);
       setTagsText(editingCard.tags.join('; '));
       setSuspended(editingCard.suspended);
     } else {
@@ -112,12 +105,9 @@ export function CardFormModal({
       setPos('');
       setMeaningVi('');
       setDefinitionEn('');
-      setFormula('');
-      setExample('');
       setCollocations('');
       setSynonyms('');
       setAntonyms('');
-      setNotes('');
       setTagsText('');
       setSuspended(false);
     }
@@ -161,12 +151,9 @@ export function CardFormModal({
           pos: pos.trim(),
           meaningVi: cleanMeaning,
           definitionEn: definitionEn.trim(),
-          formula: formula.trim(),
-          example: example.trim(),
           collocations: collocations.trim(),
           synonyms: synonyms.trim(),
           antonyms: antonyms.trim(),
-          notes: notes.trim(),
           tags: splitTagsInput(tagsText),
           suspended,
         },
@@ -338,35 +325,6 @@ export function CardFormModal({
               />
             </div>
 
-            <div className="min-w-0 space-y-1.5 sm:col-span-2">
-              <Label htmlFor="card-formula">Công thức / Phương trình</Label>
-              <Textarea
-                id="card-formula"
-                className="font-mono text-xs"
-                value={formula}
-                onChange={(e) => setFormula(e.target.value)}
-                placeholder="$L = \frac{1}{2}\rho v^2 S C_L$"
-                maxLength={2000}
-              />
-              {formula.trim() ? (
-                <div className="min-w-0 space-y-1 pt-1">
-                  <p className="text-[11px] text-muted">Xem trước KaTeX:</p>
-                  <FormulaBlock formula={formula} />
-                </div>
-              ) : null}
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="card-example">Câu ví dụ</Label>
-              <Textarea
-                id="card-example"
-                value={example}
-                onChange={(e) => setExample(e.target.value)}
-                placeholder="At cruise, wings generate enough {{lift force}} to balance aircraft weight."
-                maxLength={2000}
-              />
-            </div>
-
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="card-colloc">Cụm từ đi kèm / Thuật ngữ liên quan</Label>
               <Input
@@ -396,17 +354,6 @@ export function CardFormModal({
                 value={antonyms}
                 onChange={(e) => setAntonyms(e.target.value)}
                 placeholder="downforce; weight"
-                maxLength={2000}
-              />
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="card-notes">Ghi chú / Đơn vị / Tham chiếu</Label>
-              <Textarea
-                id="card-notes"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="SI: N · Imperial: lbf · Quy ước dấu, chương giáo trình..."
                 maxLength={2000}
               />
             </div>

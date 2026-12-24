@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { normalizeForCompare, splitTagsInput } from './cloze';
+import { normalizeForCompare, splitTagsInput } from './text';
 import { createInitialSrsState } from './srs';
 import type {
   Card,
@@ -532,30 +532,6 @@ const HEADER_RULES: ReadonlyArray<{ field: CardFieldKey; patterns: ReadonlyArray
     ],
   },
   {
-    field: 'formula',
-    patterns: [
-      /\bformula\b/,
-      /\bequation\b/,
-      /\blatex\b/,
-      /\bmath\b/,
-      /\bcong\s*thuc\b/,
-      /\bphuong\s*trinh\b/,
-      /\bbieu\s*thuc\b/,
-      /^eq(n)?$/,
-    ],
-  },
-  {
-    field: 'example',
-    patterns: [
-      /\bexample/,
-      /\bvi\s+du\b/,
-      /\bcau\s+vi\s+du\b/,
-      /\bsentence\b/,
-      /\bcontext\b/,
-      /\busage\b/,
-    ],
-  },
-  {
     field: 'collocations',
     patterns: [
       /\bcolloc/,
@@ -572,21 +548,6 @@ const HEADER_RULES: ReadonlyArray<{ field: CardFieldKey; patterns: ReadonlyArray
   {
     field: 'antonyms',
     patterns: [/\bantonym/, /\btrai\s+nghia\b/, /^ant$/],
-  },
-  {
-    field: 'notes',
-    patterns: [
-      /\bnotes?\b/,
-      /\bghi\s+chu\b/,
-      /\bdon\s+vi\b/,
-      /\btham\s+chieu\b/,
-      /\breference\b/,
-      /\bsi\s+units?\b/,
-      /\bunits?\b/,
-      /\btips?\b/,
-      /\bregister\b/,
-      /\bluu\s+y\b/,
-    ],
   },
   {
     field: 'tags',
@@ -747,14 +708,6 @@ function mergeCardContent(base: Card, incoming: CardContentInput, now: number): 
       incoming.definitionEn !== undefined && incoming.definitionEn.length > 0
         ? incoming.definitionEn
         : base.definitionEn,
-    formula:
-      incoming.formula !== undefined && incoming.formula.length > 0
-        ? incoming.formula
-        : base.formula,
-    example:
-      incoming.example !== undefined && incoming.example.length > 0
-        ? incoming.example
-        : base.example,
     collocations:
       incoming.collocations !== undefined && incoming.collocations.length > 0
         ? incoming.collocations
@@ -767,8 +720,6 @@ function mergeCardContent(base: Card, incoming: CardContentInput, now: number): 
       incoming.antonyms !== undefined && incoming.antonyms.length > 0
         ? incoming.antonyms
         : base.antonyms,
-    notes:
-      incoming.notes !== undefined && incoming.notes.length > 0 ? incoming.notes : base.notes,
     tags: incoming.tags !== undefined && incoming.tags.length > 0 ? incoming.tags : base.tags,
     updatedAt: now,
   };
@@ -807,12 +758,9 @@ export function planImportCommit(params: {
       ...(partial.ipa !== undefined ? { ipa: partial.ipa } : {}),
       ...(partial.pos !== undefined ? { pos: partial.pos } : {}),
       ...(partial.definitionEn !== undefined ? { definitionEn: partial.definitionEn } : {}),
-      ...(partial.formula !== undefined ? { formula: partial.formula } : {}),
-      ...(partial.example !== undefined ? { example: partial.example } : {}),
       ...(partial.collocations !== undefined ? { collocations: partial.collocations } : {}),
       ...(partial.synonyms !== undefined ? { synonyms: partial.synonyms } : {}),
       ...(partial.antonyms !== undefined ? { antonyms: partial.antonyms } : {}),
-      ...(partial.notes !== undefined ? { notes: partial.notes } : {}),
       ...(partial.tags !== undefined ? { tags: partial.tags } : {}),
     };
 
@@ -857,12 +805,9 @@ export function planImportCommit(params: {
       pos: incoming.pos ?? '',
       meaningVi: incoming.meaningVi,
       definitionEn: incoming.definitionEn ?? '',
-      formula: incoming.formula ?? '',
-      example: incoming.example ?? '',
       collocations: incoming.collocations ?? '',
       synonyms: incoming.synonyms ?? '',
       antonyms: incoming.antonyms ?? '',
-      notes: incoming.notes ?? '',
       tags: incoming.tags ?? [],
       suspended: false,
       srs: createInitialSrsState(ts),
@@ -904,12 +849,9 @@ export function exportDeckToXlsxBytes(deckName: string, cards: readonly Card[]):
     { wch: 12 }, // pos
     { wch: 30 }, // meaningVi
     { wch: 42 }, // definitionEn
-    { wch: 34 }, // formula
-    { wch: 46 }, // example
     { wch: 30 }, // collocations
     { wch: 26 }, // synonyms
     { wch: 24 }, // antonyms
-    { wch: 38 }, // notes
     { wch: 24 }, // tags
   ];
 

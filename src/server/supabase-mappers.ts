@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { normalizeForCompare } from '@/core/cloze';
+import { normalizeForCompare } from '@/core/text';
 import type {
   AppState,
   Card,
@@ -23,7 +23,7 @@ const VALID_STATES: ReadonlySet<string> = new Set(['new', 'learning', 'review', 
 const VALID_RATINGS: ReadonlySet<number> = new Set([1, 2, 3, 4]);
 const VALID_ACCENTS: ReadonlySet<string> = new Set(['en-GB', 'en-US']);
 const VALID_THEMES: ReadonlySet<string> = new Set(['light', 'dark', 'system']);
-const VALID_MODES: ReadonlySet<string> = new Set(['standard', 'reverse', 'cloze']);
+const VALID_MODES: ReadonlySet<string> = new Set(['standard', 'reverse']);
 
 export interface SupabaseErrorLike {
   code?: string;
@@ -106,12 +106,9 @@ export function mapPgCardRow(row: SqlRow): Card {
     pos: asString(row['pos']),
     meaningVi: asString(row['meaning_vi']),
     definitionEn: asString(row['definition_en']),
-    formula: asString(row['formula']),
-    example: asString(row['example']),
     collocations: asString(row['collocations']),
     synonyms: asString(row['synonyms']),
     antonyms: asString(row['antonyms']),
-    notes: asString(row['notes']),
     tags: parseTagsArray(row['tags']),
     suspended: row['suspended'] === true || row['suspended'] === 1,
     srs: {
@@ -181,12 +178,9 @@ export interface RpcCardPayload {
   pos: string;
   meaningVi: string;
   definitionEn: string;
-  formula: string;
-  example: string;
   collocations: string;
   synonyms: string;
   antonyms: string;
-  notes: string;
   tags: string[];
   suspended: boolean;
   srs: Card['srs'];
@@ -203,12 +197,9 @@ export interface RpcUpdateCardPayload {
   pos: string;
   meaningVi: string;
   definitionEn: string;
-  formula: string;
-  example: string;
   collocations: string;
   synonyms: string;
   antonyms: string;
-  notes: string;
   tags: string[];
   updatedAt: number;
 }
@@ -224,12 +215,9 @@ export function toRpcCardPayload(card: Card): RpcCardPayload {
     pos: card.pos,
     meaningVi: card.meaningVi,
     definitionEn: card.definitionEn,
-    formula: card.formula,
-    example: card.example,
     collocations: card.collocations,
     synonyms: card.synonyms,
     antonyms: card.antonyms,
-    notes: card.notes,
     tags: [...card.tags],
     suspended: card.suspended,
     srs: { ...card.srs },
@@ -248,12 +236,9 @@ export function toRpcUpdateCardPayload(card: Card): RpcUpdateCardPayload {
     pos: card.pos,
     meaningVi: card.meaningVi,
     definitionEn: card.definitionEn,
-    formula: card.formula,
-    example: card.example,
     collocations: card.collocations,
     synonyms: card.synonyms,
     antonyms: card.antonyms,
-    notes: card.notes,
     tags: [...card.tags],
     updatedAt: card.updatedAt,
   };

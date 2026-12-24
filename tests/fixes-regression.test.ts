@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { POST as decksPost } from '@/app/api/decks/route';
 import { POST as restorePost } from '@/app/api/backup/restore/route';
 import { PATCH as settingsPatch } from '@/app/api/settings/route';
-import { parseClozeSegments } from '@/core/cloze';
 import {
   autoMapColumns,
   exportDeckToXlsxBytes,
@@ -16,7 +15,7 @@ import {
   parseSpreadsheetBytes,
   sanitizeSpreadsheetCell,
 } from '@/core/excel';
-import { hasForbiddenLatexMacro, isRenderableFormula } from '@/core/math';
+import { hasForbiddenLatexMacro, tokenizeMathText } from '@/core/math';
 import { createSeedState } from '@/core/seed';
 import { createInitialSrsState } from '@/core/srs';
 import { SCHEMA_VERSION } from '@/core/types';
@@ -122,21 +121,25 @@ describe('regression tests: security & review fixes', () => {
     expect(res.status).toBe(400);
   });
 
-  it('S-05: blocks KaTeX macro-definition bombs while allowing all seed formulas', () => {
+  it('S-05: blocks KaTeX macro-definition bombs while allowing all seed definitionEn math', () => {
     const bomb = '\\def\\a{\\begin{matrix}1&2&3\\\\4&5&6\\end{matrix}}\\a\\a';
     expect(hasForbiddenLatexMacro(bomb)).toBe(true);
-    expect(isRenderableFormula(bomb)).toBe(false);
     expect(hasForbiddenLatexMacro('\\newcommand{\\x}{1}\\x')).toBe(true);
     expect(hasForbiddenLatexMacro('\\gdef\\x{1}\\x')).toBe(true);
     expect(hasForbiddenLatexMacro('\\let\\x=\\y')).toBe(true);
     // Legitimate LaTeX words starting with similar letters (e.g. \delta, \det) must pass
     expect(hasForbiddenLatexMacro('\\det(A) + \\delta Q')).toBe(false);
-    expect(isRenderableFormula('\\det(A) + \\delta Q')).toBe(true);
 
     const seed = createSeedState(1_700_000_000_000);
     for (const card of seed.cards) {
-      if (card.formula) {
-        expect(isRenderableFormula(card.formula), `seed formula blocked: ${card.formula}`).toBe(true);
+      const tokens = tokenizeMathText(card.definitionEn);
+      for (const token of tokens) {
+        if (token.type !== 'text') {
+          expect(
+            hasForbiddenLatexMacro(token.content),
+            `seed definitionEn math blocked: ${token.content}`,
+          ).toBe(false);
+        }
       }
     }
   });
@@ -193,7 +196,7 @@ describe('regression tests: security & review fixes', () => {
     expect(httpsCookie.toLowerCase()).toContain('secure');
   });
 
-  it('R1-06 + R1-13: maps English meaning/definition headers to definitionEn and math alias to formula', () => {
+  it('R1-06 + R1-13: maps English meaning/definition headers to definitionEn', () => {
     expect(autoMapColumns(['Term', 'Meaning (EN)', 'Meaning (VI)'])).toEqual([
       'term',
       'definitionEn',
@@ -208,7 +211,7 @@ describe('regression tests: security & review fixes', () => {
       'term',
       'definitionEn',
       'meaningVi',
-      'formula',
+      null,
     ]);
   });
 
@@ -333,17 +336,6 @@ describe('regression tests: security & review fixes', () => {
     expect(parseSpreadsheetBytes(exported, 'exported.xlsx').ok).toBe(true);
   });
 
-  it('R2-06: recovers past unmatched {{ to parse subsequent valid cloze markers', () => {
-    const res = parseClozeSegments('Set {{a} and test {{lift force}}.', 'drag');
-    expect(res.mode).toBe('explicit');
-    expect(res.blankCount).toBe(1);
-    expect(res.segments).toEqual([
-      { text: 'Set {{a} and test ', isBlank: false },
-      { text: 'lift force', isBlank: true },
-      { text: '.', isBlank: false },
-    ]);
-  });
-
   it('R2-07: orders Undo by rowid DESC so backward NTP clock jumps still undo the latest review', () => {
     const t0 = new Date(2026, 5, 10, 10, 0, 0, 0).getTime();
     const repo = setupTempRepo(t0);
@@ -391,6 +383,5 @@ describe('regression tests: security & review fixes', () => {
     expect(hasForbiddenLatexMacro('\\verb|x|')).toBe(true);
     expect(hasForbiddenLatexMacro('\\newenvironment{e}{}{}')).toBe(true);
     expect(hasForbiddenLatexMacro('\\renewenvironment{e}{}{}')).toBe(true);
-    expect(isRenderableFormula('\\Delta p = \\frac{1}{2}\\rho \\vec{v}^2 \\cos\\theta')).toBe(true);
   });
 });

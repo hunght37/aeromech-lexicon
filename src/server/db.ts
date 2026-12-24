@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createSeedState } from '@/core/seed';
-import { normalizeForCompare } from '@/core/cloze';
+import { normalizeForCompare } from '@/core/text';
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS app_meta (
@@ -28,12 +28,9 @@ CREATE TABLE IF NOT EXISTS cards (
   pos TEXT NOT NULL DEFAULT '',
   meaning_vi TEXT NOT NULL,
   definition_en TEXT NOT NULL DEFAULT '',
-  formula TEXT NOT NULL DEFAULT '',
-  example TEXT NOT NULL DEFAULT '',
   collocations TEXT NOT NULL DEFAULT '',
   synonyms TEXT NOT NULL DEFAULT '',
   antonyms TEXT NOT NULL DEFAULT '',
-  notes TEXT NOT NULL DEFAULT '',
   tags_json TEXT NOT NULL DEFAULT '[]',
   suspended INTEGER NOT NULL DEFAULT 0 CHECK (suspended IN (0, 1)),
   state TEXT NOT NULL CHECK (state IN ('new', 'learning', 'review', 'relearning')),
@@ -85,7 +82,7 @@ CREATE TABLE IF NOT EXISTS settings (
   daily_review_limit INTEGER NOT NULL DEFAULT 200 CHECK (daily_review_limit BETWEEN 1 AND 2000),
   accent TEXT NOT NULL DEFAULT 'en-GB' CHECK (accent IN ('en-GB', 'en-US')),
   theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'system')),
-  default_study_mode TEXT NOT NULL DEFAULT 'standard' CHECK (default_study_mode IN ('standard', 'reverse', 'cloze'))
+  default_study_mode TEXT NOT NULL DEFAULT 'standard' CHECK (default_study_mode IN ('standard', 'reverse'))
 );
 
 INSERT OR IGNORE INTO settings (id) VALUES (1);
@@ -111,17 +108,53 @@ export function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
+const LEGACY_DROPPED_CARD_COLUMNS = ['formula', 'example', 'notes'] as const;
+
 function migrateLegacySchema(db: DatabaseSync): void {
   const cols = db.prepare('PRAGMA table_info(cards)').all() as Array<{ name?: unknown }>;
-  const hasFormula = cols.some((col) => col.name === 'formula');
-  if (!hasFormula) {
-    db.exec("ALTER TABLE cards ADD COLUMN formula TEXT NOT NULL DEFAULT '';");
-  }
   const hasCardType = cols.some((col) => col.name === 'card_type');
   if (!hasCardType) {
     db.exec(
       "ALTER TABLE cards ADD COLUMN card_type TEXT NOT NULL DEFAULT 'basic' CHECK (card_type IN ('basic', 'reverse', 'typed'));",
     );
+  }
+  for (const colName of LEGACY_DROPPED_CARD_COLUMNS) {
+    if (cols.some((col) => col.name === colName)) {
+      db.exec(`ALTER TABLE cards DROP COLUMN ${colName};`);
+    }
+  }
+
+  const settingsMeta = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'settings'")
+    .get() as { sql?: unknown } | undefined;
+  if (typeof settingsMeta?.sql === 'string' && settingsMeta.sql.toLowerCase().includes('cloze')) {
+    runInTransaction(db, () => {
+      db.exec(`
+        CREATE TABLE settings_new (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          daily_new_limit INTEGER NOT NULL DEFAULT 20 CHECK (daily_new_limit BETWEEN 1 AND 500),
+          daily_review_limit INTEGER NOT NULL DEFAULT 200 CHECK (daily_review_limit BETWEEN 1 AND 2000),
+          accent TEXT NOT NULL DEFAULT 'en-GB' CHECK (accent IN ('en-GB', 'en-US')),
+          theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'system')),
+          default_study_mode TEXT NOT NULL DEFAULT 'standard' CHECK (default_study_mode IN ('standard', 'reverse'))
+        );
+        INSERT INTO settings_new (id, daily_new_limit, daily_review_limit, accent, theme, default_study_mode)
+        SELECT
+          id,
+          daily_new_limit,
+          daily_review_limit,
+          accent,
+          theme,
+          CASE
+            WHEN default_study_mode IN ('standard', 'reverse') THEN default_study_mode
+            ELSE 'standard'
+          END
+        FROM settings;
+        DROP TABLE settings;
+        ALTER TABLE settings_new RENAME TO settings;
+        INSERT OR IGNORE INTO settings (id) VALUES (1);
+      `);
+    });
   }
 }
 
@@ -162,10 +195,10 @@ export function openLexiconDatabase(dbPath: string = getDefaultDbPath(), seedNow
         const insertCard = db.prepare(`
           INSERT INTO cards (
             id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi, definition_en,
-            formula, example, collocations, synonyms, antonyms, notes,
+            collocations, synonyms, antonyms,
             tags_json, suspended, state, ease_factor, interval_days, reps,
             lapses, step_index, due_at, last_reviewed_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         for (const card of seed.cards) {
           insertCard.run(
@@ -178,12 +211,9 @@ export function openLexiconDatabase(dbPath: string = getDefaultDbPath(), seedNow
             card.pos,
             card.meaningVi,
             card.definitionEn,
-            card.formula,
-            card.example,
             card.collocations,
             card.synonyms,
             card.antonyms,
-            card.notes,
             JSON.stringify(card.tags),
             card.suspended ? 1 : 0,
             card.srs.state,

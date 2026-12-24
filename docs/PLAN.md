@@ -639,3 +639,181 @@ Toàn bộ màu đi qua biến CSS (0 mã hex inline trong JS/TSX) để chuyể
 3. Chạy `npm run typecheck`, `npm test`, `npm run build` xác nhận tất cả exit code `0`; kiểm tra `git diff` chỉ chạm `src/app/globals.css`, `src/components/ReviewHeatmap.tsx` và `docs/PLAN.md`.
 4. Kiểm chứng trực quan nhanh trên trình duyệt ở **cả Dark Mode lẫn Light Mode** tại `1440px` và `375px` (chú ý ô `level 0`, `level 1`, `isToday`, `isFuture`, legend `Ít ... Nhiều`, và chuyển theme).
 5. Tuân thủ đúng cổng sửa lỗi tuần tự trong `AGENTS.md`: `reviewer-1` → sửa hết mục cần hành động + `typecheck`/`test`/`build` exit `0` → `reviewer-2` → sửa hết mục cần hành động + `typecheck`/`test`/`build` exit `0` → `security-auditor` (kiểm tra tĩnh không thêm inline script/HTML, không thêm dependency, không rò rỉ dữ liệu trong SVG) → sửa & kiểm chứng → `changelog-writer` (cập nhật `CHANGELOG.md`, thêm `changes/2026-12-25-<mo-ta-ngan>.md` và cập nhật `changes/README.md`).
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-25 (Xóa formula/example/notes/Cloze & chuẩn hóa quy tắc commit/changelog)
+
+### 1. Mục tiêu & Quyết định đã chốt (A1–A4)
+
+Gỡ sạch 3 trường thẻ `formula` (`Công thức / Phương trình`), `example` (`Câu ví dụ`), `notes` (`Ghi chú / Đơn vị / Tham chiếu`), toàn bộ chế độ học **Cloze** và `FormulaBlock`, đồng thời chuẩn hóa lại quy tắc commit / `changes/` / `CHANGELOG.md` và dọn sạch các điểm cũ/lộn xộn trong `AGENTS.md` + `changes/README.md`.
+
+- **A1 (Xóa Cloze)**: Xóa `src/core/cloze.ts`, `src/components/ClozeText.tsx`, `tests/cloze.test.ts` và mọi nhánh Cloze trong `StudySession`, `SettingsModal`, `types.ts`, `validation.ts`, DB mappers/repositories. Rút gọn `StudyMode = 'standard' | 'reverse'`; trong `StudySession` chỉ giữ 3 chế độ xem (`card` — Theo thẻ, `reverse` — Đảo chiều, `typed` — Gõ từ). Chuyển 3 helper dùng chung **không** thuộc Cloze (`normalizeForCompare`, `splitListField`, `splitTagsInput`) sang module thuần gọn nhẹ `src/core/text.ts`; xóa `escapeRegExp`, `parseClozeSegments`, `ClozeSegment`, `ClozeMode`, `ClozeParseResult`.
+- **A2 (Xóa `formula` & `FormulaBlock`, giữ KaTeX nội tuyến)**: Xóa trường `formula`, `FormulaBlock`, `FormulaBlockProps`, `normalizeFormulaInput`, `isRenderableFormula`. **Giữ nguyên** `katex`, `katex/dist/katex.min.css`, `src/core/math.ts` (`MathToken`, `MAX_MATH_EXPR_LENGTH`, `MAX_KATEX_EXPAND`, `hasForbiddenLatexMacro`, `tokenizeMathText`), và `src/components/MathText.tsx` (`KatexNode`, `MathText`) để hiển thị công thức nội tuyến `$...$` (và `$$...$$`) trong `definitionEn`.
+- **A3 (Schema 9 cột + Migration SQLite & Supabase + Excel)**: Chuẩn hóa còn **9 cột** (`term`, `ipa`, `pos`, `meaningVi`, `definitionEn`, `collocations`, `synonyms`, `antonyms`, `tags`). Tạo migration Supabase `supabase/migrations/20261225000000_drop_formula_example_notes_cloze.sql`, cập nhật `db.ts` (`migrateLegacySchema`), `repository.ts`, `supabase-mappers.ts`, `supabase-repository.ts`, 2 script sinh Excel, sinh lại cả 2 file `.xlsx` trong `public/`, và cập nhật toàn bộ test bị ảnh hưởng.
+- **A4 (Giữ cả `CHANGELOG.md` & `changes/`, viết lại quy tắc gọn sạch)**:
+  - **Commit**: `1 task = 1 atomic commit` theo Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`, `security:`, `test:`), tiêu đề mệnh lệnh ngắn gọn (`≤ 72` ký tự), không trộn lẫn task không liên quan. Chỉ `push` sau khi toàn bộ cổng bắt buộc đều pass (với DB migration phá hủy cột, **push & chờ Vercel `READY` trước** khi chạy DROP COLUMN).
+  - **`changes/`**: `1 task = 1 file` `changes/YYYY-MM-DD-<slug>.md` gồm đúng 4 mục ngắn (`Phạm vi / Commit`, `Thay đổi chính`, `File chạm tới`, `Kiểm chứng`, mục tiêu `~25–40` dòng — cấm dán diff thô hay chép lại bài review) + 1 dòng liên kết trong `changes/README.md`.
+  - **`CHANGELOG.md`**: Chỉ ghi gạch đầu dòng ngắn hướng người dùng theo Keep a Changelog dưới `[Unreleased]` / phiên bản, dẫn link tới `changes/*.md` cho chi tiết (không nhân bản toàn bộ mã ID, công thức ΔE, hay bảng review).
+  - **Dọn `AGENTS.md`**: Cập nhật §1 (`src/core/`, thứ tự file `docs/` sửa `R2E-02`), §2 (bảng 9 trường, bỏ Cloze/`formula`/`example`/`notes`, cập nhật 2 file Excel 9 cột), §4 (giữ chống formula injection khi xuất, bỏ tham chiếu 12 cột nếu có), §5 (bỏ ghi chú `cloze.ts`), §7/§8/§9 (gắn quy tắc commit & changelog gọn sạch, sửa `R2E-02` tại dòng `:32` và `:189` để `docs/REVIEW_ROUND_2.md` đứng trước `docs/SECURITY_AUDIT.md`).
+
+> **Ngoài phạm vi / Giữ nguyên có chủ đích (tránh xóa nhầm khi grep)**:
+> - `src/core/excel.ts`: giữ nguyên `sanitizeSpreadsheetCell`, `FORMULA_START_RE`, `TRIGGER_AFTER_PREFIX_RE`, `cellFormula: false` (chống Excel formula injection — **không** liên quan trường `formula`).
+> - `src/app/layout.tsx:10` & `src/app/globals.css:161-170`: giữ mô tả KaTeX và CSS `.katex` / `.katex-display` vì `definitionEn` vẫn render `$...$` qua `MathText`.
+> - `src/components/DeckDashboard.tsx:460` (`placeholder="Ghi chú phạm vi từ vựng..."`), `src/components/ImportWizard.tsx:561` (`<TableHead>Ghi chú kiểm tra</TableHead>`), `src/components/LoginForm.tsx:315` (`ban@example.com`): văn bản UI / placeholder email không liên quan 3 trường thẻ bị xóa.
+> - `src/core/types.ts`: giữ `SCHEMA_VERSION = 1` (không bump lên `2` theo nguyên tắc YAGNI; tương thích ngược backup v1 xử lý trực tiếp tại `validateAppState`).
+
+---
+
+### 2. Hợp đồng Kiểu dữ liệu, Helper & Tương thích ngược
+
+#### 2.1 Module mới `src/core/text.ts` (tách từ `src/core/cloze.ts`)
+Thuần TypeScript, không import React/DOM/`next/*`/`node:sqlite`:
+- `export function normalizeForCompare(value: string): string` — `NFC`, trim, gộp khoảng trắng, lowercase.
+- `export function splitListField(value: string): string[]` — tách theo `;` hoặc `|`, `NFC`, trim, lọc rỗng (phục vụ `collocations`, `synonyms`, `antonyms`).
+- `export function splitTagsInput(value: string): string[]` — tách theo `,`, `;`, `|`, `NFC`, gộp khoảng trắng, khử trùng không phân biệt hoa/thường.
+
+#### 2.2 Kiểu cốt lõi trong `src/core/types.ts`
+- `export type StudyMode = 'standard' | 'reverse';`
+- `export type CardFieldKey = 'term' | 'ipa' | 'pos' | 'meaningVi' | 'definitionEn' | 'collocations' | 'synonyms' | 'antonyms' | 'tags';` (9 khóa).
+- Bỏ `formula`, `example`, `notes` khỏi `Card` và `CardContentInput`.
+- `CARD_FIELD_META` gồm đúng 9 phần tử với thứ tự cột export:
+  1. `term` → `Thuật ngữ` (`required: true`)
+  2. `ipa` → `Phiên âm (IPA)`
+  3. `pos` → `Từ loại`
+  4. `meaningVi` → `Nghĩa tiếng Việt` (`required: true`)
+  5. `definitionEn` → `Định nghĩa tiếng Anh`
+  6. `collocations` → `Cụm từ đi kèm`
+  7. `synonyms` → `Đồng nghĩa`
+  8. `antonyms` → `Trái nghĩa`
+  9. `tags` → `Học phần / Tags`
+
+#### 2.3 Chính sách tương thích ngược (Recommended & Pinned)
+- **JSON Backup v1 (`validateAppState` / `parseAndValidateBackup` trong `src/core/validation.ts`)**:
+  - **Khuyến nghị**: **Chấp nhận êm** bản sao lưu v1 cũ để không mất dữ liệu thẻ & lịch sử SRS của người dùng.
+  - `hasDangerousObjectKey` vẫn quét toàn bộ JSON gốc trước (chống prototype pollution kể cả trong key cũ đã bỏ).
+  - Các trường `formula`, `example`, `notes` dư trên từng object `card` được **bỏ qua lặng lẽ** (không gán vào `Card`, không lỗi kể cả khi `strict: true`).
+  - Trong `validateAppState`, nếu `raw.settings` là plain object và `raw.settings['defaultStudyMode'] === 'cloze'`, tạo shallow copy với `defaultStudyMode: 'standard'` trước khi gọi `validateSettingsPatch(...)`. **Bất biến quan trọng**: `validateSettingsPatch` (dùng trực tiếp bởi `PATCH /api/settings`) **PHẢI giữ strict** — từ chối `'cloze'` và mọi chuỗi lạ bằng HTTP `400` (`'Chế độ học mặc định không hợp lệ.'`).
+  - Giá trị `defaultStudyMode` lạ khác (vd: `'flash'`) vẫn bị từ chối khi `strict: true`.
+- **File Excel 12 cột cũ khi import (`src/core/excel.ts`)**:
+  - Sau khi xóa 3 rule `formula`, `example`, `notes` khỏi `HEADER_RULES`, đã kiểm chứng 9 rule còn lại không bắt nhầm `formula`/`cong thuc`/`example`/`vi du`/`notes`/`ghi chu`.
+  - `autoMapColumns()` tự ánh xạ đúng 9 cột còn lại và gán `null` cho 3 cột cũ; `buildImportPreview` & `planImportCommit` bỏ qua gọn các cột `null`.
+- **File SQLite local cũ (`data/lexicon.db`, gitignored)**:
+  - Node trong môi trường hiện tại là `v26.15.1` (SQLite `3.54.1`, hỗ trợ đầy đủ `ALTER TABLE ... DROP COLUMN` từ SQLite `3.35+`, không có index/FK/table-level CHECK trên `formula`, `example`, `notes`).
+  - Trong `migrateLegacySchema(db)` tại `src/server/db.ts`:
+    1. Kiểm tra `PRAGMA table_info(cards)`: thêm `card_type` nếu thiếu (giữ nguyên tương thích DB cũ); gọi `ALTER TABLE cards DROP COLUMN <col>;` cho từng cột có mặt trong `['formula', 'example', 'notes']`.
+    2. Kiểm tra `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'settings'`: nếu chứa `'cloze'`, chạy rebuild bảng trong `runInTransaction(db, ...)`: tạo `settings_new` với `CHECK (default_study_mode IN ('standard', 'reverse'))`, copy dữ liệu (ép `default_study_mode = 'standard'` nếu không thuộc `('standard', 'reverse')`), `DROP TABLE settings`, `ALTER TABLE settings_new RENAME TO settings`, `INSERT OR IGNORE INTO settings (id) VALUES (1)`.
+    3. Bảo toàn 100% decks, cards (9 trường còn lại), review_logs và `app_meta` của người dùng local.
+
+#### 2.4 Migration Supabase (`supabase/migrations/20261225000000_drop_formula_example_notes_cloze.sql`)
+1. `ALTER TABLE public.cards DROP COLUMN IF EXISTS formula, DROP COLUMN IF EXISTS example, DROP COLUMN IF EXISTS notes;` (metadata-only, không có index/FK tham chiếu).
+2. `UPDATE public.settings SET default_study_mode = 'standard' WHERE default_study_mode = 'cloze';`
+3. Block `DO $$` tìm và drop động mọi `CHECK` constraint (`contype = 'c'`) trên `public.settings` có định nghĩa chứa `'default_study_mode'` (không phụ thuộc tên auto-generated), sau đó `ALTER TABLE public.settings ADD CONSTRAINT settings_default_study_mode_check CHECK (default_study_mode IN ('standard', 'reverse'));`.
+4. `CREATE OR REPLACE FUNCTION` cập nhật cả 4 RPC ghi `cards`: `public.ensure_seeded_tx`, `public.commit_import_tx`, `public.restore_backup_tx`, `public.reset_seed_tx` (bỏ `formula`, `example`, `notes` khỏi danh sách cột INSERT/UPDATE; giữ nguyên `security invoker`, `set search_path = ''`, kiểm tra `auth.uid()`, và block `revoke execute ... from public, anon` / `grant execute ... to authenticated`).
+5. Trong `restore_backup_tx`, có thể phòng thủ thêm `case when p_settings->>'defaultStudyMode' in ('standard', 'reverse') then p_settings->>'defaultStudyMode' else 'standard' end` hoặc giữ truyền trực tiếp vì `validateAppState` đã chuẩn hóa ở app layer (chọn giữ truyền trực tiếp + ràng buộc `CHECK` của DB để fail-fast nếu gọi RPC sai).
+
+---
+
+### 3. Danh mục File đầy đủ (File-by-File Inventory)
+
+#### A. Tạo mới (3 file)
+| File | Vai trò |
+|------|---------|
+| `src/core/text.ts` | Tách `normalizeForCompare`, `splitListField`, `splitTagsInput` từ `cloze.ts`. |
+| `supabase/migrations/20261225000000_drop_formula_example_notes_cloze.sql` | Drop `formula`/`example`/`notes`, migrate `default_study_mode`, siết `CHECK`, cập nhật 4 RPC. |
+| `changes/2026-12-25-<slug>.md` | Ghi chú ngắn gọn theo quy tắc mới (do `changelog-writer` tạo sau khi qua mọi cổng). |
+
+#### B. Xóa hẳn (3 file)
+| File | Lý do |
+|------|-------|
+| `src/core/cloze.ts` | A1 — xóa Cloze; 3 helper chung đã dời sang `src/core/text.ts`. |
+| `src/components/ClozeText.tsx` | A1 — không còn render cloze hay `example`. |
+| `tests/cloze.test.ts` | A1 — thay bằng các test ngắn cho `src/core/text.ts` trong `tests/text.test.ts` (hoặc gộp vào `tests/validation.test.ts` — chọn **tạo `tests/text.test.ts` tối giản** thay cho `tests/cloze.test.ts` để giữ độ phủ trực tiếp cho module mới trong `src/core/`). |
+
+*(Sửa ghi chú: nếu tạo `tests/text.test.ts` thì tổng tạo mới là 4 file.)*
+
+#### C. Chỉnh sửa mã nguồn `src/`
+| File | Thay đổi chính |
+|------|----------------|
+| `src/core/types.ts` | `StudyMode = 'standard' \| 'reverse'`; bỏ `formula`, `example`, `notes` khỏi `CardFieldKey`, `Card`, `CardContentInput`, `CARD_FIELD_META` (còn 9 mục). |
+| `src/core/math.ts` | Xóa `hasUnescapedSingleDollar`, `hasUnescapedDoubleDollar`, `normalizeFormulaInput`, `isRenderableFormula`. Giữ `MathToken`, `MAX_MATH_EXPR_LENGTH`, `MAX_KATEX_EXPAND`, `hasForbiddenLatexMacro`, `tokenizeMathText`. |
+| `src/core/seed.ts` | Bỏ `formula`, `example`, `notes` khỏi `SeedCardEntry`, cả 2 mảng seed entries, và `createSeedState`. Giữ nguyên inline `$...$` trong `definitionEn`. |
+| `src/core/excel.ts` | Import `normalizeForCompare`, `splitTagsInput` từ `./text`; bỏ 3 rule `formula`, `example`, `notes` trong `HEADER_RULES`; bỏ 3 trường trong `mergeCardContent` và `planImportCommit`; cập nhật `ws['!cols']` còn 9 độ rộng cột. Giữ nguyên toàn bộ logic chống formula injection & giới hạn ZIP/file. |
+| `src/core/validation.ts` | Import `splitTagsInput` từ `./text`; `VALID_MODES = new Set(['standard', 'reverse'])`; bỏ `formula`, `example`, `notes` trong `validateCardCreate`, `validateCardUpdate` (`optionalPairs`), `validateAppState`; coerce `settings.defaultStudyMode === 'cloze'` → `'standard'` **chỉ trong `validateAppState`** (giữ `validateSettingsPatch` strict). |
+| `src/server/db.ts` | Import `normalizeForCompare` từ `@/core/text`; bỏ 3 cột khỏi `SCHEMA_SQL` & seed `INSERT`; đổi `CHECK` `default_study_mode IN ('standard', 'reverse')`; cập nhật `migrateLegacySchema()` drop 3 cột cũ (nếu có) và rebuild `settings` (nếu có `'cloze'`). |
+| `src/server/repository.ts` | Import `normalizeForCompare` từ `@/core/text`; `VALID_MODES = new Set(['standard', 'reverse'])`; bỏ 3 cột trong `mapCardRow`, `insertCardStmt`, `updateCardContentStmt`, `writeCardInsert`, `listCards` search haystack, `createCard`, `updateCard`, `commitImport`. |
+| `src/server/supabase-mappers.ts` | Import `normalizeForCompare` từ `@/core/text`; `VALID_MODES = new Set(['standard', 'reverse'])`; bỏ 3 trường khỏi `mapPgCardRow`, `RpcCardPayload`, `RpcUpdateCardPayload`, `toRpcCardPayload`, `toRpcUpdateCardPayload`. |
+| `src/server/supabase-repository.ts` | Import `normalizeForCompare` từ `@/core/text`; bỏ 3 trường khỏi `listCards` search haystack, `createCard`, `updateCard`. |
+| `src/components/MathText.tsx` | Xóa import `normalizeFormulaInput`, xóa `FormulaBlockProps` và `FormulaBlock`. Giữ nguyên `KatexNode` & `MathText`. |
+| `src/components/CardFormModal.tsx` | Xóa import `FormulaBlock`; đổi import `splitTagsInput` → `@/core/text`; bỏ state `formula`/`example`/`notes`, bỏ khởi tạo/reset/payload submit, bỏ 3 khối UI input (`#card-formula`, `#card-example`, `#card-notes`) + bản xem trước `FormulaBlock`. |
+| `src/components/CardBrowser.tsx` | Xóa import `Sigma` và badge `Công thức`; đổi search placeholder từ `"Tìm thuật ngữ, nghĩa, công thức, học phần..."` → `"Tìm thuật ngữ, nghĩa, định nghĩa, học phần..."`. |
+| `src/components/SettingsModal.tsx` | Xóa `<SelectItem value="cloze">Điền Cloze</SelectItem>`. |
+| `src/components/StudySession.tsx` | Xóa import `ClozeText`, `FormulaBlock`, `parseClozeSegments`; đổi import `splitListField` → `@/core/text`; `StudyOverride = 'card' \| 'reverse' \| 'typed'`, `EffectiveView = 'standard' \| 'reverse' \| 'typed'`; xóa tùy chọn `cloze` trong `MODE_OPTIONS`, xóa `showClozeHint`, `canCloze`, badge fallback Cloze, nhánh render prompt Cloze, và 3 block reveal `formula`/`example`/`notes` (chỉ giữ `collocations`, `synonyms`, `antonyms`, `tags` + core `term`/`ipa`/`meaningVi`/`definitionEn` với `MathText`). Sửa điều kiện dòng `831` thành `effectiveView === 'standard'`. |
+| `src/components/ImportWizard.tsx` | Line `476`: đổi `"Ghi đè nghĩa/ví dụ có dữ liệu mới..."` → `"Ghi đè nghĩa/định nghĩa có dữ liệu mới..."`. (Dropdown ánh xạ tự động cập nhật theo `CARD_FIELD_META` 9 mục.) |
+
+#### D. Script & File Excel mẫu (`scripts/`, `public/`)
+| File | Thay đổi chính |
+|------|----------------|
+| `scripts/generate-sample-xlsx.mjs` | Cắt xuống 9 cột cho cả 2 sheet (giữ 15 + 10 = 25 thuật ngữ mẫu), bỏ `Formula`/`Example`/`Notes` và 3 độ rộng cột tương ứng trong `!cols`. Chạy `npm run generate:sample` sinh lại `public/mau-tu-vung-co-khi-hang-khong.xlsx`. |
+| `scripts/generate-template-xlsx.mjs` | Cập nhật sheet `Hướng dẫn` mô tả **9/9 cột** (xóa 3 dòng cột đã bỏ, bỏ dòng quy tắc `Dấu ngoặc Cloze`, cập nhật cảnh báo chỉ nhắc `$...$` trong `Định nghĩa tiếng Anh` và chống formula injection khi xuất); cắt sheet `Nhập thẻ tại đây` xuống 9 cột (3 dòng ví dụ), cập nhật `!cols` (9 mục) và `!autofilter: { ref: 'A1:I1' }`. Chạy `npm run generate:template` sinh lại `public/mau-nhap-the-huong-dan.xlsx`. |
+| `public/mau-tu-vung-co-khi-hang-khong.xlsx` | Sinh lại (9 cột, 2 sheet, 25 dòng hợp lệ). |
+| `public/mau-nhap-the-huong-dan.xlsx` | Sinh lại (2 sheet, 9 cột ở `Nhập thẻ tại đây`, 3 dòng ví dụ). |
+
+#### E. Tài liệu quy trình (`AGENTS.md`, `changes/README.md`, `CHANGELOG.md`)
+| File | Thay đổi chính |
+|------|----------------|
+| `AGENTS.md` | Theo A4: dọn §1 (`src/core/` bỏ `cloze`, sửa thứ tự `docs/REVIEW_ROUND_2.md` trước `docs/SECURITY_AUDIT.md`), §2 (bảng 9 trường, bỏ Cloze/`formula`/`example`/`notes`, cập nhật 2 file Excel 9 cột), §5 (bỏ ghi chú `cloze.ts`), §7/§8/§9 (quy tắc 1 task = 1 atomic Conventional Commit, không push trước khi pass gate, thứ tự zero-downtime DB migration, quy tắc `changes/` 4 mục ~25–40 dòng & `CHANGELOG.md` gọn hướng người dùng, sửa `R2E-02` dòng `:189`). **Giữ nguyên 2 block Next.js tự sinh ở cuối file.** |
+| `changes/README.md` | Viết lại hướng dẫn ngắn gọn đúng chuẩn 4 mục (~25–40 dòng), Conventional Commits, phân vai với `CHANGELOG.md`, giữ nguyên danh sách liên kết lịch sử + thêm 1 dòng cho đợt này. |
+| `CHANGELOG.md` | Thu gọn các mục dài dòng mới nhất nếu được phép trong cổng `changelog-writer` (hoặc giữ nguyên lịch sử cũ đã phát hành và chỉ viết mục `[Unreleased]` mới thật gọn theo đúng rule mới — **khuyến nghị**: giữ lịch sử `v1.0.0` và các commit cũ không mất dữ liệu, chỉ thêm bullet ngắn gọn cho thay đổi mới kèm link tới `changes/*.md`, để `git diff` nhỏ và sạch). |
+
+#### F. Test Suite (`tests/`)
+| File | Thay đổi chính |
+|------|----------------|
+| `tests/cloze.test.ts` | **Xóa**. |
+| `tests/text.test.ts` | **Tạo mới**: giữ các assertion cho `normalizeForCompare` (`NFC`/`NFD`, dấu tiếng Việt), `splitListField`, `splitTagsInput`. |
+| `tests/math.test.ts` | Xóa `MATH-03` (`normalizeFormulaInput`) và assertion `isRenderableFormula` trong `MATH-04`; giữ `MATH-01`, `MATH-02`, `MATH-04` (phần `tokenizeMathText`), `MATH-05`. |
+| `tests/edge-cases.test.ts` | Bỏ import `cloze.ts`, `normalizeFormulaInput`, `isRenderableFormula`; xóa block `describe('edge cases: cloze.ts')` (`CLZ-E01..E06`); bỏ `formula`/`example`/`notes` khỏi `makeCard` & assertions; cập nhật `XLS-E03` (cột `tags` chuyển từ index `11` → `8`, đặt injection payload ở `term`/`meaningVi`/`tags`), `XLS-E04` (test bảo toàn `definitionEn` & `tags` khi incoming rỗng), `XLS-E06` (check 9/9 cột mẫu, bỏ check `isRenderableFormula`), `REP-E04` (tìm theo `definitionEn` chứa `rho`/`v` thay vì `formula`, mapping width test dùng `'tags'` thay `'notes'`), `REP-E05` (test migration DB cũ có `word_family`, `formula`, `example`, `notes` và `settings` CHECK có `'cloze'` → sau mở DB không còn 3 cột, `settings` chặn `'cloze'`, row `'cloze'` cũ đổi thành `'standard'`). |
+| `tests/excel.test.ts` | Xóa `isRenderableFormula` và `XLS-08` (formula aliases); cập nhật `XLS-06` (round-trip **9/9** cột, test injection ở `definitionEn`/`collocations`/`tags`), `XLS-07` (**9/9** cột, 25 dòng), `XLS-09` (**9/9** cột, 3 dòng, check `definitionEn` chứa `$...$` hợp lệ); **thêm `XLS-10`** test upload file Excel **12 cột cũ** (`autoMapColumns` map 9 cột, 3 cột `Công thức`/`Ví dụ`/`Ghi chú / Đơn vị` là `null`, preview `valid`, commit sạch). |
+| `tests/fixes-regression.test.ts` | Xóa import `parseClozeSegments`, `isRenderableFormula`, xóa `R2-06`; cập nhật `S-05` (kiểm `hasForbiddenLatexMacro` với token trong `definitionEn` của mọi thẻ seed), `R1-06 + R1-13` (bỏ alias `'Math' -> 'formula'`, giữ test `'Meaning (EN)' -> 'definitionEn'`), `R2-08` (bỏ check `isRenderableFormula`). |
+| `tests/api-integration.test.ts` | Cập nhật `API-I02` (tạo thẻ với `definitionEn` chứa KaTeX nội tuyến và `collocations`/`tags` chứa payload formula injection; search theo `definitionEn`; export kiểm index cột `tags` = `8`), `API-I05` (bỏ check `mapping.toContain('formula')`, kiểm 9 cột từ sample workbook, update test dùng `['term', 'meaningVi', 'definitionEn']`). |
+| `tests/repository.test.ts` | Cập nhật test import update (`definitionEn` / `collocations` thay `formula` / `notes`) và test legacy DB migration (có cả `example`, `notes` và `settings` `'cloze'` → assert 3 cột đã bị drop, `cardType === 'basic'`, `settings.defaultStudyMode === 'standard'`). |
+| `tests/srs.test.ts` & `tests/stats.test.ts` | Bỏ `formula`, `example`, `notes` khỏi card fixture. |
+| `tests/supabase-helpers.test.ts` | Đổi `defaultStudyMode: 'cloze'` → `'reverse'` (hoặc `'standard'`). |
+| `tests/validation.test.ts` | Cập nhật `VAL-02` bỏ `formula`, thêm assertion **`validateSettingsPatch({ defaultStudyMode: 'cloze' }).ok === false`**; **thêm test backup v1 cũ** (có `formula`, `example`, `notes` trên card & `defaultStudyMode: 'cloze'` trên settings) → `parseAndValidateBackup` trả `ok: true`, bỏ 3 key cũ trên `card`, và ép `settings.defaultStudyMode === 'standard'`. |
+
+---
+
+### 4. Ma trận Trường hợp Biên & Kiểm chứng (Pinned Tests)
+
+| ID | Trường hợp biên trọng yếu | Nơi kiểm chứng | Kỳ vọng |
+|----|--------------------------|----------------|---------|
+| `DEL-01` | Live API từ chối `defaultStudyMode: 'cloze'` | `tests/validation.test.ts` (`VAL-02`) | `validateSettingsPatch({ defaultStudyMode: 'cloze' })` trả `{ ok: false }` (HTTP `400`). |
+| `DEL-02` | Backup JSON v1 cũ có `formula`, `example`, `notes` + `defaultStudyMode: 'cloze'` | `tests/validation.test.ts` | `parseAndValidateBackup` trả `ok: true`, 3 key bị loại khỏi `Card`, `settings.defaultStudyMode === 'standard'`, giữ nguyên SRS & review logs; prototype pollution key vẫn bị chặn. |
+| `DEL-03` | Upload file Excel 12 cột cũ (`Công thức`, `Ví dụ`, `Ghi chú / Đơn vị`) | `tests/excel.test.ts` (`XLS-10`) | `autoMapColumns` map đúng 9 cột, 3 cột cũ là `null`, `preview.counts.valid` đúng, commit không lỗi và bỏ qua 3 cột dư. |
+| `DEL-04` | Excel mẫu & template mới 9 cột + chống formula injection ở cột cuối | `tests/excel.test.ts` (`XLS-06/07/09`), `tests/api-integration.test.ts` | `public/*.xlsx` có đúng 9 cột (`25` và `3` dòng hợp lệ), export round-trip 9/9, payload `=CMD\|...` / `\r+1+1` bị thêm `'` ở mọi cột còn lại (gồm `tags` tại index `8`). |
+| `DEL-05` | Migration SQLite DB cũ (`word_family` / `formula` / `example` / `notes` / `settings` có `'cloze'`) | `tests/repository.test.ts`, `tests/edge-cases.test.ts` (`REP-E05`) | Sau `openLexiconDatabase`: `PRAGMA table_info(cards)` không còn `formula`, `example`, `notes`, có `card_type`; `settings.default_study_mode` `'cloze'` → `'standard'` và `UPDATE ... SET default_study_mode = 'cloze'` bị SQLite `CHECK` từ chối; dữ liệu deck/card/review còn nguyên. |
+| `DEL-06` | Chế độ `StudySession` không còn Cloze, giữ inline KaTeX `$...$` trong `definitionEn` | `tests/math.test.ts`, `tests/fixes-regression.test.ts` (`S-05`), kiểm tra thủ công UI | `tokenizeMathText` & `hasForbiddenLatexMacro` hoạt động bình thường trên seed `definitionEn`; `StudySession` chỉ hiển thị `Theo thẻ`, `Đảo chiều`, `Gõ từ`; không còn lỗi TypeScript hay reference `ClozeText`/`FormulaBlock`. |
+| `DEL-07` | Search thẻ không lỗi sau khi bỏ 3 cột | `tests/edge-cases.test.ts` (`REP-E04`), `tests/api-integration.test.ts` (`API-I02`) | `listCards({ search })` tìm chính xác theo `term`, `ipa`, `pos`, `meaningVi`, `definitionEn`, `collocations`, `synonyms`, `antonyms`, `tags`. |
+| `DEL-08` | Zero-downtime rolling deploy tương thích 2 chiều | Kiểm chứng code + Supabase prod sau Vercel `READY` | `mapPgCardRow` bỏ qua cột thừa khi DB chưa migrate; `INSERT`/`UPDATE` bỏ 3 cột (DB dùng `DEFAULT ''`); RPC cũ `coalesce(..., '')` không vỡ; `mapPgSettingsRow` ép `'cloze'` → `'standard'`. |
+
+---
+
+### 5. Thứ tự Triển khai Zero-Downtime & Cổng Chất lượng
+
+1. **Triển khai cục bộ (`coder`)**:
+   - Tạo `src/core/text.ts`; sửa `src/core/{types,math,seed,excel,validation}.ts`; xóa `src/core/cloze.ts`.
+   - Sửa `src/server/{db,repository,supabase-mappers,supabase-repository}.ts`.
+   - Viết file migration `supabase/migrations/20261225000000_drop_formula_example_notes_cloze.sql` (**chưa chạy lên prod**).
+   - Sửa `src/components/{MathText,CardFormModal,CardBrowser,SettingsModal,StudySession,ImportWizard}.tsx`; xóa `src/components/ClozeText.tsx`.
+   - Cập nhật `scripts/generate-sample-xlsx.mjs` & `scripts/generate-template-xlsx.mjs`, chạy `npm run generate:sample` và `npm run generate:template`.
+   - Xóa `tests/cloze.test.ts`, tạo `tests/text.test.ts`, cập nhật các file test theo §3.F.
+   - Cập nhật `AGENTS.md` và `changes/README.md` theo A4 (kèm sửa `R2E-02`).
+   - Quét lại toàn repo (`rg` / `Select-String`) xác nhận không còn tham chiếu sót tới `formula` (trừ chống formula injection Excel), `FormulaBlock`, `ClozeText`, `cloze.ts`, `example` (trừ placeholder email), `notes` (trừ UI generic "Ghi chú kiểm tra" / mô tả bộ thẻ), `12/12` hay `12 cột` trong code/script/test.
+   - Chạy `npm run typecheck`, `npm test`, `npm run build` đều exit code `0`.
+2. **Qua đủ cổng tuần tự bắt buộc**: `reviewer-1` → sửa hết & verify → `reviewer-2` độc lập → sửa hết & verify → `security-auditor` → sửa hết & verify → `changelog-writer` (ghi `changes/2026-12-25-<slug>.md` ~25–40 dòng, thêm link vào `changes/README.md`, cập nhật `CHANGELOG.md` ngắn gọn theo rule mới).
+3. **Commit & Zero-downtime Deploy lên Production**:
+   - Tạo 1 atomic commit theo Conventional Commits (vd: `refactor: remove formula, example, notes fields and cloze mode`) — hoặc tách riêng 1 commit `docs: streamline commit and changelog rules` nếu muốn tách bạch rõ 2 phạm vi.
+   - `git push` lên GitHub và **chờ Vercel production deployment chuyển sang `READY`**.
+   - **Chỉ sau khi Vercel `READY`**, áp dụng `supabase/migrations/20261225000000_drop_formula_example_notes_cloze.sql` lên Supabase project `ifypvicnnqgduehafjkc`.
+   - Kiểm chứng production: `list_tables` xác nhận `public.cards` không còn `formula`/`example`/`notes` và `public.settings` có `CHECK (default_study_mode IN ('standard', 'reverse'))`; `get_advisors` sạch (0 cảnh báo mới); smoke test HTTP live (`/api/health`, CRUD thẻ, import/export `.xlsx`, đổi settings, backup restore).
+

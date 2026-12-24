@@ -42,6 +42,12 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
     - Cập nhật hình học SVG **`240×129`** cho `12` tuần (cũ: `201×106`): `cellSize = 14`, `gap = 4`, `step = 18`, `labelOffset = 24`, `padTop = 3`, `padRight = 4`, `padBottom = 4`, guard `weeksCount > 0` (`28×129` khi `days = []`), `rx={3}` / `ry={3}`, căn nhãn thứ `y = padTop + rowIdx * step + cellSize - 3.5`.
     - Gắn viền `--heat-0-border` (`0.75px`) cho ô bậc `0` và `--heat-future-border` (`1px`, nét đứt `2 2`) cho ô `isFuture`; tách vòng `isToday` thành `<rect>` ngoài độc lập (`x - 1.5`, `y - 1.5`, `cellSize + 3`, `rx={4}`, `ry={4}`, `stroke="var(--heat-today-ring)"`, `strokeWidth={1.5}`, `pointerEvents="none"`, `aria-hidden="true"`) chỉ render khi `day.isToday && !day.isFuture` (tạo hào quang `--bg-surface` `0.75px`, khắc phục lỗi vòng hôm nay mất tương phản `1.00:1` trên `level 4` cũ mà không chặn tooltip `<title>`).
   - Giữ nguyên `src/core/stats.ts`, `src/components/DeckDashboard.tsx`, `src/components/ui/*`, API, DB, `package.json` và `tests/`.
+- **Chuẩn hóa lược đồ & Excel 9 cột (`2026-12-25`)**: sinh lại `mau-tu-vung-co-khi-hang-khong.xlsx` và `mau-nhap-the-huong-dan.xlsx` theo 9 cột, giữ công thức KaTeX nội tuyến `$...$` trong `Định nghĩa tiếng Anh`, vẫn tương thích ngược với bản sao lưu JSON v1 và file Excel 12 cột cũ ([chi tiết](./changes/2026-12-25-xoa-formula-example-notes-cloze.md)).
+- **Quy tắc commit & changelog gọn nhẹ (`2026-12-25`)**: cập nhật `AGENTS.md` và `changes/README.md` theo chuẩn Conventional Commits, ghi chú ngắn trong `changes/` và thứ tự triển khai zero-downtime cho migration DB ([chi tiết](./changes/2026-12-25-xoa-formula-example-notes-cloze.md)).
+
+### Removed (Loại bỏ)
+
+- Gỡ 3 trường thẻ `formula`, `example`, `notes` (cùng khối xem trước `FormulaBlock`) và chế độ học điền khuyết **Cloze**; màn học tập trung vào 3 chế độ `Theo thẻ`, `Đảo chiều`, `Gõ từ` ([chi tiết](./changes/2026-12-25-xoa-formula-example-notes-cloze.md)).
 
 ### Fixed (Sửa lỗi)
 

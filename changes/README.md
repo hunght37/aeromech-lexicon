@@ -1,19 +1,21 @@
-# Thư mục `changes/` — Nhật ký thay đổi chi tiết
+# Thư mục `changes/` — Nhật ký thay đổi gọn theo từng task
 
-Mỗi lần dự án **AeroMech Lexicon** có thay đổi (tính năng mới, sửa lỗi, cập nhật tài liệu, cấu hình, kiểm thử hoặc bảo mật), tạo **một file Markdown mới** trong thư mục này theo quy ước:
+Mỗi task thay đổi **AeroMech Lexicon** tạo đúng **1 file Markdown** theo quy ước:
 
 ```text
-changes/YYYY-MM-DD-<mo-ta-ngan-khong-dau>.md
+changes/YYYY-MM-DD-<slug-khong-dau>.md
 ```
 
-## Nội dung tối thiểu của mỗi file
+- **Độ dài mục tiêu**: `~25–40` dòng. **Không** dán diff thô hay chép lại toàn bộ báo cáo review/bảo mật (chỉ tóm tắt kết quả và ghi rõ mã mục chủ đích giữ nguyên/hoãn nếu có).
+- **Commit đi kèm**: `1 task = 1 atomic commit` theo Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`, `security:`, `test:`), tiêu đề `≤ 72` ký tự. Chỉ `push` sau khi toàn bộ cổng kiểm tra đều pass.
+- **Phân vai**: `CHANGELOG.md` giữ gạch đầu dòng ngắn hướng người dùng kèm link sang file trong `changes/`; `changes/` lưu vết triển khai và kiểm chứng của từng đợt.
 
-1. **Ngày & Phạm vi**: Ngày thực hiện, commit (nếu có), loại thay đổi (`feat`, `fix`, `docs`, `chore`, `security`, `test`).
-2. **Tóm tắt thay đổi**: Mô tả ngắn gọn bằng tiếng Việt lý do và kết quả.
-3. **Danh sách file liên quan**: Tạo mới / chỉnh sửa / xóa.
-4. **Kiểm chứng thực tế**: Các lệnh đã chạy (`typecheck`, `test`, `build`, kiểm tra thủ công...) và kết quả thực tế.
+## Mẫu 4 mục ngắn
 
-> Lưu ý: `CHANGELOG.md` ở thư mục gốc dùng để tổng hợp theo từng phiên bản phát hành (Keep a Changelog), còn `changes/` lưu vết chi tiết từng đợt thay đổi theo thời gian.
+1. **Phạm vi / Commit**: Ngày, loại thay đổi (`feat`/`fix`/`refactor`/`docs`/`chore`/`security`/`test`), commit (nếu có).
+2. **Thay đổi chính**: Gạch đầu dòng ngắn bằng tiếng Việt nêu lý do và kết quả.
+3. **File chạm tới**: Liệt kê ngắn file tạo mới / chỉnh sửa / xóa.
+4. **Kiểm chứng**: Lệnh đã chạy (`typecheck`, `test`, `build`, smoke test...) kèm exit code thực tế và kết luận các cổng.
 
 ## Danh sách các bản ghi
 
@@ -28,3 +30,4 @@ changes/YYYY-MM-DD-<mo-ta-ngan-khong-dau>.md
 - [2026-12-24-don-nhan-card-form-modal.md](./2026-12-24-don-nhan-card-form-modal.md) — Dọn 9 nhãn `<Label>` trong `src/components/CardFormModal.tsx` (bỏ chú thích ngoặc `()`, `*` sau `Nghĩa tiếng Việt`, đổi thành `Thẻ phân loại`), hoàn tất cả 6 cổng quy trình bắt buộc.
 - [2026-12-24-cong-sua-loi-2-vong-va-aria-card-form.md](./2026-12-24-cong-sua-loi-2-vong-va-aria-card-form.md) — Siết cổng sửa lỗi tuần tự trong `AGENTS.md` (sửa `R1E-01`, `R1E-02` trước `reviewer-2`), tinh chỉnh ARIA không đổi giao diện cho `src/components/CardFormModal.tsx`, và ghi nhận tường minh các mục giữ nguyên/hoãn.
 - [2026-12-25-nang-cap-mau-heatmap-chuoi-hoc.md](./2026-12-25-nang-cap-mau-heatmap-chuoi-hoc.md) — Nâng cấp màu sắc Heatmap chuỗi học sang dải xanh ngọc lục bảo (Emerald) với `--heat-0..4`, `--heat-0-border`, `--heat-future-border`, `--heat-today-ring`, vòng `isToday` độc lập, legend class tĩnh, hình học SVG `240×129`, và hoàn tất đủ các cổng tuần tự (`APPROVE`, `0/0/0/0/0`).
+- [2026-12-25-xoa-formula-example-notes-cloze.md](./2026-12-25-xoa-formula-example-notes-cloze.md) — Xóa `formula`/`example`/`notes`, `FormulaBlock` và `Cloze`, thêm `src/core/text.ts`, chuẩn hóa Excel 9 cột, migration SQLite/Supabase và quy tắc commit/changelog gọn (`APPROVE`, `0/0/0/0/0`).

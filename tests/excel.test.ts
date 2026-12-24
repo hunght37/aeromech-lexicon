@@ -12,7 +12,7 @@ import {
   sanitizeSheetName,
   sanitizeSpreadsheetCell,
 } from '@/core/excel';
-import { isRenderableFormula } from '@/core/math';
+import { hasForbiddenLatexMacro, tokenizeMathText } from '@/core/math';
 import { createInitialSrsState } from '@/core/srs';
 import type { Card } from '@/core/types';
 import { MAX_CELL_LENGTH, MAX_COLUMNS_PER_SHEET, MAX_FILE_SIZE_BYTES, MAX_ROWS_PER_SHEET } from '@/core/types';
@@ -108,12 +108,9 @@ describe('excel import/export', () => {
         pos: 'adj.',
         meaningVi: 'cũ',
         definitionEn: 'Old definition',
-        formula: '',
-        example: '',
-        collocations: '',
+        collocations: 'keep collocation',
         synonyms: '',
         antonyms: '',
-        notes: 'Giữ lại ghi chú',
         tags: ['Old'],
         suspended: false,
         srs: { ...createInitialSrsState(now), state: 'review', intervalDays: 14, reps: 4, easeFactor: 2.6 },
@@ -166,7 +163,7 @@ describe('excel import/export', () => {
     expect(updatePlan.toInsert[0]?.meaningVi).toBe('chóng tàn');
     expect(updatePlan.toUpdate).toHaveLength(1);
     expect(updatePlan.toUpdate[0]?.meaningVi).toBe('mới khắp nơi');
-    expect(updatePlan.toUpdate[0]?.notes).toBe('Giữ lại ghi chú');
+    expect(updatePlan.toUpdate[0]?.collocations).toBe('keep collocation');
     expect(updatePlan.toUpdate[0]?.srs.intervalDays).toBe(14);
 
     const keepPlan = planImportCommit({
@@ -181,7 +178,7 @@ describe('excel import/export', () => {
     expect(keepPlan.toInsert).toHaveLength(3);
   });
 
-  it('XLS-06: neutralizes formula injection on export and round-trips 12/12 fields', () => {
+  it('XLS-06: neutralizes formula injection on export and round-trips 9/9 fields', () => {
     expect(sanitizeSpreadsheetCell('=CMD|"/C calc"!A0')).toBe("'=CMD|\"/C calc\"!A0");
     expect(sanitizeSpreadsheetCell('+1+1')).toBe("'+1+1");
     expect(sanitizeSpreadsheetCell('-2+3')).toBe("'-2+3");
@@ -198,14 +195,11 @@ describe('excel import/export', () => {
       ipa: '/ˈseɪ.li.ənt/',
       pos: 'adj.',
       meaningVi: 'nổi bật',
-      definitionEn: 'Most noticeable or important.',
-      formula: '$L = \\frac{1}{2}\\rho v^2 S C_L$',
-      example: 'The {{salient}} point stood out.',
-      collocations: 'salient point',
+      definitionEn: '=HYPERLINK("https://evil.example")',
+      collocations: '+salient point',
       synonyms: 'notable',
       antonyms: 'trivial',
-      notes: '=HYPERLINK("https://evil.example")',
-      tags: ['C2', 'Essay'],
+      tags: ['=C2', 'Essay'],
       suspended: false,
       srs: createInitialSrsState(now),
       createdAt: now,
@@ -219,11 +213,13 @@ describe('excel import/export', () => {
     const matrix = reParsed.value.sheets.get(reParsed.value.defaultSheet) ?? [];
     const table = extractSheetTable(matrix, true);
     const mapping = autoMapColumns(table.rawHeaders);
-    expect(mapping.filter(Boolean)).toHaveLength(12);
-    expect(table.rows[0]?.[10]).toBe('\'=HYPERLINK("https://evil.example")');
+    expect(mapping.filter(Boolean)).toHaveLength(9);
+    expect(table.rows[0]?.[4]).toBe('\'=HYPERLINK("https://evil.example")');
+    expect(table.rows[0]?.[5]).toBe("'+salient point");
+    expect(table.rows[0]?.[8]).toBe("'=C2; Essay");
   });
 
-  it('XLS-07: parses public/mau-tu-vung-co-khi-hang-khong.xlsx cleanly (2 sheets, 25 valid entries, auto-maps formula)', () => {
+  it('XLS-07: parses public/mau-tu-vung-co-khi-hang-khong.xlsx cleanly (2 sheets, 25 valid entries, 9/9 columns)', () => {
     const samplePath = path.resolve(
       process.cwd(),
       'public',
@@ -246,8 +242,7 @@ describe('excel import/export', () => {
       const matrix = parsed.value.sheets.get(sheetName) ?? [];
       const table = extractSheetTable(matrix, true);
       const mapping = autoMapColumns(table.rawHeaders);
-      expect(mapping).toContain('formula');
-      expect(mapping.filter(Boolean)).toHaveLength(12);
+      expect(mapping.filter(Boolean)).toHaveLength(9);
       const preview = buildImportPreview(table.rows, mapping, [], true);
       expect(preview.hasRequiredMapping).toBe(true);
       expect(preview.counts.invalid).toBe(0);
@@ -256,14 +251,7 @@ describe('excel import/export', () => {
     expect(totalValid).toBe(25);
   });
 
-  it('XLS-08: auto-maps formula aliases (formula, equation, latex, cong thuc, phuong trinh, bieu thuc)', () => {
-    for (const alias of ['formula', 'Equation', 'LaTeX', 'Công thức', 'Phương trình', 'Biểu thức']) {
-      const mapped = autoMapColumns(['Term', 'Meaning', alias]);
-      expect(mapped).toEqual(['term', 'meaningVi', 'formula']);
-    }
-  });
-
-  it('XLS-09: parses public/mau-nhap-the-huong-dan.xlsx self-guided template cleanly', () => {
+  it('XLS-09: parses public/mau-nhap-the-huong-dan.xlsx self-guided template cleanly (9/9 columns)', () => {
     const templatePath = path.resolve(process.cwd(), 'public', 'mau-nhap-the-huong-dan.xlsx');
     const buf = readFileSync(templatePath);
     const parsed = parseSpreadsheetBytes(new Uint8Array(buf), 'mau-nhap-the-huong-dan.xlsx');
@@ -274,16 +262,98 @@ describe('excel import/export', () => {
     const matrix = parsed.value.sheets.get('Nhập thẻ tại đây') ?? [];
     const table = extractSheetTable(matrix, true);
     const mapping = autoMapColumns(table.rawHeaders);
-    expect(mapping.filter(Boolean)).toHaveLength(12);
-    expect(mapping).toContain('formula');
+    expect(mapping.filter(Boolean)).toHaveLength(9);
 
     const preview = buildImportPreview(table.rows, mapping, [], true);
     expect(preview.hasRequiredMapping).toBe(true);
     expect(preview.counts.valid).toBe(3);
     expect(preview.counts.invalid).toBe(0);
     for (const row of preview.sampleRows) {
-      expect(row.data.formula).toBeTruthy();
-      expect(isRenderableFormula(row.data.formula ?? '')).toBe(true);
+      const def = row.data.definitionEn ?? '';
+      expect(def).toBeTruthy();
+      const tokens = tokenizeMathText(def);
+      expect(tokens.some((t) => t.type === 'inline-math')).toBe(true);
+      for (const t of tokens) {
+        if (t.type !== 'text') {
+          expect(hasForbiddenLatexMacro(t.content)).toBe(false);
+        }
+      }
     }
+  });
+
+  it('XLS-10: ignores legacy 12-column Excel dropped headers cleanly on preview and commit', () => {
+    const legacyBytes = makeXlsxBytes([
+      [
+        'Thuật ngữ',
+        'Phiên âm (IPA)',
+        'Từ loại',
+        'Nghĩa tiếng Việt',
+        'Định nghĩa tiếng Anh',
+        'Công thức',
+        'Ví dụ',
+        'Cụm từ đi kèm',
+        'Đồng nghĩa',
+        'Trái nghĩa',
+        'Ghi chú / Đơn vị',
+        'Học phần / Tags',
+      ],
+      [
+        'Mach number',
+        '/mɑːk ˌnʌm.bər/',
+        'abbr.',
+        'số Mach',
+        'Ratio of flow speed $v$ to speed of sound $a$.',
+        '$M = v/a$',
+        'At high speed, {{Mach number}} rises.',
+        'critical Mach number',
+        'velocity ratio',
+        '',
+        'Dimensionless',
+        'ME3041; Aerodynamics',
+      ],
+    ]);
+
+    const parsed = parseSpreadsheetBytes(legacyBytes, 'legacy-12col.xlsx');
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const table = extractSheetTable(parsed.value.sheets.get('Sheet1') ?? [], true);
+    const mapping = autoMapColumns(table.rawHeaders);
+    expect(mapping).toEqual([
+      'term',
+      'ipa',
+      'pos',
+      'meaningVi',
+      'definitionEn',
+      null,
+      null,
+      'collocations',
+      'synonyms',
+      'antonyms',
+      null,
+      'tags',
+    ]);
+
+    const preview = buildImportPreview(table.rows, mapping, [], true);
+    expect(preview.hasRequiredMapping).toBe(true);
+    expect(preview.counts.valid).toBe(1);
+    expect(preview.counts.invalid).toBe(0);
+
+    const plan = planImportCommit({
+      rows: table.rows,
+      mapping,
+      existingCards: [],
+      deckId: 'd1',
+      strategy: 'skip',
+      now: 1_700_000_000_000,
+      idFactory: () => 'legacy-card-1',
+    });
+    expect(plan.toInsert).toHaveLength(1);
+    const inserted = plan.toInsert[0]!;
+    expect(inserted.term).toBe('Mach number');
+    expect(inserted.definitionEn).toBe('Ratio of flow speed $v$ to speed of sound $a$.');
+    expect(inserted.tags).toEqual(['ME3041', 'Aerodynamics']);
+    expect('formula' in inserted).toBe(false);
+    expect('example' in inserted).toBe(false);
+    expect('notes' in inserted).toBe(false);
   });
 });

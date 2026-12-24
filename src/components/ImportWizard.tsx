@@ -473,7 +473,7 @@ export function ImportWizard({
                             Cập nhật nội dung (giữ nguyên tiến độ SRS)
                           </span>
                           <p className="text-xs text-muted">
-                            Ghi đè nghĩa/ví dụ có dữ liệu mới mà không làm mất lịch sử ôn tập.
+                            Ghi đè nghĩa/định nghĩa có dữ liệu mới mà không làm mất lịch sử ôn tập.
                           </p>
                         </div>
                       </label>

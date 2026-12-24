@@ -195,28 +195,28 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     const boot = (await (await getBootstrap()).json()) as BootstrapSnapshot;
     const deckId = boot.decks[0]!.id;
 
-    // Create card containing formula-injection payload in notes & LaTeX in formula
+    // Create card containing formula-injection payload in tags & inline LaTeX in definitionEn
     const createRes = await postCard(
       jsonRequest('POST', '/api/cards', {
         deckId,
         term: 'flutter',
         meaningVi: 'rung động đàn hồi khí động',
-        formula: '$V_f = \\sqrt{k/\\rho}$',
-        notes: '=CMD|"/C calc"!A0',
-        tags: 'AE4010; Aeroelasticity',
+        definitionEn: 'Self-excited aeroelastic oscillation near $V_f = \\sqrt{k/\\rho}$.',
+        collocations: '=CMD|"/C calc"!A0',
+        tags: '=AE4010; Aeroelasticity',
       }),
     );
     expect(createRes.status).toBe(201);
     const { card } = (await createRes.json()) as { card: Card };
-    expect(card.tags).toEqual(['AE4010', 'Aeroelasticity']);
+    expect(card.tags).toEqual(['=AE4010', 'Aeroelasticity']);
 
     // Invalid state filter -> 400
     const badFilter = await getCards(new Request(`${BASE_URL}/api/cards?state=invalid`));
     expect(badFilter.status).toBe(400);
 
-    // Search by formula substring & tag filter
+    // Search by definitionEn substring & tag filter
     const searchRes = await getCards(
-      new Request(`${BASE_URL}/api/cards?deckId=${encodeURIComponent(deckId)}&search=k%2F%5Crho&tag=ae4010`),
+      new Request(`${BASE_URL}/api/cards?deckId=${encodeURIComponent(deckId)}&search=k%2F%5Crho&tag=%3Dae4010`),
     );
     expect(searchRes.status).toBe(200);
     const searchJson = (await searchRes.json()) as { cards: Card[]; total: number };
@@ -260,7 +260,8 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     if (parsed.ok) {
       const table = extractSheetTable(parsed.value.sheets.get(parsed.value.defaultSheet) ?? [], true);
       const flutterRow = table.rows.find((r) => r[0] === 'flutter');
-      expect(flutterRow?.[10]).toBe("'=CMD|\"/C calc\"!A0");
+      expect(flutterRow?.[5]).toBe("'=CMD|\"/C calc\"!A0");
+      expect(flutterRow?.[8]).toBe("'=AE4010; Aeroelasticity");
     }
 
     const expMissing = await exportDeck(
@@ -376,7 +377,7 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect(prevRes.status).toBe(200);
     const prevData = (await prevRes.json()) as ImportPreviewResponse;
     expect(prevData.selectedSheet).toBe('Propulsion & Structures');
-    expect(prevData.mapping).toContain('formula');
+    expect(prevData.mapping.filter(Boolean)).toHaveLength(9);
     expect(prevData.preview.counts.valid).toBe(10);
     expect(prevData.preview.counts.invalid).toBe(0);
 
@@ -404,8 +405,8 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
       {
         name: 'Sheet1',
         rows: [
-          ['Term', 'Meaning', 'Formula'],
-          [targetCard.term, 'nghĩa cập nhật qua API', '$I_{sp} = v_e / g_0$'],
+          ['Term', 'Meaning', 'Definition'],
+          [targetCard.term, 'nghĩa cập nhật qua API', 'Specific impulse $I_{sp} = v_e / g_0$.'],
         ],
       },
     ]);
@@ -413,7 +414,7 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     updForm.append('file', updateFile);
     updForm.append('sheetName', 'Sheet1');
     updForm.append('hasHeader', 'true');
-    updForm.append('mapping', JSON.stringify(['term', 'meaningVi', 'formula']));
+    updForm.append('mapping', JSON.stringify(['term', 'meaningVi', 'definitionEn']));
     updForm.append('strategy', 'update');
     updForm.append('deckId', committed.deck.id);
 
@@ -423,6 +424,7 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect(updData.updatedCount).toBe(1);
     const afterUpdate = globalForLexicon.__lexiconRepository!.getCard(targetCard.id)!;
     expect(afterUpdate.meaningVi).toBe('nghĩa cập nhật qua API');
+    expect(afterUpdate.definitionEn).toBe('Specific impulse $I_{sp} = v_e / g_0$.');
     expect(afterUpdate.srs.intervalDays).toBe(reviewedBefore.srs.intervalDays);
 
     // 4. Reject invalid multipart requests cleanly
@@ -432,7 +434,7 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     const badStrategy = new FormData();
     badStrategy.append('file', updateFile);
     badStrategy.append('sheetName', 'Sheet1');
-    badStrategy.append('mapping', JSON.stringify(['term', 'meaningVi', 'formula']));
+    badStrategy.append('mapping', JSON.stringify(['term', 'meaningVi', 'definitionEn']));
     badStrategy.append('strategy', 'overwrite');
     badStrategy.append('deckId', committed.deck.id);
     expect((await commitImport(formRequest('/api/import/commit', badStrategy))).status).toBe(400);

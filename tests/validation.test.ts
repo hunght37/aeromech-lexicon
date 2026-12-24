@@ -34,20 +34,23 @@ describe('validation & prototype pollution guards', () => {
       deckId: 'd1',
       term: '  Reynolds number  ',
       meaningVi: 'số Reynolds',
-      formula: '$Re = \\frac{\\rho v L}{\\mu}$',
+      definitionEn: 'Ratio of inertial to viscous forces ($Re = \\rho v L / \\mu$).',
       tags: 'ME3041; Aerodynamics, aerodynamics',
     });
     expect(cardOk.ok).toBe(true);
     if (cardOk.ok) {
       expect(cardOk.value.term).toBe('Reynolds number');
-      expect(cardOk.value.formula).toBe('$Re = \\frac{\\rho v L}{\\mu}$');
+      expect(cardOk.value.definitionEn).toBe(
+        'Ratio of inertial to viscous forces ($Re = \\rho v L / \\mu$).',
+      );
       expect(cardOk.value.tags).toEqual(['ME3041', 'Aerodynamics']);
     }
 
     expect(validateSettingsPatch({ dailyNewLimit: 0 }).ok).toBe(false);
     expect(validateSettingsPatch({ dailyReviewLimit: 5000 }).ok).toBe(false);
     expect(validateSettingsPatch({ theme: 'purple' }).ok).toBe(false);
-    expect(validateSettingsPatch({ dailyNewLimit: 30, theme: 'dark' }).ok).toBe(true);
+    expect(validateSettingsPatch({ defaultStudyMode: 'cloze' }).ok).toBe(false);
+    expect(validateSettingsPatch({ dailyNewLimit: 30, theme: 'dark', defaultStudyMode: 'reverse' }).ok).toBe(true);
   });
 
   it('VAL-03: rejects backup JSON over 20 MB and wrong schemaVersion', () => {
@@ -128,5 +131,60 @@ describe('validation & prototype pollution guards', () => {
       expect(lenientBad.value.state.cards[0]?.cardType).toBe('basic');
       expect(lenientBad.value.repairedCount).toBe(1);
     }
+  });
+
+  it('DEL-02: accepts legacy v1 backup with dropped card fields and cloze mode cleanly while blocking prototype pollution', () => {
+    const seed = createSeedState(1_700_000_000_000);
+    const legacyBackup = {
+      ...seed,
+      cards: seed.cards.map((c, idx) =>
+        idx === 0
+          ? {
+              ...c,
+              formula: '$L = \\frac{1}{2}\\rho v^2 S C_L$',
+              example: 'Wings generate {{lift force}}.',
+              notes: 'SI: N',
+            }
+          : c,
+      ),
+      settings: {
+        ...seed.settings,
+        defaultStudyMode: 'cloze',
+      },
+    };
+
+    const res = parseAndValidateBackup(JSON.stringify(legacyBackup));
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const firstCard = res.value.cards[0]!;
+      expect('formula' in firstCard).toBe(false);
+      expect('example' in firstCard).toBe(false);
+      expect('notes' in firstCard).toBe(false);
+      expect(res.value.settings.defaultStudyMode).toBe('standard');
+      expect(res.value.cards).toHaveLength(seed.cards.length);
+    }
+
+    // Prototype pollution inside a dropped field key must still be rejected.
+    const pollutedJson = JSON.stringify({
+      ...seed,
+      cards: [
+        {
+          ...seed.cards[0]!,
+          notes: '__INJECT_PROTO__',
+        },
+      ],
+    }).replace('"__INJECT_PROTO__"', '{"__proto__":{"polluted":true}}');
+    expect(parseAndValidateBackup(pollutedJson).ok).toBe(false);
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+
+    // Unknown defaultStudyMode other than legacy 'cloze' remains strictly rejected.
+    const unknownMode = {
+      ...seed,
+      settings: {
+        ...seed.settings,
+        defaultStudyMode: 'flash',
+      },
+    };
+    expect(parseAndValidateBackup(JSON.stringify(unknownMode)).ok).toBe(false);
   });
 });

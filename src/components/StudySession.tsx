@@ -20,9 +20,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
-import { ClozeText } from '@/components/ClozeText';
-import { FormulaBlock, MathText } from '@/components/MathText';
-import { parseClozeSegments, splitListField } from '@/core/cloze';
+import { MathText } from '@/components/MathText';
+import { splitListField } from '@/core/text';
 import { isLeech, previewIntervals } from '@/core/srs';
 import { checkTypedAnswer, type TypedAnswerResult, type TypedDiffStatus } from '@/core/typed-answer';
 import { MAX_CELL_LENGTH } from '@/core/types';
@@ -59,13 +58,12 @@ interface StudySessionProps {
   onToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
-type StudyOverride = 'card' | 'reverse' | 'cloze' | 'typed';
-type EffectiveView = 'standard' | 'reverse' | 'cloze' | 'typed';
+type StudyOverride = 'card' | 'reverse' | 'typed';
+type EffectiveView = 'standard' | 'reverse' | 'typed';
 
 const MODE_OPTIONS: ReadonlyArray<{ id: StudyOverride; label: string }> = [
   { id: 'card', label: 'Theo thẻ' },
   { id: 'reverse', label: 'Đảo chiều' },
-  { id: 'cloze', label: 'Cloze' },
   { id: 'typed', label: 'Gõ từ' },
 ];
 
@@ -187,7 +185,6 @@ export function StudySession({
   >(null);
   const [loading, setLoading] = useState(true);
   const [revealed, setRevealed] = useState(false);
-  const [showClozeHint, setShowClozeHint] = useState(false);
   const [typedInput, setTypedInput] = useState('');
   const [typedResult, setTypedResult] = useState<TypedAnswerResult | null>(null);
   const [typedHint, setTypedHint] = useState('');
@@ -200,7 +197,6 @@ export function StudySession({
 
   const resetCardTransientState = useCallback(() => {
     setRevealed(false);
-    setShowClozeHint(false);
     setTypedInput('');
     setTypedResult(null);
     setTypedHint('');
@@ -247,18 +243,8 @@ export function StudySession({
     return previewIntervals(currentCard.srs, nowTick);
   }, [currentCard, nowTick]);
 
-  const canCloze = useMemo(() => {
-    if (!currentCard || !currentCard.example.trim()) return false;
-    return parseClozeSegments(currentCard.example, currentCard.term).blankCount > 0;
-  }, [currentCard]);
-
   const cardOwnView: EffectiveView = currentCard ? cardTypeToView(currentCard.cardType) : 'standard';
-  const effectiveView: EffectiveView =
-    override === 'card'
-      ? cardOwnView
-      : override === 'cloze' && !canCloze
-        ? cardOwnView
-        : override;
+  const effectiveView: EffectiveView = override === 'card' ? cardOwnView : override;
 
   const currentCardId = currentCard?.id ?? null;
 
@@ -587,16 +573,6 @@ export function StudySession({
                     </Badge>
                   ) : null}
                   {currentCard.pos ? <Badge variant="secondary">{currentCard.pos}</Badge> : null}
-                  {override === 'cloze' && !canCloze ? (
-                    <Badge variant="outline">
-                      Không có ví dụ Cloze — dùng{' '}
-                      {currentCard.cardType === 'reverse'
-                        ? 'Ngược'
-                        : currentCard.cardType === 'typed'
-                          ? 'Gõ từ'
-                          : 'Tiêu chuẩn'}
-                    </Badge>
-                  ) : null}
                   {isLeech(currentCard.srs) ? (
                     <Badge variant="again">
                       <AlertTriangle className="h-3 w-3" aria-hidden="true" />
@@ -656,7 +632,7 @@ export function StudySession({
                       </p>
                     ) : null}
                   </div>
-                ) : effectiveView === 'typed' ? (
+                ) : (
                   <div className="space-y-3">
                     <p className="text-xs font-semibold uppercase tracking-widest text-muted">
                       Nhập chính xác từ vựng
@@ -716,33 +692,6 @@ export function StudySession({
                           </Button>
                         </div>
                       </form>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <p className="text-xs font-semibold uppercase tracking-widest text-muted">
-                      Điền từ thích hợp vào câu
-                    </p>
-                    <ClozeText
-                      example={currentCard.example}
-                      term={currentCard.term}
-                      reveal={revealed}
-                      className="mx-auto max-w-xl font-serif text-xl sm:text-2xl leading-relaxed"
-                    />
-                    {!revealed ? (
-                      <div className="pt-1 flex flex-col items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setShowClozeHint((prev) => !prev)}
-                          aria-expanded={showClozeHint}
-                          className="rounded-lg border border-line bg-subtle/60 px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:text-ink cursor-pointer"
-                        >
-                          {showClozeHint ? 'Ẩn gợi ý nghĩa' : 'Hiện gợi ý nghĩa'}
-                        </button>
-                        {showClozeHint ? (
-                          <p className="text-sm text-muted">Gợi ý: {currentCard.meaningVi}</p>
-                        ) : null}
-                      </div>
                     ) : null}
                   </div>
                 )}
@@ -828,7 +777,7 @@ export function StudySession({
                         </div>
                       ) : null}
 
-                      {effectiveView === 'standard' || effectiveView === 'cloze' ? (
+                      {effectiveView === 'standard' ? (
                         <>
                           <p className="text-xl font-semibold text-ink sm:text-2xl">
                             {currentCard.meaningVi}
@@ -843,99 +792,70 @@ export function StudySession({
                     </div>
 
                     {/* Structured Mechanical & Aerospace fields */}
-                    <div className="space-y-4 rounded-2xl border border-line bg-subtle/40 p-4 sm:p-5 text-left">
-                      {currentCard.formula ? (
-                        <div>
-                          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                            Công thức / Phương trình
-                          </p>
-                          <FormulaBlock formula={currentCard.formula} />
-                        </div>
-                      ) : null}
+                    {collocations.length > 0 ||
+                    synonyms.length > 0 ||
+                    antonyms.length > 0 ||
+                    currentCard.tags.length > 0 ? (
+                      <div className="space-y-4 rounded-2xl border border-line bg-subtle/40 p-4 sm:p-5 text-left">
+                        {collocations.length > 0 ? (
+                          <div>
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                              Cụm từ đi kèm / Thuật ngữ liên quan
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {collocations.map((item, i) => (
+                                <Badge key={i} variant="secondary" className="font-normal">
+                                  {item}
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
 
-                      {currentCard.example && effectiveView !== 'cloze' ? (
-                        <div>
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-                            Ví dụ ngữ cảnh
-                          </p>
-                          <ClozeText
-                            example={currentCard.example}
-                            term={currentCard.term}
-                            reveal
-                            className="mt-1 text-sm sm:text-base"
-                          />
-                        </div>
-                      ) : null}
+                        {synonyms.length > 0 || antonyms.length > 0 ? (
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            {synonyms.length > 0 ? (
+                              <div>
+                                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                                  Đồng nghĩa
+                                </p>
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                  {synonyms.map((item, i) => (
+                                    <Badge key={i} variant="good" className="font-normal">
+                                      {item}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : null}
+                            {antonyms.length > 0 ? (
+                              <div>
+                                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                                  Trái nghĩa
+                                </p>
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                  {antonyms.map((item, i) => (
+                                    <Badge key={i} variant="again" className="font-normal">
+                                      {item}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
 
-                      {collocations.length > 0 ? (
-                        <div>
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-                            Cụm từ đi kèm / Thuật ngữ liên quan
-                          </p>
-                          <div className="mt-1.5 flex flex-wrap gap-1.5">
-                            {collocations.map((item, i) => (
-                              <Badge key={i} variant="secondary" className="font-normal">
-                                {item}
+                        {currentCard.tags.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {currentCard.tags.map((tag) => (
+                              <Badge key={tag} variant="outline">
+                                {tag}
                               </Badge>
                             ))}
                           </div>
-                        </div>
-                      ) : null}
-
-                      {synonyms.length > 0 || antonyms.length > 0 ? (
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          {synonyms.length > 0 ? (
-                            <div>
-                              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-                                Đồng nghĩa
-                              </p>
-                              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                {synonyms.map((item, i) => (
-                                  <Badge key={i} variant="good" className="font-normal">
-                                    {item}
-                                  </Badge>
-                                ))}
-                              </div>
-                            </div>
-                          ) : null}
-                          {antonyms.length > 0 ? (
-                            <div>
-                              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-                                Trái nghĩa
-                              </p>
-                              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                {antonyms.map((item, i) => (
-                                  <Badge key={i} variant="again" className="font-normal">
-                                    {item}
-                                  </Badge>
-                                ))}
-                              </div>
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : null}
-
-                      {currentCard.notes ? (
-                        <div className="rounded-xl border border-accent/20 bg-accent-soft/60 px-3.5 py-2.5">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-accent">
-                            Ghi chú / Đơn vị / Tham chiếu
-                          </p>
-                          <p className="mt-1 text-sm text-ink leading-relaxed">
-                            <MathText text={currentCard.notes} />
-                          </p>
-                        </div>
-                      ) : null}
-
-                      {currentCard.tags.length > 0 ? (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {currentCard.tags.map((tag) => (
-                            <Badge key={tag} variant="outline">
-                              {tag}
-                            </Badge>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </motion.div>
                 ) : null}
               </AnimatePresence>

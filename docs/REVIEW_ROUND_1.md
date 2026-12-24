@@ -486,3 +486,57 @@
 | `R1F-05` (chưa có DOM unit test cho `ReviewHeatmap.tsx`) | P3 | Vitest hiện chạy môi trường `node` không cài `jsdom`/`@testing-library/react`; logic phân bậc `getHeatLevel` và `buildHeatmapSeries` đã được phủ bởi `STA-03` và `STA-E03` trong `tests/stats.test.ts`. | Quyết định tối giản phụ thuộc tại `docs/PLAN.md` §1 (`AGENTS.md` §1) |
 
 *(Lưu ý kiểm chứng cuối: bước kiểm tra trực quan trên trình duyệt thực tại `1440px` và `375px` ở cả Dark/Light Mode trong `docs/PLAN.md` §6.4 nằm ngoài phạm vi kiểm tra tĩnh/CLI của `reviewer-1`; nên xác nhận trước khi phát hành và tiếp tục qua `reviewer-2` → `security-auditor` → `changelog-writer`.)*
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-25 (Xóa formula/example/notes/Cloze & quy tắc commit/changelog)
+
+- **Ngày thực hiện**: 2026-12-25 (review độc lập toàn bộ uncommitted changes across `src/`, `scripts/`, `public/*.xlsx`, `supabase/migrations/20261225000000_drop_formula_example_notes_cloze.sql`, `tests/`, `AGENTS.md`, `changes/README.md`)
+- **Phạm vi**: Đối chiếu với `AGENTS.md` và `docs/PLAN.md` (`## Kế Hoạch Bổ Sung — 2026-12-25`). Không chỉnh sửa bất kỳ file nào ngoài `docs/REVIEW_ROUND_1.md`.
+- **Phán quyết (Verdict)**: **`CHANGES_REQUESTED`** *(**0 P0 · 0 P1 · 0 P2 · 2 P3 cần hành động** — sửa 2 dòng dọn dẹp tài liệu/tên test trong phạm vi task và chạy lại `typecheck`/`test`/`build` trước khi chuyển sang `reviewer-2`)*
+- **Thống kê phát hiện**: **Actionable**: P0: 0 · P1: 0 · P2: 0 · P3: 2 (`R1G-01`, `R1G-02`) | **Chủ đích giữ nguyên / hoãn**: 6 mục P3 (`R1G-03`–`R1G-08`, bảng §3)
+
+### 1. Kết quả kiểm chứng
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (`exit 0`)** | 0 lỗi TypeScript (`strict: true`). |
+| `npm test` (`vitest run`) | **PASS (`exit 0`)** | **15/15 test files, 114/114 tests passed** (`952ms`; giảm ròng 9 test do xóa `tests/cloze.test.ts`, `CLZ-E*`, `MATH-03`, `XLS-08`, `R2-06` và thêm `tests/text.test.ts` (3), `XLS-10`, `DEL-02`). |
+| `npm run build` (`next build`) | **PASS (`exit 0`)** | Next.js `16.5.3` (Turbopack) compile `637ms`, TypeScript `1169ms`, hoàn tất cả 25 route động + proxy. |
+| Gỡ `formula`/`FormulaBlock`/`example`/`notes`/`cloze`/`ClozeText` & giữ KaTeX nội tuyến | **PASS** | `src/core/cloze.ts`, `src/components/ClozeText.tsx`, `tests/cloze.test.ts` đã xóa (`Test-Path = False`). Quét toàn `src/`, `scripts/`, `tests/`, `supabase/` xác nhận 0 tham chiếu sót tới 3 trường/chế độ cũ (ngoài migration, coercion v1 backup và text vô hại). `src/core/math.ts` (`tokenizeMathText`, `hasForbiddenLatexMacro`, `MAX_MATH_EXPR_LENGTH`, `MAX_KATEX_EXPAND`), `src/components/MathText.tsx` (`KatexNode`, `MathText`, `trust: false`, `throwOnError: false`, `maxExpand: MAX_KATEX_EXPAND`) và chống formula injection (`sanitizeSpreadsheetCell`, `FORMULA_START_RE`, `cellFormula: false`) giữ nguyên. |
+| Quét mẫu cấm trong `src/` | **PASS** | 0 kết quả cho `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `.innerHTML`, `.outerHTML`, `eval(`, `new Function`, `window.confirm`. |
+| Độ thuần `src/core/text.ts` & `tests/text.test.ts` | **PASS** | `src/core/text.ts` (26 dòng) có **0 import** (không React, DOM, `next/*`, `node:sqlite`). `tests/text.test.ts` phủ `TXT-01` (NFC/NFD, `hào ≠ hảo`, collapse whitespace), `TXT-02` (`;`/`\|`, chuỗi rỗng), `TXT-03` (`,;\|`, khử trùng không phân biệt hoa/thường). |
+| Căn chỉnh cột SQLite & Postgres + `migrateLegacySchema()` | **PASS** | **SQLite** `cards` = **24 cột** khớp 24:24 tại `SCHEMA_SQL`, `db.ts` seed `INSERT`, `repository.ts` `insertCardStmt`/`writeCardInsert`; `updateCardContentStmt` khớp 15:15 (`14 SET + WHERE id = ?`) ở cả `updateCard` lẫn `commitImport`. `migrateLegacySchema()` (`src/server/db.ts:111–159`) drop allowlist `['formula','example','notes']` và rebuild `settings` trong transaction khi `sql` chứa `'cloze'` (được test bởi `REP-08`, `REP-E05`). **Postgres** `public.cards` = **25 cột** (`27 − 3 + card_type`), khớp 25:25 tại cả 4 RPC trong `20261225000000_drop_formula_example_notes_cloze.sql` (`ensure_seeded_tx` L37, `commit_import_tx` L98, `restore_backup_tx` L169, `reset_seed_tx` L258) và `supabase-repository.ts` `createCard`; `restore_backup_tx` khớp `review_logs` 18:18 và `settings` 6:6; `commit_import_tx` `UPDATE` (L153) giữ `card_type` qua `coalesce(nullif(u->>'cardType', ''), target.card_type)` và ràng buộc `target.user_id = v_uid`. |
+| Bảo mật SQL migration & Zero-downtime | **PASS (kèm ghi nhận `R1G-03`, `R1G-08`)** | Cả 4 RPC giữ `security invoker`, `set search_path = ''`, kiểm tra `auth.uid()` (`42501`), `revoke execute ... from public, anon` (L310) & `grant execute ... to authenticated` (L317). Block `DO $$` drop động `CHECK` trên `'public.settings'::regclass` bằng `format('... %I', r.conname)` (L27) an toàn & idempotent trước khi thêm `settings_default_study_mode_check` (L32). Chạy code mới trên schema cũ không ném lỗi (`mapPgCardRow` bỏ cột thừa, `mapPgSettingsRow` ép `'cloze' → 'standard'`, `createCard`/`updateCard` bỏ 3 cột, RPC cũ dùng `coalesce(..., '')`). |
+| `validateAppState` vs `validateSettingsPatch` | **PASS** | `parseJsonSafe` chặn `FORBIDDEN_KEYS` trong reviver; `validateAppState` gọi `hasDangerousObjectKey(raw)` (`src/core/validation.ts:588`) trên toàn bộ object gốc TRƯỚC khi bỏ 3 trường cũ và TRƯỚC khi ép `settings.defaultStudyMode === 'cloze'` → `'standard'` (L857–858). `validateSettingsPatch` (L421–425) giữ strict `VALID_MODES = {'standard','reverse'}` trả `400` cho `'cloze'`. Đã phủ bởi `VAL-02` & `DEL-02` (kể cả `__proto__` lồng bên trong `notes`). |
+| Script Excel & 2 file `.xlsx` 9 cột + tương thích 12 cột cũ | **PASS (kèm ghi nhận `R1G-05`)** | `public/mau-tu-vung-co-khi-hang-khong.xlsx`: 2 sheet (`15 + 10 = 25` dòng hợp lệ, `9` cột/dòng), 0 ô công thức Excel, 0 `{{cloze}}` (4 chuỗi `}}` đều là LaTeX `_{\text{...}}`). `public/mau-nhap-the-huong-dan.xlsx`: `Hướng dẫn` 30 dòng × 4 cột (17 merge khớp dòng 100%, đã bỏ toàn bộ nội dung Cloze/12 cột, ghi rõ `9/9 cột`); `Nhập thẻ tại đây` 3 dòng ví dụ × 9 cột, 0 ô công thức Excel. Upload 12 cột cũ được xác nhận qua `XLS-10` (3 cột cũ map `null`, bỏ qua sạch). |
+| `AGENTS.md` & `changes/README.md` | **PASS (kèm `R1G-01`, `R1G-04`)** | Quy tắc commit (`1 task = 1 atomic commit`, Conventional Commits `≤ 72` ký tự, push & chờ `READY` trước khi `DROP COLUMN`), `changes/` (4 mục ngắn, `~25–40` dòng) và `CHANGELOG.md` (bullet ngắn hướng người dùng) rõ ràng, không mâu thuẫn. **`R2E-02` đã sửa** tại `AGENTS.md:33` và `AGENTS.md:189` (`REVIEW_ROUND_2.md` đứng trước `SECURITY_AUDIT.md`). Cả 2 block Next.js tự sinh (`BEGIN:nextjs-agent-rules`, `BEGIN:nextjs-agent-upgrade`) còn nguyên. `changes/README.md` giữ nguyên đủ **11/11** liên kết lịch sử (đối chiếu `git show HEAD:changes/README.md`) và cả 11 file đều tồn tại. |
+
+### 2. Phát hiện CẦN HÀNH ĐỘNG (phải sửa trước khi vào `reviewer-2`)
+
+#### P0 — Blocker (0) / P1 — Major (0) / P2 — Minor (0)
+*Không phát hiện lỗi P0, P1 hoặc P2.*
+
+#### P3 — Suggestion trong phạm vi task (2)
+
+##### `R1G-01` — Sót từ `"ví dụ"` tại `AGENTS.md:140`
+- **Vị trí**: `AGENTS.md:140`
+- **Mô tả**: Dòng `- **Ngôn ngữ & Icon**: Giao diện điều hướng tiếng Việt tự nhiên; thuật ngữ, định nghĩa, ví dụ bằng tiếng Anh kèm nhãn đánh giá...` vẫn nhắc `"ví dụ"` dù trường thẻ `example` đã bị gỡ khỏi bảng §2 và ứng dụng trong đợt này.
+- **Cách khắc phục đề xuất**: Đổi thành `"thuật ngữ và định nghĩa bằng tiếng Anh"` cho khớp lược đồ 9 cột.
+
+##### `R1G-02` — Tên `describe(...)` cũ tại `tests/math.test.ts:7`
+- **Vị trí**: `tests/math.test.ts:7`
+- **Mô tả**: `describe('math tokenizer & formula normalization', () => {` vẫn giữ `"& formula normalization"` dù hàm `normalizeFormulaInput` và bài test liên quan đã bị xóa trong đợt này.
+- **Cách khắc phục đề xuất**: Đổi thành `describe('math tokenizer', () => {`.
+
+### 3. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN (không chặn `reviewer-2`)
+
+| Mã ID | Mức độ | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|--------|-------------------------|------------------|
+| `R1G-03` (cửa sổ rolling deploy với `commit_import_tx` cũ, `supabase/migrations/20261224172000_add_card_type.sql:129,131`) | P3 | RPC cũ chạy `formula = coalesce(u->>'formula', '')`, `example = ...`, `notes = ...` nên nếu người dùng import `strategy: 'update'` đúng trong khoảng thời gian ngắn giữa Vercel `READY` và lúc chạy `20261225000000`, 3 cột cũ trên dòng bị update sẽ bị xóa về `''` (không gây lỗi runtime; chỉ ảnh hưởng nếu rollback Vercel sau lượt import đó). | Chấp nhận trade-off zero-downtime tại `docs/PLAN.md` §4 (`DEL-08`) & §5 |
+| `R1G-04` (`AGENTS.md:26` còn liệt kê `import-store.ts` trong `src/server/`) | P3 | File `src/server/import-store.ts` không tồn tại (dự án dùng multipart stateless). Đây là sai lệch tài liệu có sẵn từ trước, ngoài phạm vi đợt xóa 2026-12-25. | Ngoài phạm vi task (`docs/PLAN.md` §1) |
+| `R1G-05` (`<autoFilter ref="A1:I4"/>` trong `public/mau-nhap-the-huong-dan.xlsx` so với `'A1:I1'` ở `scripts/generate-template-xlsx.mjs:135`) | P3 | SheetJS tự động mở rộng `!autofilter` từ `A1:I1` xuống hết 3 dòng ví dụ (`A1:I4`) khi ghi `.xlsx`; hành vi chuẩn của Excel/SheetJS, không ảnh hưởng import. | Hành vi serialize mặc định của SheetJS (`0.20.3`) |
+| `R1G-06` (`src/server/db.ts` không drop cột `word_family` trên DB rất cũ trước AeroMech) | P3 | `migrateLegacySchema()` chỉ drop allowlist `['formula', 'example', 'notes']` đúng phạm vi được yêu cầu, tránh xóa ngoài ý muốn trên cột di sản cũ. | Phạm vi đã chốt tại `docs/PLAN.md` §2.3 / YAGNI |
+| `R1G-07` (các chuỗi giữ nguyên có chủ đích & `SCHEMA_VERSION = 1`) | P3 | Giữ nguyên chống formula injection trong `src/core/excel.ts` (`FORMULA_START_RE`, `sanitizeSpreadsheetCell`, `cellFormula: false`), mô tả/CSS KaTeX nội tuyến (`src/app/layout.tsx:10`, `src/app/globals.css:161–170`), text UI không liên quan (`src/components/DeckDashboard.tsx:460`, `ImportWizard.tsx:561`, `LoginForm.tsx:315`), từ đồng nghĩa `'ideal thrust formula'` (`scripts/generate-sample-xlsx.mjs:222`), code migration/compat (`src/server/db.ts:111,130`, `src/core/validation.ts:855,857`) và `SCHEMA_VERSION = 1`. | Quyết định đã chốt tại `docs/PLAN.md` §1 ("Ngoài phạm vi / Giữ nguyên có chủ đích") |
+| `R1G-08` (`20261225000000_drop_formula_example_notes_cloze.sql` không bọc `begin;/commit;` tường minh & lọc `ilike '%default_study_mode%'`) | P3 | Khớp quy ước hai migration trước (`20261224000000`, `20261224172000`), Supabase runner tự quản lý transaction; `public.settings` chỉ có duy nhất một `CHECK` tham chiếu `default_study_mode`. | Quy ước migration repo & cấu trúc bảng thực tế |

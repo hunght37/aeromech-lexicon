@@ -10,6 +10,7 @@ import {
 } from '@/server/errors';
 import {
   mapPgCardRow,
+  mapPgSettingsRow,
   mapSupabaseError,
   remapBackupForUser,
   remapSeedForUser,
@@ -133,7 +134,7 @@ describe('Supabase config & mapper helpers', () => {
         dailyReviewLimit: 180,
         accent: 'en-US',
         theme: 'dark',
-        defaultStudyMode: 'cloze',
+        defaultStudyMode: 'reverse',
       },
     };
 
@@ -233,5 +234,7 @@ describe('Supabase config & mapper helpers', () => {
     expect(mapped.srs.dueAt).toBe(1_700_000_000_000);
     expect(mapped.srs.lastReviewedAt).toBe(1_699_900_000_000);
     expect(mapPgCardRow({ id: 'card-2', deck_id: 'deck-1', card_type: 'invalid' }).cardType).toBe('basic');
+    expect(mapPgSettingsRow({ default_study_mode: 'cloze' }).defaultStudyMode).toBe('standard');
+    expect(mapPgSettingsRow({ default_study_mode: 'reverse' }).defaultStudyMode).toBe('reverse');
   });
 });

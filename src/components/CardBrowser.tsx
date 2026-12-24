@@ -11,7 +11,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Sigma,
   Trash2,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -231,7 +230,7 @@ export function CardBrowser({
             <Input
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm thuật ngữ, nghĩa, công thức, học phần..."
+              placeholder="Tìm thuật ngữ, nghĩa, định nghĩa, học phần..."
               className="pl-9"
               aria-label="Tìm kiếm thẻ từ vựng"
             />
@@ -341,12 +340,6 @@ export function CardBrowser({
                           <Badge variant="easy" className="px-1.5 py-0 text-[10px]">
                             <Keyboard className="h-3 w-3" aria-hidden="true" />
                             <span>{CARD_TYPE_SHORT_LABEL.get('typed')}</span>
-                          </Badge>
-                        ) : null}
-                        {card.formula ? (
-                          <Badge variant="default" className="px-1.5 py-0 text-[10px]">
-                            <Sigma className="h-3 w-3" aria-hidden="true" />
-                            <span>Công thức</span>
                           </Badge>
                         ) : null}
                       </div>

@@ -22,7 +22,7 @@ Cả 7 subagent (`planner`, `coder`, `tester`, `reviewer-1`, `reviewer-2`, `secu
 - **Tối giản phụ thuộc**: Không cài thêm state manager nặng, ORM hay thư viện biểu đồ lớn. Dùng Server/Client Components của Next.js + React hooks + module TypeScript thuần (`src/core/`) + lớp repository SQLite gọn nhẹ (`src/server/`) + Tailwind v4 + shadcn/ui + Framer Motion + SVG thuần (cho heatmap lịch sử ôn tập).
 - **Phân tách trách nhiệm (Separation of Concerns)**:
   - `src/app/` — Next.js App Router: `layout.tsx`, `page.tsx` (Server Component nạp dữ liệu ban đầu), `globals.css`, và các REST Route Handlers trong `src/app/api/**`.
-  - `src/core/` — Logic nghiệp vụ thuần bằng TypeScript (types, thuật toán SM-2 SRS, bộ đọc/ánh xạ cột `.xlsx`/`.csv`, xử lý trùng lặp, chống formula injection cho CSV/XLSX, helper cloze, thống kê, kiểm tra dữ liệu đầu vào runtime, dữ liệu mẫu). **Tuyệt đối không import React, DOM, `next/*` hay `node:sqlite`** trong `src/core/`.
+  - `src/core/` — Logic nghiệp vụ thuần bằng TypeScript (types, thuật toán SM-2 SRS, bộ đọc/ánh xạ cột `.xlsx`/`.csv`, xử lý trùng lặp, chống formula injection cho CSV/XLSX, helper chuẩn hóa văn bản/danh sách `text.ts`, chấm điểm gõ từ, tokenizer KaTeX nội tuyến, thống kê, kiểm tra dữ liệu đầu vào runtime, dữ liệu mẫu). **Tuyệt đối không import React, DOM, `next/*` hay `node:sqlite`** trong `src/core/`.
   - `src/server/` — Lớp lưu trữ và helper HTTP chỉ chạy trên server (`db.ts`, `repository.ts`, `http.ts`, `import-store.ts`). Giữ `node:sqlite` hoàn toàn ở phía server (`serverExternalPackages` trong `next.config.ts`). Thiết kế `repository.ts` gọn sạch để sau này có thể chuyển từ SQLite sang Postgres/Turso dễ dàng.
   - `src/lib/` — Helper nhỏ cho UI (`utils.ts` xuất hàm `cn()` cho shadcn/ui).
   - `src/components/ui/` — Các primitive Radix-backed của shadcn/ui (`button.tsx`, `card.tsx`, `dialog.tsx`, `alert-dialog.tsx`, `tabs.tsx`, `select.tsx`, `radio-group.tsx`, `switch.tsx`, `badge.tsx`, `input.tsx`, `textarea.tsx`, `label.tsx`, `progress.tsx`, `separator.tsx`, `table.tsx`, ...).
@@ -30,9 +30,9 @@ Cả 7 subagent (`planner`, `coder`, `tester`, `reviewer-1`, `reviewer-2`, `secu
   - `src/hooks/` — Các hook phía client gọn gàng (`useLexiconApi`, `useSpeech`, ...).
   - `src/utils/` — Helper dùng chung nhỏ (ví dụ: hàm tải file an toàn trên trình duyệt).
   - `tests/` — Kiểm thử unit & integration bằng Vitest bao phủ toàn bộ `src/core/`, `src/server/repository.ts` (dùng SQLite `:memory:`), cùng các bài test API và luồng nhập/xuất Excel.
-  - `docs/` — `PLAN.md`, `TEST_REPORT.md`, `REVIEW_ROUND_1.md`, `SECURITY_AUDIT.md`, `REVIEW_ROUND_2.md`.
-  - `changes/` — Nhật ký chi tiết từng đợt thay đổi theo thời gian (`changes/YYYY-MM-DD-<mo-ta-ngan>.md`, xem `changes/README.md`). **Mỗi lần có thay đổi mã nguồn, cấu hình, dữ liệu mẫu hoặc tài liệu đều PHẢI thêm một file ghi chú trong `changes/`.**
-  - `CHANGELOG.md` — Nhật ký thay đổi chuẩn Markdown theo từng phiên bản phát hành, do `changelog-writer` cập nhật.
+  - `docs/` — `PLAN.md`, `TEST_REPORT.md`, `REVIEW_ROUND_1.md`, `REVIEW_ROUND_2.md`, `SECURITY_AUDIT.md`.
+  - `changes/` — Nhật ký gọn từng đợt thay đổi theo thời gian (`changes/YYYY-MM-DD-<mo-ta-ngan>.md`, ~25–40 dòng / 4 mục ngắn, xem `changes/README.md`).
+  - `CHANGELOG.md` — Nhật ký thay đổi hướng người dùng theo Keep a Changelog (bullet ngắn + link tới `changes/*.md`), do `changelog-writer` cập nhật.
 - **Không dùng `any`, không comment tắt lỗi**: Tránh dùng `any`, `@ts-ignore` và ép kiểu thiếu kiểm tra (`as unknown as X`). Kiểm tra toàn bộ dữ liệu chưa tin cậy (JSON request, query params, file bảng tính tải lên, bản sao lưu JSON, dòng dữ liệu từ DB) bằng các hàm guard ở runtime.
 - **Font an toàn khi offline**: Không dùng cách tải font lúc build dễ gây lỗi khi mất mạng (dùng thẻ `<link>` tới Google Fonts trong `layout.tsx` kèm font hệ thống dự phòng).
 
@@ -49,19 +49,16 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 | Từ loại / Phân loại | `pos` | `n.`, `v.`, `adj.`, `abbr.`, `law`, `phenomenon`, `unit`, ... |
 | Nghĩa tiếng Việt | `meaningVi` | Nghĩa chuyên ngành tiếng Việt ngắn gọn, chính xác (mặt sau) |
 | Định nghĩa tiếng Anh | `definitionEn` | Định nghĩa kỹ thuật chuẩn; hỗ trợ KaTeX nội tuyến `$...$` |
-| Công thức / Phương trình | `formula` | Công thức cốt lõi viết bằng LaTeX (render qua KaTeX, ví dụ `$L = \frac{1}{2}\rho v^2 S C_L$`) |
-| Câu ví dụ | `example` | Câu thực tế từ giáo trình/tài liệu kỹ thuật; hỗ trợ `{{cloze}}` hoặc tự động che từ |
 | Cụm từ đi kèm / Thuật ngữ liên quan | `collocations` | Cụm từ kỹ thuật thường gặp (ngăn cách bằng `;` hoặc `\|`) |
 | Đồng nghĩa / Trái nghĩa | `synonyms`, `antonyms` | Các cặp thuật ngữ đối chiếu (ví dụ: *laminar* và *turbulent*) |
-| Ghi chú / Đơn vị / Tham chiếu | `notes` | Đơn vị SI/Imperial, quy ước dấu, ghi chú chương sách |
 | Học phần / Thẻ phân loại | `tags` | Ngăn cách bằng dấu phẩy hoặc chấm phẩy (ví dụ: `ME3041`, `TE5830`, `Aerodynamics`, `UAV`) |
 
 - **Bảo toàn dấu tiếng Việt, ký hiệu & Unicode**: Chuẩn hóa so sánh cẩn thận bằng `NFC`, giữ nguyên dấu tiếng Việt khi hiển thị, bảo toàn ký hiệu Hy Lạp/toán học, và hỗ trợ nhập CSV UTF-8 có hoặc không có BOM.
-- **Chế độ học & Active Recall**: Phải hỗ trợ 3 chế độ:
-  1. **Thẻ lật tiêu chuẩn** (`term` → Nghĩa, công thức & phân tích kỹ thuật)
+- **Chế độ học & Active Recall**: Phải hỗ trợ 3 chế độ xem trong màn học (`Theo thẻ`, `Đảo chiều`, `Gõ từ`):
+  1. **Thẻ lật tiêu chuẩn** (`term` → Nghĩa tiếng Việt, định nghĩa tiếng Anh có KaTeX nội tuyến & thông tin liên quan)
   2. **Thẻ đảo chiều** (Nghĩa tiếng Việt / Định nghĩa tiếng Anh → Nhớ lại `term`)
-  3. **Điền vào chỗ trống (Cloze)** (Che thuật ngữ đích trong câu `example`, tự fallback gọn nếu không có `example`)
-- **Bộ thẻ mẫu & File Excel mẫu**: Tự động nạp các bộ thẻ từ vựng Cơ khí – Hàng không cốt lõi ở lần chạy đầu tiên, VÀ cung cấp 2 file Excel tải được: `public/mau-tu-vung-co-khi-hang-khong.xlsx` (25 thuật ngữ mẫu) sinh bằng `scripts/generate-sample-xlsx.mjs` và `public/mau-nhap-the-huong-dan.xlsx` (template kèm sheet `Hướng dẫn` chi tiết 12 cột + sheet `Nhập thẻ tại đây` có 3 dòng ví dụ) sinh bằng `scripts/generate-template-xlsx.mjs`.
+  3. **Nhập chính xác từ (Gõ từ)** (Nhìn nghĩa/định nghĩa và gõ lại đúng `term` kèm đối chiếu khác biệt ký tự)
+- **Bộ thẻ mẫu & File Excel mẫu**: Tự động nạp các bộ thẻ từ vựng Cơ khí – Hàng không cốt lõi ở lần chạy đầu tiên, VÀ cung cấp 2 file Excel tải được (chuẩn **9 cột**): `public/mau-tu-vung-co-khi-hang-khong.xlsx` (25 thuật ngữ mẫu) sinh bằng `scripts/generate-sample-xlsx.mjs` và `public/mau-nhap-the-huong-dan.xlsx` (template kèm sheet `Hướng dẫn` 9 cột + sheet `Nhập thẻ tại đây` có 3 dòng ví dụ) sinh bằng `scripts/generate-template-xlsx.mjs`.
 
 ---
 
@@ -127,8 +124,7 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 - **Chống Prototype Pollution & XSS**:
   - Dùng `Map` / `Set` cho khóa không tin cậy (tên sheet, tên cột, từ đã chuẩn hóa, deck ID, đếm theo ngày).
   - Loại bỏ `'__proto__'`, `'constructor'`, `'prototype'` trong `JSON.parse` reviver và các hàm kiểm tra runtime.
-  - Cấm dùng `dangerouslySetInnerHTML`, `innerHTML`, `eval`, `new Function`, `window.confirm`. Render mọi nội dung nhập vào và đánh dấu `{{cloze}}` bằng React text node an toàn.
-  - Dùng regex phẳng đã escape (`escapeRegExp`) kèm giới hạn độ dài (`<= 120` ký tự) trong `cloze.ts`.
+  - Cấm dùng `dangerouslySetInnerHTML`, `innerHTML`, `eval`, `new Function`, `window.confirm`. Render mọi nội dung nhập vào bằng React text node an toàn.
 
 ---
 
@@ -141,7 +137,7 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
   - Mọi cặp chữ/nền bình thường PHẢI đạt độ tương phản tối thiểu **≥ 4.5:1 (WCAG AA)** ở cả hai giao diện.
   - Lưu tùy chọn giao diện trong bảng `settings` của DB và đồng bộ sang cookie `lexicon_theme` để Server Component đọc và gắn sẵn `class="dark"` lên thẻ `<html>` ngay lúc SSR (không nhấp nháy trắng FOUC, không dùng inline `<script>`, giữ chặt CSP và không lệch hydration React 19).
 - **Phông chữ**: `'Lora', Georgia, serif` (thuật ngữ), `'Be Vietnam Pro', system-ui, sans-serif` (UI tiếng Việt), `'Inter', 'Noto Sans', system-ui, sans-serif` (ký tự IPA), `'JetBrains Mono', ui-monospace, monospace` (phím tắt/thống kê).
-- **Ngôn ngữ & Icon**: Giao diện điều hướng tiếng Việt tự nhiên; thuật ngữ, định nghĩa, ví dụ bằng tiếng Anh kèm nhãn đánh giá (`Again / Quên`, `Hard / Khó`, `Good / Nhớ`, `Easy / Dễ`). Chỉ dùng `lucide-react` — không dùng emoji làm icon cấu trúc UI; gắn `aria-hidden="true"` cho icon trang trí và `aria-label` cho nút chỉ có icon.
+- **Ngôn ngữ & Icon**: Giao diện điều hướng tiếng Việt tự nhiên; thuật ngữ và định nghĩa bằng tiếng Anh kèm nhãn đánh giá (`Again / Quên`, `Hard / Khó`, `Good / Nhớ`, `Easy / Dễ`). Chỉ dùng `lucide-react` — không dùng emoji làm icon cấu trúc UI; gắn `aria-hidden="true"` cho icon trang trí và `aria-label` cho nút chỉ có icon.
 - **Phím tắt khi học**: Chỉ hoạt động trong màn hình học, không kích hoạt khi focus nằm trong `<input>`, `<textarea>`, `<select>`, `[contenteditable]`, hoặc đang nhấn Ctrl/Meta/Alt (trừ Ctrl/Cmd+Z hoàn tác):
   - `Space` / `Enter`: Lật đáp án (bỏ qua nếu focus ở nút/link/màn tổng kết)
   - `1` / `2` / `3` / `4`: Đánh giá (sau khi đã lật đáp án)
@@ -156,14 +152,18 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 
 - Các script bắt buộc trong `package.json`:
   - `dev`, `build`, `start`, `test` (`vitest run`), `typecheck` (`tsc --noEmit`), `generate:sample` (`node scripts/generate-sample-xlsx.mjs`), `generate:template` (`node scripts/generate-template-xlsx.mjs`).
-- Mọi module trong `src/core/` (`srs.ts`, `excel.ts`, `cloze.ts`, `validation.ts`, `stats.ts`) VÀ `src/server/repository.ts` (dùng SQLite `:memory:`) PHẢI có test Vitest cho cả luồng chuẩn và các trường hợp biên.
+- Mọi module trong `src/core/` (`srs.ts`, `excel.ts`, `text.ts`, `math.ts`, `validation.ts`, `stats.ts`) VÀ `src/server/repository.ts` (dùng SQLite `:memory:`) PHẢI có test Vitest cho cả luồng chuẩn và các trường hợp biên.
 - **Quy trình bắt buộc cho mọi tính năng / thay đổi mã nguồn (Cổng sửa lỗi tuần tự)**: Mọi đợt phát triển tính năng hoặc thay đổi mã nguồn đều BẮT BUỘC đi tuần tự qua đủ các cổng subagent sau và **chỉ được phép chuyển sang cổng kế tiếp sau khi cổng hiện tại đã sửa xong & kiểm chứng lại (`npm run typecheck`, `npm test`, `npm run build` đều exit code `0`)**:
   1. **`planner` trước khi code**: Luôn dùng `planner` viết/cập nhật kế hoạch kỹ thuật trong `docs/PLAN.md` trước khi `coder` bắt đầu sửa mã nguồn.
   2. **`coder` triển khai**: Code đúng kế hoạch đã chốt và đảm bảo `npm run typecheck`, `npm test`, `npm run build` đều trả về exit code `0`.
   3. **Cổng Review Vòng 1 (`reviewer-1`) → Sửa xong mới sang Vòng 2**: `reviewer-1` ghi `docs/REVIEW_ROUND_1.md`. **`coder` PHẢI sửa TOÀN BỘ phát hiện cần hành động (`P0`/`P1`/`P2` và `P3` trong phạm vi task)** và chạy lại `npm run typecheck`, `npm test`, `npm run build` đều exit code `0`. **CHỈ KHI ĐÓ** mới được phép gọi `reviewer-2` độc lập (cấm chạy `reviewer-2` khi còn bất kỳ lỗi cần hành động nào của `reviewer-1` chưa sửa hoặc chưa kiểm chứng lại).
   4. **Cổng Review Vòng 2 (`reviewer-2`) → Sửa xong mới sang Kiểm toán bảo mật**: `reviewer-2` kiểm tra độc lập cả bản vá vòng 1 lẫn toàn bộ thay đổi mới, ghi `docs/REVIEW_ROUND_2.md`. **`coder` PHẢI sửa TOÀN BỘ phát hiện cần hành động (`P0`/`P1`/`P2` và `P3` trong phạm vi task)** và chạy lại `npm run typecheck`, `npm test`, `npm run build` đều exit code `0`. **CHỈ KHI ĐÓ** mới được phép gọi `security-auditor`.
   5. **Cổng Kiểm toán bảo mật (`security-auditor`) → Sửa xong mới viết Changelog**: `security-auditor` kiểm toán và cập nhật `docs/SECURITY_AUDIT.md`. **`coder` PHẢI sửa toàn bộ lỗ hổng `Critical`/`High` (và mọi `Medium` cần hành động)** và kiểm chứng lại (`npm run typecheck`, `npm test`, `npm run build` đều exit code `0`; bổ sung kiểm thử hồi quy nếu liên quan bảo mật). **CHỈ KHI ĐÓ** mới được phép gọi `changelog-writer`.
-  6. **Cổng `changelog-writer` sau cùng**: Sau khi tất cả các cổng trước đã khép kín, dùng `changelog-writer` cập nhật `CHANGELOG.md` đồng thời ghi file chi tiết `changes/YYYY-MM-DD-<mo-ta-ngan>.md` và thêm liên kết vào `changes/README.md`.
+  6. **Cổng `changelog-writer` sau cùng**: Sau khi tất cả các cổng trước đã khép kín, dùng `changelog-writer` cập nhật `CHANGELOG.md` (bullet ngắn hướng người dùng kèm link), tạo `changes/YYYY-MM-DD-<slug>.md` (4 mục ngắn, ~25–40 dòng) và thêm 1 dòng liên kết vào `changes/README.md`.
+- **Quy tắc Commit & Changelog**:
+  - **Commit**: `1 task = 1 atomic commit` theo Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`, `security:`, `test:`), tiêu đề mệnh lệnh ngắn gọn (`≤ 72` ký tự), không trộn lẫn task không liên quan. Chỉ `push` sau khi toàn bộ cổng bắt buộc đều pass; với migration xóa cột DB, phải `push` và chờ deploy production `READY` trước khi chạy `DROP COLUMN`.
+  - **`changes/`**: `1 task = 1 file` `changes/YYYY-MM-DD-<slug>.md` gồm đúng 4 mục ngắn (`Phạm vi / Commit`, `Thay đổi chính`, `File chạm tới`, `Kiểm chứng`, mục tiêu `~25–40` dòng — cấm dán diff thô hay chép lại bài review) + 1 dòng liên kết trong `changes/README.md`.
+  - **`CHANGELOG.md`**: Chỉ ghi gạch đầu dòng ngắn hướng người dùng theo Keep a Changelog dưới `[Unreleased]` / phiên bản, dẫn link tới `changes/*.md` cho chi tiết (không nhân bản toàn bộ bảng review, mã ID hay công thức ΔE).
 - **Ghi nhận tường minh các mục không sửa**: **CẤM âm thầm bỏ qua** bất kỳ phát hiện nào. Mọi mục chủ đích giữ nguyên, theo yêu cầu trực tiếp của người dùng (ví dụ: bỏ dấu `*` sau `Nghĩa tiếng Việt`), hoặc hoãn/nằm ngoài phạm vi task **PHẢI** được ghi rõ thành mục riêng trong báo cáo review/bảo mật tương ứng (và tóm tắt lại trong `changes/`) gồm đủ 3 thông tin: **mã ID**, **lý do không sửa / hoãn**, và **nguồn quyết định**.
 - Đảm bảo 0 lỗi TypeScript, 0 lỗi build, 0 test fail trước khi qua bất kỳ cổng nào.
 
@@ -179,14 +179,14 @@ Thứ tự bắt buộc khi triển khai tính năng/thay đổi mới: **`plann
 4. **`reviewer-1`** — Review vòng 1 (Next.js App Router, ranh giới RSC/Client, giao dịch SQLite, thuật toán SRS, nhập/xuất Excel, chuẩn TypeScript, mức độ tuân thủ AGENTS.md). Ghi `docs/REVIEW_ROUND_1.md` (`P0`/`P1`/`P2`/`P3`), đồng thời ghi rõ các mục chủ đích giữ nguyên/hoãn/ngoài phạm vi kèm mã ID, lý do và nguồn quyết định. **Không sửa `src/`.**
 5. **`reviewer-2`** — Kiểm tra đối kháng vòng 2 sau khi vòng 1 đã sửa và kiểm chứng xong: xác nhận toàn bộ bản vá trước đó và săn lỗi sâu (dấu tiếng Việt/IPA, xung đột phím tắt, độ tương phản WCAG, ARIA, focus, reduced motion, responsive 375px, mốc nửa đêm/DST, Undo sau khi reload, code thừa). Ghi `docs/REVIEW_ROUND_2.md`, kèm ghi nhận tường minh mọi mục chủ đích giữ nguyên/hoãn/ngoài phạm vi (mã ID, lý do, nguồn quyết định). **Không sửa `src/`.**
 6. **`security-auditor`** — Sau khi vòng 2 đã sửa và kiểm chứng xong, kiểm toán SQL injection, CSRF/Origin, XSS, formula injection, prototype pollution, giới hạn DoS multipart/JSON, ReDoS, HTTP security headers/CSP, rò rỉ thông báo lỗi và `npm audit`. Ghi `docs/SECURITY_AUDIT.md` (`Critical`/`High`/`Medium`/`Low`), kèm ghi nhận tường minh mọi mục chủ đích giữ nguyên/hoãn (mã ID, lý do, nguồn quyết định). **Không sửa `src/`.**
-7. **`changelog-writer`** — Sau khi cả 2 vòng review và kiểm toán bảo mật đều đã khép kín, viết `CHANGELOG.md` bằng tiếng Việt theo chuẩn Keep-a-Changelog, thêm `changes/YYYY-MM-DD-<mo-ta-ngan>.md` và cập nhật `changes/README.md` dựa trên trạng thái repo thực tế và các báo cáo kiểm thử/review/bảo mật. **Không sửa `src/`.**
+7. **`changelog-writer`** — Sau khi cả 2 vòng review và kiểm toán bảo mật đều đã khép kín, cập nhật `CHANGELOG.md` bằng bullet ngắn hướng người dùng kèm link, thêm `changes/YYYY-MM-DD-<slug>.md` (~25–40 dòng, đúng 4 mục) và thêm 1 dòng vào `changes/README.md`. **Không sửa `src/`.**
 
 ---
 
 ## 9. Tiêu chí Hoàn thành (Definition of Done)
 
 - Đáp ứng toàn bộ quy tắc trong `AGENTS.md`.
-- Đầy đủ `docs/PLAN.md`, `docs/TEST_REPORT.md`, `docs/REVIEW_ROUND_1.md`, `docs/SECURITY_AUDIT.md`, `docs/REVIEW_ROUND_2.md`, và `CHANGELOG.md` (kèm ghi chú chi tiết trong `changes/`) phản ánh đúng thực tế repo.
+- Đầy đủ `docs/PLAN.md`, `docs/TEST_REPORT.md`, `docs/REVIEW_ROUND_1.md`, `docs/REVIEW_ROUND_2.md`, `docs/SECURITY_AUDIT.md`, và `CHANGELOG.md` (kèm ghi chú gọn trong `changes/`) phản ánh đúng thực tế repo.
 - Đã hoàn tất đúng thứ tự cổng sửa lỗi tuần tự bắt buộc (`planner` trước khi code → `coder` → `reviewer-1` → sửa & kiểm chứng → `reviewer-2` độc lập → sửa & kiểm chứng → `security-auditor` → sửa & kiểm chứng → `changelog-writer`), không nhảy cổng khi còn lỗi cần hành động chưa sửa hoặc chưa chạy lại kiểm chứng exit code `0`.
 - Mọi phát hiện cần hành động (`P0`/`P1`/`P2` và `P3` trong phạm vi) từ cả `reviewer-1` và `reviewer-2`, cùng mọi lỗ hổng `Critical`/`High` (và `Medium` cần hành động) từ `security-auditor` đã được khắc phục và kiểm chứng; mọi mục chủ đích giữ nguyên/hoãn/từ chối đã được ghi nhận tường minh kèm mã ID, lý do và nguồn quyết định.
 - `npm run typecheck`, `npm test`, và `npm run build` đều trả về exit code `0`.

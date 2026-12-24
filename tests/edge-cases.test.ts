@@ -4,7 +4,6 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import * as XLSX from 'xlsx';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseClozeSegments } from '@/core/cloze';
 import {
   autoMapColumns,
   buildImportPreview,
@@ -16,8 +15,7 @@ import {
 } from '@/core/excel';
 import {
   MAX_MATH_EXPR_LENGTH,
-  isRenderableFormula,
-  normalizeFormulaInput,
+  hasForbiddenLatexMacro,
   tokenizeMathText,
 } from '@/core/math';
 import {
@@ -75,12 +73,9 @@ function makeCard(overrides: Partial<Card> & { id: string }): Card {
     pos: 'n.',
     meaningVi: 'nghĩa kỹ thuật',
     definitionEn: '',
-    formula: '',
-    example: '',
     collocations: '',
     synonyms: '',
     antonyms: '',
-    notes: '',
     tags: [],
     suspended: false,
     srs: createInitialSrsState(now),
@@ -127,110 +122,6 @@ function makeXlsxBytes(
   const out = XLSX.write(wb, { type: 'array', bookType }) as ArrayBuffer | Uint8Array;
   return out instanceof Uint8Array ? out : new Uint8Array(out);
 }
-
-describe('edge cases: cloze.ts', () => {
-  it('CLZ-E01: auto-masks engineering regex metacharacters and punctuation boundaries', () => {
-    const cases: Array<{ example: string; term: string }> = [
-      { example: 'Maximize (L/D) during cruise flight.', term: '(L/D)' },
-      { example: 'Airfoil C_L peaks before stall.', term: 'C_L' },
-      { example: 'Flow becomes turbulent when Re > 4000 inside smooth pipes.', term: 'Re > 4000' },
-      { example: 'Flight software written in C++ runs deterministically.', term: 'C++' },
-      { example: 'Lift, a.k.a. normal force, supports weight.', term: 'a.k.a.' },
-      { example: 'Give [sb] the calibration log.', term: '[sb]' },
-    ];
-    for (const c of cases) {
-      const res = parseClozeSegments(c.example, c.term);
-      expect(res.mode, `expected auto mode for ${c.term}`).toBe('auto');
-      expect(res.blankCount).toBe(1);
-      expect(res.segments.some((s) => s.isBlank && s.text === c.term)).toBe(true);
-    }
-
-    // Must not match inside a larger identifier
-    const subToken = parseClozeSegments('The coeff_C_L value changed.', 'C_L');
-    expect(subToken.mode).toBe('none');
-  });
-
-  it('CLZ-E02: handles Greek symbols (η, ρ, μ) with Unicode word boundaries', () => {
-    const res = parseClozeSegments('Efficiency η rises when viscosity μ drops and ρ stays constant.', 'η');
-    expect(res.mode).toBe('auto');
-    expect(res.blankCount).toBe(1);
-    expect(res.segments.some((s) => s.isBlank && s.text === 'η')).toBe(true);
-
-    const rho = parseClozeSegments('Use ρ for air density; not αβρ.', 'ρ');
-    expect(rho.mode).toBe('auto');
-    expect(rho.blankCount).toBe(1);
-
-    const mu = parseClozeSegments('Dynamic viscosity μ has units Pa·s.', 'μ');
-    expect(mu.mode).toBe('auto');
-    expect(mu.blankCount).toBe(1);
-  });
-
-  it('CLZ-E03: matches Vietnamese NFC vs NFD symmetrically and rejects mismatched diacritics', () => {
-    const exampleNfd = 'Tàu lượn duy trì lực nâng ổn định.'.normalize('NFD');
-    const termNfc = 'lực nâng'.normalize('NFC');
-    const res1 = parseClozeSegments(exampleNfd, termNfc);
-    expect(res1.mode).toBe('auto');
-    expect(res1.blankCount).toBe(1);
-
-    const exampleNfc = 'Dòng chảy tầng giảm ma sát.'.normalize('NFC');
-    const termNfd = 'dòng chảy tầng'.normalize('NFD');
-    const res2 = parseClozeSegments(exampleNfc, termNfd);
-    expect(res2.mode).toBe('auto');
-    expect(res2.blankCount).toBe(1);
-
-    const mismatch = parseClozeSegments('Lục lọi hồ sơ cũ.', 'lực');
-    expect(mismatch.mode).toBe('none');
-  });
-
-  it('CLZ-E04: enforces exact 120-char boundary for auto-matching and handles missing examples', () => {
-    const len120 = 'a'.repeat(120);
-    const ok = parseClozeSegments(`Start ${len120} end.`, len120);
-    expect(ok.mode).toBe('auto');
-    expect(ok.blankCount).toBe(1);
-
-    const len121 = 'a'.repeat(121);
-    const skipped = parseClozeSegments(`Start ${len121} end.`, len121);
-    expect(skipped.mode).toBe('none');
-
-    expect(parseClozeSegments('', 'lift force')).toEqual({
-      segments: [],
-      mode: 'none',
-      blankCount: 0,
-    });
-    expect(parseClozeSegments('   ', 'lift force')).toEqual({
-      segments: [],
-      mode: 'none',
-      blankCount: 0,
-    });
-  });
-
-  it('CLZ-E05: handles explicit {{cloze}} with punctuation, multiple blanks, and empty braces', () => {
-    const simpleMath = parseClozeSegments('Use {{α = θ - γ}} for AoA.', 'AoA');
-    expect(simpleMath.mode).toBe('explicit');
-    expect(simpleMath.segments[1]).toEqual({ text: 'α = θ - γ', isBlank: true });
-
-    const multi = parseClozeSegments('{{Laminar}} vs {{turbulent}} flow.', 'flow');
-    expect(multi.mode).toBe('explicit');
-    expect(multi.blankCount).toBe(2);
-
-    const emptyFallback = parseClozeSegments('The {{   }} wing creates lift.', 'wing');
-    expect(emptyFallback.mode).toBe('auto');
-    expect(emptyFallback.blankCount).toBe(1);
-  });
-
-  it('CLZ-E06 [BUG T-02]: supports explicit {{cloze}} containing LaTeX single braces like \\frac{1}{2}', () => {
-    const res = parseClozeSegments(
-      'Lift equation is {{$L = \\frac{1}{2}\\rho v^2 S C_L$}} at cruise.',
-      'lift',
-    );
-    expect(res.mode).toBe('explicit');
-    expect(res.blankCount).toBe(1);
-    expect(res.segments[1]).toEqual({
-      text: '$L = \\frac{1}{2}\\rho v^2 S C_L$',
-      isBlank: true,
-    });
-  });
-});
 
 describe('edge cases: math.ts', () => {
   it('MTH-E01: handles adjacent inline math $a$$b$ and display math', () => {
@@ -291,12 +182,9 @@ describe('edge cases: math.ts', () => {
 
   it('MTH-E06: keeps > 500 char LaTeX unrendered and leaves dangerous LaTeX commands inert', () => {
     const longLatex = 'a'.repeat(MAX_MATH_EXPR_LENGTH + 5);
-    expect(isRenderableFormula(longLatex)).toBe(false);
     expect(tokenizeMathText(`$${longLatex}$`)).toEqual([
       { type: 'text', content: `$${longLatex}$` },
     ]);
-    expect(normalizeFormulaInput('$$\\alpha + \\beta$$')).toBe('\\alpha + \\beta');
-    expect(normalizeFormulaInput('$\\$5$')).toBe('\\$5');
 
     const dangerous = tokenizeMathText('$\\href{javascript:alert(1)}{x}$ $\\url{javascript:alert(1)}$');
     expect(dangerous).toEqual([
@@ -560,7 +448,7 @@ describe('edge cases: excel.ts', () => {
     const card = makeCard({
       id: 'inj',
       term: '\t=CMD|"/C calc"!A0',
-      notes: '\r+1+1',
+      meaningVi: '\r+1+1',
       tags: ['=HYPERLINK("http://evil.example")'],
       createdAt: now,
       updatedAt: now,
@@ -570,8 +458,8 @@ describe('edge cases: excel.ts', () => {
     const ws = wb.Sheets[wb.SheetNames[0]!]!;
     const rows = XLSX.utils.sheet_to_json<string[]>(ws, { header: 1, defval: '', raw: false });
     expect(rows[1]?.[0]).toBe("'\t=CMD|\"/C calc\"!A0");
-    expect(rows[1]?.[10]).toBe("'\r+1+1");
-    expect(rows[1]?.[11]).toBe("'=HYPERLINK(\"http://evil.example\")");
+    expect(rows[1]?.[3]).toBe("'\r+1+1");
+    expect(rows[1]?.[8]).toBe("'=HYPERLINK(\"http://evil.example\")");
   });
 
   it('XLS-E04: preserves blank incoming fields on update and handles duplicate-in-file for all 3 strategies', () => {
@@ -580,18 +468,17 @@ describe('edge cases: excel.ts', () => {
       id: 'ex-1',
       term: 'drag polar',
       meaningVi: 'đường cực cũ',
-      formula: '$C_D = C_{D,0} + k C_L^2$',
-      notes: 'Giữ nguyên ghi chú cũ',
+      definitionEn: 'Drag polar relation $C_D = C_{D,0} + k C_L^2$.',
       tags: ['ME3041'],
       srs: { ...createInitialSrsState(now), state: 'review', intervalDays: 18, easeFactor: 2.7, reps: 5 },
     });
 
     const rows = [
       ['drag polar', 'đường cực lực cản mới', '', ''],
-      ['flutter', 'rung động đàn hồi khí động', '$V_f$', 'Aero'],
+      ['flutter', 'rung động đàn hồi khí động', 'Critical speed $V_f$.', 'Aero'],
       ['flutter', 'rung động khí động (bản cập nhật)', '', ''],
     ];
-    const mapping = ['term', 'meaningVi', 'formula', 'tags'] as const;
+    const mapping = ['term', 'meaningVi', 'definitionEn', 'tags'] as const;
     let seq = 0;
 
     const updatePlan = planImportCommit({
@@ -604,13 +491,12 @@ describe('edge cases: excel.ts', () => {
       idFactory: () => `id-${++seq}`,
     });
     expect(updatePlan.toUpdate).toHaveLength(1);
-    expect(updatePlan.toUpdate[0]?.formula).toBe('$C_D = C_{D,0} + k C_L^2$');
-    expect(updatePlan.toUpdate[0]?.notes).toBe('Giữ nguyên ghi chú cũ');
+    expect(updatePlan.toUpdate[0]?.definitionEn).toBe('Drag polar relation $C_D = C_{D,0} + k C_L^2$.');
     expect(updatePlan.toUpdate[0]?.tags).toEqual(['ME3041']);
     expect(updatePlan.toUpdate[0]?.srs.intervalDays).toBe(18);
     expect(updatePlan.toInsert).toHaveLength(1);
     expect(updatePlan.toInsert[0]?.meaningVi).toBe('rung động khí động (bản cập nhật)');
-    expect(updatePlan.toInsert[0]?.formula).toBe('$V_f$');
+    expect(updatePlan.toInsert[0]?.definitionEn).toBe('Critical speed $V_f$.');
     expect(updatePlan.toInsert[0]?.tags).toEqual(['Aero']);
 
     const skipPlan = planImportCommit({
@@ -666,7 +552,7 @@ describe('edge cases: excel.ts', () => {
     expect(table.headers).toEqual(['Từ vựng', 'Tu vung (2)', 'Nghĩa']);
   });
 
-  it('XLS-E06: checks cell truncation warning and verifies sample workbook formulas are renderable', () => {
+  it('XLS-E06: checks cell truncation warning and verifies 9/9 sample workbook columns with safe inline math', () => {
     const longText = 'x'.repeat(MAX_CELL_LENGTH + 123);
     const bytes = makeXlsxBytes([
       {
@@ -694,11 +580,15 @@ describe('edge cases: excel.ts', () => {
       const matrix = sample.value.sheets.get(sName) ?? [];
       const table = extractSheetTable(matrix, true);
       const mapping = autoMapColumns(table.rawHeaders);
-      const formulaCol = mapping.indexOf('formula');
-      expect(formulaCol).toBeGreaterThanOrEqual(0);
+      expect(mapping.filter(Boolean)).toHaveLength(9);
+      const defCol = mapping.indexOf('definitionEn');
+      expect(defCol).toBeGreaterThanOrEqual(0);
       for (const row of table.rows) {
-        const formula = row[formulaCol] ?? '';
-        expect(isRenderableFormula(formula), `formula not renderable: ${formula}`).toBe(true);
+        for (const token of tokenizeMathText(row[defCol] ?? '')) {
+          if (token.type !== 'text') {
+            expect(hasForbiddenLatexMacro(token.content)).toBe(false);
+          }
+        }
       }
       const preview = buildImportPreview(table.rows, mapping, [], true);
       total += preview.counts.valid;
@@ -789,13 +679,13 @@ describe('edge cases: repository.ts (SQLite persistence & migration)', () => {
     repo.close();
   });
 
-  it('REP-E04: supports formula search, case-insensitive tag filter, leech filter, and rollback on missing sheet/deck', () => {
+  it('REP-E04: supports definitionEn search, case-insensitive tag filter, leech filter, and rollback on missing sheet/deck', () => {
     const now = new Date(2026, 5, 10, 10, 0, 0, 0).getTime();
     const repo = createLexiconRepository(':memory:', now);
     const deck = repo.listDecks(now)[0]!;
 
-    const formulaHits = repo.listCards({ search: 'rho v^2 S C_L' });
-    expect(formulaHits.some((c) => c.term === 'lift force')).toBe(true);
+    const defHits = repo.listCards({ search: 'freestream velocity $v$' });
+    expect(defHits.some((c) => c.term === 'lift force')).toBe(true);
 
     const tagHits = repo.listCards({ tag: 'me3041' });
     expect(tagHits.length).toBeGreaterThan(0);
@@ -843,7 +733,7 @@ describe('edge cases: repository.ts (SQLite persistence & migration)', () => {
         fileName: 't.xlsx',
         sheetName: 'Sheet1',
         hasHeader: true,
-        mapping: ['term', 'meaningVi', 'notes'],
+        mapping: ['term', 'meaningVi', 'tags'],
         strategy: 'skip',
         newDeckName: 'Should Rollback Width',
         now,
@@ -853,7 +743,7 @@ describe('edge cases: repository.ts (SQLite persistence & migration)', () => {
     repo.close();
   });
 
-  it('REP-E05 [BUG T-01]: migrates legacy SQLite DB (word_family without formula column) without crashing', () => {
+  it('REP-E05 [BUG T-01]: migrates legacy SQLite DB (word_family, formula/example/notes, cloze settings)', () => {
     const dbPath = createTempDbPath('legacy-word-family.db');
     const legacyDb = new DatabaseSync(dbPath);
     legacyDb.exec(`
@@ -878,6 +768,7 @@ describe('edge cases: repository.ts (SQLite persistence & migration)', () => {
         meaning_vi TEXT NOT NULL,
         definition_en TEXT NOT NULL DEFAULT '',
         word_family TEXT NOT NULL DEFAULT '',
+        formula TEXT NOT NULL DEFAULT '',
         example TEXT NOT NULL DEFAULT '',
         collocations TEXT NOT NULL DEFAULT '',
         synonyms TEXT NOT NULL DEFAULT '',
@@ -896,11 +787,20 @@ describe('edge cases: repository.ts (SQLite persistence & migration)', () => {
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
+      CREATE TABLE settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        daily_new_limit INTEGER NOT NULL DEFAULT 20 CHECK (daily_new_limit BETWEEN 1 AND 500),
+        daily_review_limit INTEGER NOT NULL DEFAULT 200 CHECK (daily_review_limit BETWEEN 1 AND 2000),
+        accent TEXT NOT NULL DEFAULT 'en-GB' CHECK (accent IN ('en-GB', 'en-US')),
+        theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'system')),
+        default_study_mode TEXT NOT NULL DEFAULT 'standard' CHECK (default_study_mode IN ('standard', 'reverse', 'cloze'))
+      );
+      INSERT INTO settings (id, default_study_mode) VALUES (1, 'cloze');
       INSERT INTO cards (
-        id, deck_id, term, norm_term, meaning_vi, word_family,
+        id, deck_id, term, norm_term, meaning_vi, word_family, formula, example, notes,
         state, ease_factor, interval_days, reps, lapses, step_index, due_at, created_at, updated_at
       ) VALUES (
-        'legacy-c1', 'legacy-d1', 'ubiquitous', 'ubiquitous', 'phổ biến', 'ubiquity',
+        'legacy-c1', 'legacy-d1', 'ubiquitous', 'ubiquitous', 'phổ biến', 'ubiquity', '$x=1$', 'old ex', 'old note',
         'new', 2.5, 0, 0, 0, 0, 1000, 1000, 1000
       );
     `);
@@ -913,14 +813,33 @@ describe('edge cases: repository.ts (SQLite persistence & migration)', () => {
           deckId: 'legacy-d1',
           term: 'lift force',
           meaningVi: 'lực nâng',
-          formula: '$L = \\frac{1}{2}\\rho v^2 S C_L$',
+          definitionEn: 'Lift force $L = \\frac{1}{2}\\rho v^2 S C_L$.',
         },
         2000,
       );
-      expect(created.formula).toBe('$L = \\frac{1}{2}\\rho v^2 S C_L$');
-      expect(repo.getCard('legacy-c1')?.formula).toBe('');
+      expect(created.definitionEn).toBe('Lift force $L = \\frac{1}{2}\\rho v^2 S C_L$.');
+      const legacyCard = repo.getCard('legacy-c1')!;
+      expect('formula' in legacyCard).toBe(false);
+      expect('example' in legacyCard).toBe(false);
+      expect('notes' in legacyCard).toBe(false);
+      expect(repo.getSettings().defaultStudyMode).toBe('standard');
     } finally {
       repo.close();
+    }
+
+    const checkDb = new DatabaseSync(dbPath);
+    try {
+      const colNames = (checkDb.prepare('PRAGMA table_info(cards)').all() as Array<{ name: string }>).map(
+        (c) => c.name,
+      );
+      expect(colNames).not.toContain('formula');
+      expect(colNames).not.toContain('example');
+      expect(colNames).not.toContain('notes');
+      expect(() =>
+        checkDb.prepare("UPDATE settings SET default_study_mode = 'cloze' WHERE id = 1").run(),
+      ).toThrow();
+    } finally {
+      checkDb.close();
     }
   });
 });

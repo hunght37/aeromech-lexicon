@@ -1,4 +1,4 @@
-import { splitTagsInput } from './cloze';
+import { splitTagsInput } from './text';
 import { clampEaseFactor, clampIntervalDays, MAX_INTERVAL_DAYS } from './srs';
 import type {
   AppState,
@@ -46,7 +46,7 @@ export const VALID_CARD_TYPES: ReadonlySet<string> = new Set([
 const VALID_RATINGS: ReadonlySet<number> = new Set([1, 2, 3, 4]);
 const VALID_ACCENTS: ReadonlySet<string> = new Set(['en-GB', 'en-US']);
 const VALID_THEMES: ReadonlySet<string> = new Set(['light', 'dark', 'system']);
-const VALID_MODES: ReadonlySet<string> = new Set(['standard', 'reverse', 'cloze']);
+const VALID_MODES: ReadonlySet<string> = new Set(['standard', 'reverse']);
 const VALID_FIELD_KEYS: ReadonlySet<string> = new Set(CARD_FIELD_META.map((f) => f.key));
 
 export const MAX_DECK_NAME_LENGTH = 120;
@@ -265,15 +265,12 @@ export function validateCardCreate(
   const ipa = readOptionalTextField(raw, 'ipa', 'Phiên âm');
   const pos = readOptionalTextField(raw, 'pos', 'Từ loại / Phân loại');
   const definitionEn = readOptionalTextField(raw, 'definitionEn', 'Định nghĩa tiếng Anh');
-  const formula = readOptionalTextField(raw, 'formula', 'Công thức / Phương trình');
-  const example = readOptionalTextField(raw, 'example', 'Ví dụ');
   const collocations = readOptionalTextField(raw, 'collocations', 'Cụm từ đi kèm');
   const synonyms = readOptionalTextField(raw, 'synonyms', 'Đồng nghĩa');
   const antonyms = readOptionalTextField(raw, 'antonyms', 'Trái nghĩa');
-  const notes = readOptionalTextField(raw, 'notes', 'Ghi chú / Đơn vị');
   const tagsRes = normalizeTags(raw['tags']);
 
-  for (const res of [ipa, pos, definitionEn, formula, example, collocations, synonyms, antonyms, notes]) {
+  for (const res of [ipa, pos, definitionEn, collocations, synonyms, antonyms]) {
     if (!res.ok) return res;
   }
   if (!tagsRes.ok) return tagsRes;
@@ -291,12 +288,9 @@ export function validateCardCreate(
       ipa: ipa.ok ? (ipa.value ?? '') : '',
       pos: pos.ok ? (pos.value ?? '') : '',
       definitionEn: definitionEn.ok ? (definitionEn.value ?? '') : '',
-      formula: formula.ok ? (formula.value ?? '') : '',
-      example: example.ok ? (example.value ?? '') : '',
       collocations: collocations.ok ? (collocations.value ?? '') : '',
       synonyms: synonyms.ok ? (synonyms.value ?? '') : '',
       antonyms: antonyms.ok ? (antonyms.value ?? '') : '',
-      notes: notes.ok ? (notes.value ?? '') : '',
       tags: tagsRes.value,
       ...(suspended !== undefined ? { suspended } : {}),
     },
@@ -352,12 +346,9 @@ export function validateCardUpdate(
     ['ipa', 'Phiên âm'],
     ['pos', 'Từ loại / Phân loại'],
     ['definitionEn', 'Định nghĩa tiếng Anh'],
-    ['formula', 'Công thức / Phương trình'],
-    ['example', 'Ví dụ'],
     ['collocations', 'Cụm từ đi kèm'],
     ['synonyms', 'Đồng nghĩa'],
     ['antonyms', 'Trái nghĩa'],
-    ['notes', 'Ghi chú / Đơn vị'],
   ];
 
   for (const [field, label] of optionalPairs) {
@@ -751,12 +742,9 @@ export function validateAppState(
       pos: cleanText(item['pos'], MAX_CELL_LENGTH),
       meaningVi,
       definitionEn: cleanText(item['definitionEn'], MAX_CELL_LENGTH),
-      formula: cleanText(item['formula'], MAX_CELL_LENGTH),
-      example: cleanText(item['example'], MAX_CELL_LENGTH),
       collocations: cleanText(item['collocations'], MAX_CELL_LENGTH),
       synonyms: cleanText(item['synonyms'], MAX_CELL_LENGTH),
       antonyms: cleanText(item['antonyms'], MAX_CELL_LENGTH),
-      notes: cleanText(item['notes'], MAX_CELL_LENGTH),
       tags: tagsRes.value,
       suspended: item['suspended'] === true,
       srs: {
@@ -863,7 +851,13 @@ export function validateAppState(
       if (strict) return { ok: false, error: 'Cài đặt trong bản sao lưu không hợp lệ.' };
       repairedCount += 1;
     } else if (Object.keys(raw['settings']).length > 0) {
-      const sPatch = validateSettingsPatch(raw['settings']);
+      const settingsObj = raw['settings'];
+      // Coerce legacy v1 backup 'cloze' study mode to 'standard' without relaxing PATCH /api/settings.
+      const normalizedSettings =
+        settingsObj['defaultStudyMode'] === 'cloze'
+          ? { ...settingsObj, defaultStudyMode: 'standard' }
+          : settingsObj;
+      const sPatch = validateSettingsPatch(normalizedSettings);
       if (!sPatch.ok) {
         if (strict) return sPatch;
         repairedCount += 1;

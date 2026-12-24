@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { normalizeForCompare } from '@/core/cloze';
+import { normalizeForCompare } from '@/core/text';
 import {
   buildImportPreview,
   extractSheetTable,
@@ -532,12 +532,9 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
               card.pos,
               card.meaningVi,
               card.definitionEn,
-              card.formula,
-              card.example,
               card.collocations,
               card.synonyms,
               card.antonyms,
-              card.notes,
               card.tags.join(' '),
             ].join(' '),
           );
@@ -569,12 +566,9 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
           pos: input.pos ?? '',
           meaning_vi: input.meaningVi,
           definition_en: input.definitionEn ?? '',
-          formula: input.formula ?? '',
-          example: input.example ?? '',
           collocations: input.collocations ?? '',
           synonyms: input.synonyms ?? '',
           antonyms: input.antonyms ?? '',
-          notes: input.notes ?? '',
           tags: input.tags ?? [],
           suspended: input.suspended ?? false,
           state: freshSrs.state,
@@ -621,12 +615,9 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
           pos: patch.pos ?? existing.pos,
           meaning_vi: patch.meaningVi ?? existing.meaningVi,
           definition_en: patch.definitionEn ?? existing.definitionEn,
-          formula: patch.formula ?? existing.formula,
-          example: patch.example ?? existing.example,
           collocations: patch.collocations ?? existing.collocations,
           synonyms: patch.synonyms ?? existing.synonyms,
           antonyms: patch.antonyms ?? existing.antonyms,
-          notes: patch.notes ?? existing.notes,
           tags: patch.tags ?? existing.tags,
           suspended: patch.suspended ?? existing.suspended,
           updated_at: now,

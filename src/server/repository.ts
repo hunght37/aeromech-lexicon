@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { normalizeForCompare } from '@/core/cloze';
+import { normalizeForCompare } from '@/core/text';
 import {
   buildImportPreview,
   extractSheetTable,
@@ -46,7 +46,7 @@ const VALID_STATES: ReadonlySet<string> = new Set(['new', 'learning', 'review', 
 const VALID_RATINGS: ReadonlySet<number> = new Set([1, 2, 3, 4]);
 const VALID_ACCENTS: ReadonlySet<string> = new Set(['en-GB', 'en-US']);
 const VALID_THEMES: ReadonlySet<string> = new Set(['light', 'dark', 'system']);
-const VALID_MODES: ReadonlySet<string> = new Set(['standard', 'reverse', 'cloze']);
+const VALID_MODES: ReadonlySet<string> = new Set(['standard', 'reverse']);
 
 function asString(value: unknown, fallback: string = ''): string {
   return typeof value === 'string' ? value : fallback;
@@ -118,12 +118,9 @@ function mapCardRow(row: SqlRow): Card {
     pos: asString(row['pos']),
     meaningVi: asString(row['meaning_vi']),
     definitionEn: asString(row['definition_en']),
-    formula: asString(row['formula']),
-    example: asString(row['example']),
     collocations: asString(row['collocations']),
     synonyms: asString(row['synonyms']),
     antonyms: asString(row['antonyms']),
-    notes: asString(row['notes']),
     tags: parseTagsJson(row['tags_json']),
     suspended: asNumber(row['suspended']) === 1,
     srs: {
@@ -263,16 +260,16 @@ export function createLexiconRepository(
     const insertCardStmt = db.prepare(`
       INSERT INTO cards (
         id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi, definition_en,
-        formula, example, collocations, synonyms, antonyms, notes,
+        collocations, synonyms, antonyms,
         tags_json, suspended, state, ease_factor, interval_days, reps,
         lapses, step_index, due_at, last_reviewed_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const updateCardContentStmt = db.prepare(`
       UPDATE cards SET
         deck_id = ?, card_type = ?, term = ?, norm_term = ?, ipa = ?, pos = ?,
-        meaning_vi = ?, definition_en = ?, formula = ?, example = ?, collocations = ?,
-        synonyms = ?, antonyms = ?, notes = ?,
+        meaning_vi = ?, definition_en = ?, collocations = ?,
+        synonyms = ?, antonyms = ?,
         tags_json = ?, suspended = ?, updated_at = ?
       WHERE id = ?
     `);
@@ -302,12 +299,9 @@ export function createLexiconRepository(
       card.pos,
       card.meaningVi,
       card.definitionEn,
-      card.formula,
-      card.example,
       card.collocations,
       card.synonyms,
       card.antonyms,
-      card.notes,
       JSON.stringify(card.tags),
       card.suspended ? 1 : 0,
       card.srs.state,
@@ -570,12 +564,9 @@ export function createLexiconRepository(
               card.pos,
               card.meaningVi,
               card.definitionEn,
-              card.formula,
-              card.example,
               card.collocations,
               card.synonyms,
               card.antonyms,
-              card.notes,
               card.tags.join(' '),
             ].join(' '),
           );
@@ -599,12 +590,9 @@ export function createLexiconRepository(
         pos: input.pos ?? '',
         meaningVi: input.meaningVi,
         definitionEn: input.definitionEn ?? '',
-        formula: input.formula ?? '',
-        example: input.example ?? '',
         collocations: input.collocations ?? '',
         synonyms: input.synonyms ?? '',
         antonyms: input.antonyms ?? '',
-        notes: input.notes ?? '',
         tags: input.tags ?? [],
         suspended: input.suspended ?? false,
         srs: createInitialSrsState(now),
@@ -631,12 +619,9 @@ export function createLexiconRepository(
         pos: patch.pos ?? existing.pos,
         meaningVi: patch.meaningVi ?? existing.meaningVi,
         definitionEn: patch.definitionEn ?? existing.definitionEn,
-        formula: patch.formula ?? existing.formula,
-        example: patch.example ?? existing.example,
         collocations: patch.collocations ?? existing.collocations,
         synonyms: patch.synonyms ?? existing.synonyms,
         antonyms: patch.antonyms ?? existing.antonyms,
-        notes: patch.notes ?? existing.notes,
         tags: patch.tags ?? existing.tags,
         suspended: patch.suspended ?? existing.suspended,
         updatedAt: now,
@@ -651,12 +636,9 @@ export function createLexiconRepository(
         updated.pos,
         updated.meaningVi,
         updated.definitionEn,
-        updated.formula,
-        updated.example,
         updated.collocations,
         updated.synonyms,
         updated.antonyms,
-        updated.notes,
         JSON.stringify(updated.tags),
         updated.suspended ? 1 : 0,
         updated.updatedAt,
@@ -983,12 +965,9 @@ export function createLexiconRepository(
             card.pos,
             card.meaningVi,
             card.definitionEn,
-            card.formula,
-            card.example,
             card.collocations,
             card.synonyms,
             card.antonyms,
-            card.notes,
             JSON.stringify(card.tags),
             card.suspended ? 1 : 0,
             card.updatedAt,

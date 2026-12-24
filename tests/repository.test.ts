@@ -54,9 +54,9 @@ describe('SQLite repository (:memory:)', () => {
   it('REP-04: commits import transactionally and rolls back new deck on failure', () => {
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet([
-      ['Term', 'Meaning', 'Formula'],
-      ['lift force', 'lực nâng khí động mới', '$L = \\frac{1}{2}\\rho v^2 S C_L$'],
-      ['drag force', 'lực cản khí động', '$D = \\frac{1}{2}\\rho v^2 S C_D$'],
+      ['Term', 'Meaning', 'Definition'],
+      ['lift force', 'lực nâng khí động mới', 'Force perpendicular to $v$ with lift equation $L = \\frac{1}{2}\\rho v^2 S C_L$.'],
+      ['drag force', 'lực cản khí động', 'Force parallel to relative wind velocity $v$.'],
     ]);
     XLSX.utils.book_append_sheet(wb, ws, 'Aero');
     const bytes = new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
@@ -71,7 +71,7 @@ describe('SQLite repository (:memory:)', () => {
       fileName: 'import.xlsx',
       sheetName: 'Aero',
       hasHeader: true,
-      mapping: ['term', 'meaningVi', 'formula'],
+      mapping: ['term', 'meaningVi', 'definitionEn'],
       strategy: 'update',
       deckId: deck.id,
       now: baseNow + 5_000,
@@ -80,9 +80,11 @@ describe('SQLite repository (:memory:)', () => {
     expect(commitRes.updatedCount).toBe(1);
     const afterUpdate = repo.getCard(existing.id)!;
     expect(afterUpdate.meaningVi).toBe('lực nâng khí động mới');
-    expect(afterUpdate.formula).toBe('$L = \\frac{1}{2}\\rho v^2 S C_L$');
+    expect(afterUpdate.definitionEn).toBe(
+      'Force perpendicular to $v$ with lift equation $L = \\frac{1}{2}\\rho v^2 S C_L$.',
+    );
     expect(afterUpdate.srs.intervalDays).toBe(updatedBefore.srs.intervalDays);
-    expect(afterUpdate.notes).toBe(updatedBefore.notes);
+    expect(afterUpdate.collocations).toBe(updatedBefore.collocations);
 
     // Invalid mapping with newDeckName must roll back deck creation
     const deckCountBefore = repo.listDecks(baseNow).length;
@@ -166,7 +168,7 @@ describe('SQLite repository (:memory:)', () => {
     expect(repo.getCard(typed.id)?.cardType).toBe('typed');
   });
 
-  it('REP-08: migrates legacy SQLite DB missing card_type column with default basic', () => {
+  it('REP-08: migrates legacy SQLite DB missing card_type, drops formula/example/notes, and rebuilds cloze settings', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'aeromech-migrate-'));
     const dbPath = path.join(dir, 'legacy.db');
     let migratedRepo: LexiconRepository | null = null;
@@ -193,6 +195,7 @@ describe('SQLite repository (:memory:)', () => {
           pos TEXT NOT NULL DEFAULT '',
           meaning_vi TEXT NOT NULL,
           definition_en TEXT NOT NULL DEFAULT '',
+          formula TEXT NOT NULL DEFAULT '',
           example TEXT NOT NULL DEFAULT '',
           collocations TEXT NOT NULL DEFAULT '',
           synonyms TEXT NOT NULL DEFAULT '',
@@ -211,11 +214,21 @@ describe('SQLite repository (:memory:)', () => {
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
         );
+        CREATE TABLE settings (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          daily_new_limit INTEGER NOT NULL DEFAULT 20 CHECK (daily_new_limit BETWEEN 1 AND 500),
+          daily_review_limit INTEGER NOT NULL DEFAULT 200 CHECK (daily_review_limit BETWEEN 1 AND 2000),
+          accent TEXT NOT NULL DEFAULT 'en-GB' CHECK (accent IN ('en-GB', 'en-US')),
+          theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'system')),
+          default_study_mode TEXT NOT NULL DEFAULT 'standard' CHECK (default_study_mode IN ('standard', 'reverse', 'cloze'))
+        );
+        INSERT INTO settings (id, daily_new_limit, daily_review_limit, accent, theme, default_study_mode)
+        VALUES (1, 30, 150, 'en-US', 'dark', 'cloze');
         INSERT INTO cards (
-          id, deck_id, term, norm_term, meaning_vi, state, ease_factor,
+          id, deck_id, term, norm_term, meaning_vi, formula, example, notes, state, ease_factor,
           interval_days, reps, lapses, step_index, due_at, created_at, updated_at
         ) VALUES (
-          'card-legacy', 'deck-legacy', 'mach', 'mach', 'số Mach', 'new', 2.5,
+          'card-legacy', 'deck-legacy', 'mach', 'mach', 'số Mach', '$M=v/a$', 'Old example', 'Old notes', 'new', 2.5,
           0, 0, 0, 0, 1000, 1000, 1000
         );
       `);
@@ -225,13 +238,41 @@ describe('SQLite repository (:memory:)', () => {
       const card = migratedRepo.getCard('card-legacy');
       expect(card).not.toBeNull();
       expect(card?.cardType).toBe('basic');
-      expect(card?.formula).toBe('');
+      expect('formula' in (card ?? {})).toBe(false);
+      expect('example' in (card ?? {})).toBe(false);
+      expect('notes' in (card ?? {})).toBe(false);
+      expect(migratedRepo.getSettings()).toEqual({
+        dailyNewLimit: 30,
+        dailyReviewLimit: 150,
+        accent: 'en-US',
+        theme: 'dark',
+        defaultStudyMode: 'standard',
+      });
 
       const createdTyped = migratedRepo.createCard(
         { deckId: 'deck-legacy', cardType: 'typed', term: 'pitch', meaningVi: 'góc chúc ngóc' },
         baseNow,
       );
       expect(migratedRepo.getCard(createdTyped.id)?.cardType).toBe('typed');
+      migratedRepo.close();
+      migratedRepo = null;
+
+      // Verify schema columns dropped and CHECK constraint blocks 'cloze'
+      const verifyDb = new DatabaseSync(dbPath);
+      try {
+        const cols = (verifyDb.prepare('PRAGMA table_info(cards)').all() as Array<{ name: string }>).map(
+          (c) => c.name,
+        );
+        expect(cols).toContain('card_type');
+        expect(cols).not.toContain('formula');
+        expect(cols).not.toContain('example');
+        expect(cols).not.toContain('notes');
+        expect(() =>
+          verifyDb.prepare("UPDATE settings SET default_study_mode = 'cloze' WHERE id = 1").run(),
+        ).toThrow();
+      } finally {
+        verifyDb.close();
+      }
     } finally {
       migratedRepo?.close();
       rmSync(dir, { recursive: true, force: true });
