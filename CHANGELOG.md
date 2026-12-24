@@ -6,7 +6,68 @@ Mọi thay đổi quan trọng của dự án **AeroMech Lexicon** được ghi 
 
 ## [Unreleased]
 
-*Chưa có thay đổi chưa phát hành. Các cải tiến mức `P2`/`P3` và `Medium`/`Low` được chấp nhận hoãn lại nằm ở mục [Giới hạn hiện tại & Mục hoãn](#giới-hạn-hiện-tại--mục-hoãn-known-limitations--deferred-notes).*
+Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch sử `git log`, gồm cả các commit chưa có trong bản phát hành cũ (`575b6e4`–`4fae2c4`) và đợt dọn nhãn `src/components/CardFormModal.tsx` hiện tại (chưa commit).
+
+### Added (Tính năng mới)
+
+- **File Excel template hướng dẫn tự hiểu** (`575b6e4`): thêm `public/mau-nhap-the-huong-dan.xlsx` (`17.339` bytes, 2 sheet: `Hướng dẫn` và `Nhập thẻ tại đây` với 3 dòng ví dụ) sinh bằng `scripts/generate-template-xlsx.mjs` (`npm run generate:template`), gắn nút tải ở `src/components/DeckDashboard.tsx` và `src/components/ImportWizard.tsx`, bổ sung kiểm thử `XLS-09` trong `tests/excel.test.ts` và thiết lập thư mục nhật ký thay đổi `changes/`.
+- **Chế độ kép Supabase Postgres + Supabase Auth & cấu hình Vercel** (`5330ecd`, kiểm chứng tại `ed7b154`):
+  - Migration `supabase/migrations/20261224000000_init_aeromech_schema.sql` gồm 5 bảng (`app_meta`, `decks`, `cards`, `review_logs`, `settings`), 9 index, RLS `TO authenticated` và 6 hàm RPC giao dịch `SECURITY INVOKER` (`ensure_seeded_tx`, `apply_review_tx`, `undo_latest_review_tx`, `commit_import_tx`, `restore_backup_tx`, `reset_seed_tx`).
+  - Lớp repository bất đồng bộ chạy song song Supabase Postgres (khi có `NEXT_PUBLIC_SUPABASE_URL` và `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) hoặc SQLite `node:sqlite` (local/test), kèm `src/proxy.ts` (Next.js `16.5.3`) làm mới phiên qua `getClaims()`.
+  - Route Handlers `/api/auth/login`, `/api/auth/signup`, `/api/auth/logout`, `/auth/confirm`, trang `/login` (`src/components/LoginForm.tsx`), nút **Đăng xuất** trong `src/components/AppHeader.tsx`, và bộ test `tests/supabase-helpers.test.ts` (5 test).
+- **Bắt buộc xác nhận email & gửi lại email xác nhận** (`826287b`): thêm `POST /api/auth/resend` (chống CSRF qua `assertSameOrigin`, giới hạn JSON, thông báo trung lập tránh dò email, xử lý `429`), nút gửi lại kèm đếm ngược `60s` trong `src/components/LoginForm.tsx` và `tests/auth-email-confirm.test.ts` (5 test).
+- **Tạo thẻ đơn với 3 loại thẻ (`basic`, `reverse`, `typed`)** (`d0bf74a`):
+  - Bổ sung `cardType` và metadata dùng chung `CARD_TYPE_META` trong `src/core/types.ts` (`basic` — Thẻ bình thường, `reverse` — Thẻ ngược, `typed` — Nhập chính xác từ).
+  - Thêm `src/core/typed-answer.ts` chấm điểm và diff theo grapheme cluster (`Intl.Segmenter`), chuẩn hóa Unicode `NFC`, phân biệt hoa/thường (`isExact`, `caseDiffers`), giữ nghiêm dấu tiếng Việt/Hy Lạp/dấu câu, giới hạn ma trận DP `MAX_DP_CELLS = 40_000`, kèm `tests/typed-answer.test.ts` (8 test).
+  - Mở rộng schema & migration tương thích ngược cho cả SQLite (`src/server/db.ts`, `src/server/repository.ts`) và Supabase Postgres (`supabase/migrations/20261224172000_add_card_type.sql`, `src/server/supabase-mappers.ts`, `src/server/supabase-repository.ts`); giữ nguyên 12 cột Excel hiện có (nhập mới mặc định `'basic'`, `update` bảo toàn `cardType`).
+  - Giao diện tạo thẻ đơn & học theo thẻ: nhóm Radix `RadioGroup` trong `src/components/CardFormModal.tsx`, nút **Thêm thẻ** và `+` trên từng bộ thẻ (`src/components/DeckDashboard.tsx`, `src/components/LexiconApp.tsx`), nhãn loại thẻ trong `src/components/CardBrowser.tsx`, và chế độ học mặc định **Theo thẻ** (kèm nhập gõ từ, tự focus, ký hiệu `␣`, `maxLength={MAX_CELL_LENGTH}`, ẩn phát âm/phím `A` khi chưa lật) trong `src/components/StudySession.tsx`.
+
+### Changed (Cải tiến & Quy trình)
+
+- **Dọn chữ mô tả thừa & tối ưu Dark/Light Mode tức thì** (`299b42a`): gỡ phụ đề/copy quảng bá thừa tại `DeckDashboard.tsx`, `CardBrowser.tsx`, `ImportWizard.tsx`, `AppHeader.tsx`, `LoginForm.tsx`, `LexiconApp.tsx`, `src/core/seed.ts` và `src/app/layout.tsx`; chuyển `DialogDescription` về `sr-only`; áp dụng đổi theme lạc quan tức thì bằng View Transitions API (`180ms` ở `src/app/globals.css`, có fallback và tôn trọng `prefers-reduced-motion`) kèm hàng đợi tuần tự `src/core/theme-queue.ts` và `tests/theme-queue.test.ts` (12 test); chuyển vùng Vercel Functions sang `sin1`.
+- **Quy tắc quy trình bắt buộc trong `AGENTS.md`** (`4fae2c4`): cập nhật Mục 7, 8, 9 chốt thứ tự bắt buộc `planner` (trước khi code) → `coder` → `reviewer-1` → `reviewer-2` độc lập → `security-auditor` → `changelog-writer` (kèm ghi chú chi tiết trong `changes/`).
+- **Dọn nhãn gọn trong `src/components/CardFormModal.tsx`** *(working tree, chưa commit)*:
+  - Cập nhật đúng **9** thẻ `<Label>` (`+9/-15` dòng): `card-ipa` (`Phiên âm (IPA)` → `Phiên âm`), `card-meaning-vi` (`Nghĩa tiếng Việt *` → `Nghĩa tiếng Việt`), `card-def-en` (`Định nghĩa tiếng Anh`), `card-formula` (`Công thức / Phương trình`), `card-example` (`Câu ví dụ`), `card-colloc` (`Cụm từ đi kèm / Thuật ngữ liên quan`), `card-syn` (`Đồng nghĩa`), `card-ant` (`Trái nghĩa`), và `card-tags` (`Học phần / Thẻ phân loại (...)` → `Thẻ phân loại`); gỡ 2 thẻ `<code>` thừa bên trong nhãn.
+  - Giữ nguyên `card-notes` (`Ghi chú / Đơn vị / Tham chiếu`), 4 nhãn ngoài phạm vi (`Bộ thẻ *`, `Loại thẻ *`, `Thuật ngữ / Cụm từ *`, `Từ loại / Phân loại`), validation bắt buộc `meaningVi` ở client (`CardFormModal.tsx:139-141`) và server (`src/core/validation.ts:260-263`), `<DialogDescription className="sr-only">`, `CARD_FIELD_META` (`src/core/types.ts`), `src/core/excel.ts`, `ImportWizard.tsx` và 2 file `.xlsx` mẫu.
+
+### Fixed (Sửa lỗi)
+
+- **Xác thực Supabase PKCE** (`9c9d8ab`): bổ sung nhánh `exchangeCodeForSession(code)` (giới hạn `<= 512` ký tự, redirect nội bộ cố định, `no-store`) bên cạnh `verifyOtp(token_hash, type)` tại `src/app/auth/confirm/route.ts`.
+- **Kiểm tra `email_confirmed_at` lớp ứng dụng** (`826287b`): `POST /api/auth/login` gọi `signOut()` và trả HTTP `403` (`code: 'email_not_confirmed'`) khi email chưa xác nhận; `POST /api/auth/signup` tự `signOut()` nếu Supabase trả phiên chưa xác nhận email.
+- **Khắc phục sau 2 vòng review tối ưu giao diện & dark mode** (`299b42a`): sửa `R1B-01..R1B-07` và `R2B-01..R2B-07` (xem `docs/REVIEW_ROUND_1.md` và `docs/REVIEW_ROUND_2.md`).
+- **Khắc phục sau 2 vòng review tính năng 3 loại thẻ đơn** (`d0bf74a`): xử lý `R1C-01..R1C-06`, `R1C-08`, `R2C-01` (khoảng trắng trong `sr-only`), `R2C-02` (guard IME `isComposing`/`keyCode === 229`, `[role="listbox"]`, `Enter` ô rỗng hiện `typedHint`), và `R2C-04` (`resetKey` không phụ thuộc `decks`).
+
+### Security & Review Status (Trạng thái cổng chất lượng mới nhất)
+
+Đợt dọn nhãn `src/components/CardFormModal.tsx` đã hoàn tất đủ 6 cổng theo `AGENTS.md`:
+
+- **`planner`** (`docs/PLAN.md`): bổ sung mục `## Kế Hoạch Bổ Sung — 2026-12-24 (Dọn nhãn CardFormModal)`.
+- **`reviewer-1`** (`docs/REVIEW_ROUND_1.md`): **`APPROVE`** — P0: **0** · P1: **0** · P2: **1** (`R1D-01`) · P3: **2** (`R1D-02`, `R1D-03`).
+- **`reviewer-2`** (`docs/REVIEW_ROUND_2.md`): **`APPROVE`** — P0: **0** · P1: **0** · P2: **1** (`R2D-01`, có sẵn từ trước) · P3: **2** (`R2D-02`, `R2D-03`).
+- **`security-auditor`** (`docs/SECURITY_AUDIT.md`): **`APPROVE`** —
+  - Diff dọn nhãn `CardFormModal.tsx`: Critical **0** · High **0** · Medium **0** · Low **0** · Info **1** (`S-11`).
+  - Rà soát riêng commit `d0bf74a`: Critical **0** · High **0** · Medium **0** · Low **0** · Info **1** (`S-12`).
+  - `npm audit --omit=dev` (trích dẫn `docs/SECURITY_AUDIT.md`): exit **`0`**, **0 lỗ hổng** trên **89** prod dependencies (tăng từ 74 ở mốc `v1.0.0` sau `5330ecd`); `npm audit` đầy đủ giữ nguyên **3** gói `dev: true` (`S-04`).
+
+### Verification (Kiểm chứng thực tế — chạy trực tiếp bởi `changelog-writer`)
+
+| Lệnh | Exit code | Kết quả thực tế |
+|------|-----------|-----------------|
+| `npm run typecheck` (`tsc --noEmit`) | **`0`** | Không có lỗi TypeScript (`strict: true`). |
+| `npm test` (`vitest run`) | **`0`** | **15/15 test files passed, 123/123 tests passed** (`1.58s`). |
+| `npm run build` (`next build`) | **`0`** | Next.js `16.5.3` (Turbopack), biên dịch `957ms`, TypeScript `1743ms`, **25** dynamic routes + `ƒ Proxy (Middleware)`. |
+
+Chi tiết 15 test files: `cloze` (5), `math` (5), `theme-queue` (12), `typed-answer` (8), `stats` (3), `srs` (6), `http` (2), `validation` (5), `supabase-helpers` (5), `auth-email-confirm` (5), `excel` (9), `repository` (8), `edge-cases` (32), `fixes-regression` (12), `api-integration` (6).
+
+### Notes & Deferred Items (Ghi chú & Mục hoãn)
+
+- **`CardFormModal.tsx` (`R1D-01..03`, `R2D-01..03`, `S-11`)**:
+  - `R1D-01` / `S-11` *(Info/P2 theo yêu cầu người dùng)*: nhãn `Nghĩa tiếng Việt` không còn `*` trong khi `Bộ thẻ *`, `Loại thẻ *`, `Thuật ngữ / Cụm từ *` vẫn giữ `*` (validation bắt buộc không đổi).
+  - `R2D-01` *(P2 có sẵn, hoãn)*: chưa có `role="alert"` (`id="card-form-error"`) cho dòng lỗi và `aria-required`/`aria-invalid`/`aria-describedby` trên các ô bắt buộc.
+  - `R1D-02`, `R1D-03`, `R2D-02` *(P3)*: placeholder chỉ minh họa `;` (mất gợi ý ký tự phụ `|` cho `collocations`, `,` cho `tags` và cú pháp `$...$`/`{{...}}` khi đã nhập); khác biệt chủ đích với `CARD_FIELD_META` để giữ hợp đồng Excel; `docs/PLAN.md` §2/§5 còn ghi số dòng trước sửa (`303–305` → `301`, ..., `380` → `374`).
+  - `R2D-03` *(P3)*: hàng `Tạm ẩn` chưa có `gap-3`, placeholder ô `Từ loại / Phân loại` cắt nhẹ ở `375px`, `DialogDescription` chỉ nêu 2 trường bắt buộc chính (chưa nêu `Bộ thẻ *`).
+- **Commit `d0bf74a` (`R2C-03`, `R2C-05`, `S-12`)**: biên Greek final sigma / ký tự vô hình dán từ PDF (`R2C-03`), gộp nút file mẫu trên mobile `375px` & tái sử dụng nhãn tab (`R2C-05`), và info tra cứu object bằng union tĩnh (`S-12`). Lưu ý theo `changes/2026-12-24-them-3-loai-the-don.md`: bảo đảm đã chạy `supabase/migrations/20261224172000_add_card_type.sql` trên project Supabase `aeromech-lexicon` (`ifypvicnnqgduehafjkc`) trước khi dùng tính năng 3 loại thẻ trên production.
+- *Các giới hạn nền từ `v1.0.0` (Web Speech API, `S-03`, `S-04`, `S-05`, `S-09`, `S-10`, `R1-14`, `R1-15`, `R2-06`, `R2-08`, `R2-09`) vẫn nằm ở mục [Giới hạn hiện tại & Mục hoãn](#known-limitations--deferred-notes-giới-hạn-hiện-tại--mục-hoãn) bên dưới.*
 
 ---
 

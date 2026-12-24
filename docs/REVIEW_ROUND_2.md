@@ -426,3 +426,92 @@ Một lượt sửa ngắn gọn cho **`R2B-01`–`R2B-04`** (mỗi mục ~5–1
 
 ### 5. Bước tiếp theo đề xuất
 Một lượt vá rất nhỏ (~10 dòng) trong `src/components/StudySession.tsx` cho **`R2C-01`** (thêm dấu cách trong `sr-only`) và **`R2C-02`** (guard `e.isComposing`/`keyCode === 229` + `[role="listbox"]` + `Enter` ô rỗng hiện `typedHint`), tùy chọn dọn thêm **`R2C-03`–`R2C-05`**, rồi chạy lại `npm run typecheck`, `npm test` và `npm run build`.
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-24 (Dọn nhãn CardFormModal)
+
+- **Ngày thực hiện**: 2026-12-24 (kiểm chứng độc lập `git diff -- src/components/CardFormModal.tsx` và mục `## Kế Hoạch Bổ Sung — 2026-12-24 (Dọn nhãn CardFormModal)` trong `docs/PLAN.md`)
+- **Yêu cầu người dùng**: *"xóa hết mấy cái trong ngoặc () và xóa cái trước để lại thẻ phân loại thôi . Cái nghĩa tiếng việt bỏ cái \* phía sau này đi thừa thải"*
+- **Phán quyết (Verdict)**: **`APPROVE`** *(0 P0 · 0 P1 · 1 P2 · 2 P3 — thay đổi nhãn bám sát 100% yêu cầu, không gây regression tới validation/Excel/state/layout; ghi nhận 1 P2 a11y có sẵn được khuyến nghị bổ sung không làm thay đổi giao diện hiển thị)*
+
+> Không chỉnh sửa bất kỳ tệp nào trong `src/`, `tests/`, `public/`, `package.json`, `AGENTS.md`, `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`, `CHANGELOG.md` hay `changes/`.
+
+### 1. Kết quả kiểm chứng độc lập
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| Phạm vi `git diff --name-only` & untracked | **PASS** | Chỉ 3 file modified: `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`, `src/components/CardFormModal.tsx` (+9/-15 dòng). Không file untracked; không chạm `src/core/types.ts`, `src/core/excel.ts`, `src/core/validation.ts`, `ImportWizard.tsx`, `scripts/`, `public/*.xlsx`, `tests/`. |
+| `npm run typecheck` | **PASS (`TYPECHECK_EXIT=0`)** | 0 lỗi TypeScript (`strict: true`). |
+| `npm test` | **PASS (`TEST_EXIT=0`)** | **15/15 test files, 123/123 tests passed** (`10.43s`). |
+| `npm run build` | **PASS (`BUILD_EXIT=0`)** | Next.js `16.5.3` (Turbopack) biên dịch thành công (`4.2s`), TypeScript `6.7s`, 25 route `ƒ (Dynamic)` hợp lệ. |
+| Audit NFC, `()`, `*`, `<code>`, `Học phần` (`Node`) | **PASS** | Toàn bộ file `CardFormModal.tsx` (413 dòng) chuẩn **NFC 100%**. 13/13 `<Label>` khớp `htmlFor` ↔ `id`. 0 dấu `(` hoặc `)` trong mọi `<Label>`/`DialogTitle`/`DialogDescription`/`<p>`/`<span>` hiển thị. 0 chuỗi `Học phần`. 0 thẻ `<code>` thừa trong `<Label>`. `Nghĩa tiếng Việt` (dòng `279`) không còn `*`. |
+| Quét mẫu cấm & emoji (`CardFormModal.tsx`) | **PASS** | 0 kết quả cho `any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `innerHTML`, `window.confirm`, `localStorage`, `sessionStorage`, `eval(`, `new Function`, hoặc emoji `\p{Extended_Pictographic}`. |
+| Bảo toàn `CARD_FIELD_META`, Excel & validation | **PASS** | `src/core/types.ts:292,294,302` (`Phiên âm (IPA)`, `Nghĩa tiếng Việt *`, `Học phần / Thẻ phân loại`, `exportHeader`), `src/core/excel.ts:887` và `ImportWizard.tsx` giữ nguyên. `CardFormModal.tsx:131–141` vẫn chặn `!deckId`, `!cleanTerm`, `!cleanMeaning` (`'Vui lòng nhập nghĩa tiếng Việt.'`). |
+| Bảo toàn state & `min-w-0` (`R1C-01`, `R2-04`) | **PASS** | `prevResetKeyRef` (`CardFormModal.tsx:77–126`) không bị đụng; `<form>` (`:185`), khung `card-formula` (`:300`) và khung xem trước KaTeX (`:311`) giữ nguyên `min-w-0`. |
+| Quét chéo toàn repo | **PASS** | Không còn bất kỳ bản sao nhãn ngoặc cũ nào trong `src/` hay `tests/` ngoài `CARD_FIELD_META` có chủ đích tại `src/core/types.ts`. |
+
+### 2. Bảng đối chiếu toàn bộ nhãn `CardFormModal.tsx` (tự kiểm từ mã nguồn)
+
+| Dòng | `htmlFor` | Nội dung hiện tại | NFC | `()` | `*` | Khớp yêu cầu |
+|------|-----------|-------------------|-----|------|-----|--------------|
+| 188 | `card-deck` | `Bộ thẻ *` | Có | Không | Có | Giữ nguyên (ngoài phạm vi) |
+| 204–206 | *(id `card-type-label`)* | `Loại thẻ *` | Có | Không | Có | Giữ nguyên (ngoài phạm vi) |
+| 244 | `card-term` | `Thuật ngữ / Cụm từ *` | Có | Không | Có | Giữ nguyên (ngoài phạm vi) |
+| 256 | `card-ipa` | `Phiên âm` | Có | Không | Không | Đã xóa `(IPA)` |
+| 267 | `card-pos` | `Từ loại / Phân loại` | Có | Không | Không | Giữ nguyên |
+| 279 | `card-meaning-vi` | `Nghĩa tiếng Việt` | Có | Không | Không | Đã bỏ `*` thừa |
+| 290 | `card-def-en` | `Định nghĩa tiếng Anh` | Có | Không | Không | Đã xóa `(hỗ trợ KaTeX ...)` & `<code>` |
+| 301 | `card-formula` | `Công thức / Phương trình` | Có | Không | Không | Đã xóa `(LaTeX / KaTeX)` |
+| 319 | `card-example` | `Câu ví dụ` | Có | Không | Không | Đã xóa `(hỗ trợ đánh dấu ...)` & `<code>` |
+| 330 | `card-colloc` | `Cụm từ đi kèm / Thuật ngữ liên quan` | Có | Không | Không | Đã xóa `(ngăn bằng ; hoặc \|)` |
+| 341 | `card-syn` | `Đồng nghĩa` | Có | Không | Không | Đã xóa `(Synonyms)` |
+| 352 | `card-ant` | `Trái nghĩa` | Có | Không | Không | Đã xóa `(Antonyms)` |
+| 363 | `card-notes` | `Ghi chú / Đơn vị / Tham chiếu` | Có | Không | Không | Giữ nguyên |
+| 374 | `card-tags` | `Thẻ phân loại` | Có | Không | Không | Đã xóa `Học phần / ` và `(ngăn bằng ...)` |
+
+### 3. Lens A — Xác minh độc lập phát hiện Round 1 (`R1D-*`)
+
+| ID | Mức độ | Trạng thái | Bằng chứng độc lập |
+|----|--------|------------|--------------------|
+| `R1D-01` | P2 | **CONFIRMED / ACCEPTED BY USER REQUEST** | Đúng thực tế tại `CardFormModal.tsx:188,205,244,279` và `DialogDescription` `:180–181`: `Nghĩa tiếng Việt` không còn `*` nhưng vẫn bắt buộc ở `:139–141` và `src/core/validation.ts:260–263`. Không hoàn tác vì bám sát chỉ định trực tiếp của người dùng; bổ sung ngữ nghĩa ARIA không hiển thị được tách thành **`R2D-01`**. |
+| `R1D-02` | P3 | **CONFIRMED (LOW)** | `src/core/cloze.ts:20–41` vẫn hỗ trợ `;`/`\|` cho `collocations` và `,`/`;`/`\|` cho `tags`, nhưng placeholder hiện chỉ minh họa `;` và biến mất khi gõ. Chấp nhận được theo mục tiêu tối giản hóa nhãn. |
+| `R1D-03` | P3 | **CONFIRMED (DOC NIT)** | Khác biệt `CardFormModal` vs `CARD_FIELD_META` (`src/core/types.ts:292,294,302`) là đánh đổi đúng đắn để bảo vệ header Excel & `ImportWizard`. Xác nhận `docs/PLAN.md` §2/§5 (dòng `310–311`, `347`) vẫn ghi số dòng *trước khi sửa* (`303–305` → `301`, `323–325` → `319`, `336` → `330`, `347` → `341`, `358` → `352`, `369` → `363`, `380` → `374`). |
+
+### 4. Lens B — Phát hiện độc lập vòng 2 (`R2D-*`)
+
+*(Lưu ý: các mục dưới đây là khiếm khuyết **có sẵn từ trước**, không phải regression do diff nhãn gây ra.)*
+
+#### `R2D-01` [P2] — Thiếu `role="alert"` cho thông báo lỗi và `aria-required` / `aria-invalid` / `aria-describedby` trên trường bắt buộc
+- **Vị trí**: `src/components/CardFormModal.tsx:190, 245, 280, 398`.
+- **Tái hiện & tác động**:
+  1. Dòng `398`: `{error ? <p className="text-xs font-medium text-again">{error}</p> : null}` không có `role="alert"` (hay `aria-live="polite"`). Khi submit form thiếu `Nghĩa tiếng Việt` (hoặc lỗi API) — đặc biệt sau khi dấu `*` đã được bỏ khỏi nhãn `Nghĩa tiếng Việt` — trình đọc màn hình **không thông báo lỗi** và modal cuộn dài có thể che khuất dòng lỗi dưới đáy.
+  2. Dòng `245` (`card-term`) và `280` (`card-meaning-vi`) chưa có `aria-required="true"`, `aria-invalid`, hay `aria-describedby` trỏ tới thông báo lỗi. Do đó người dùng trình đọc màn hình duyệt từng ô không nhận được tín hiệu trường bắt buộc trên chính `<Input>` `Nghĩa tiếng Việt`. (Dòng `190` `SelectTrigger` `card-deck` cũng tương tự.)
+- **Khắc phục không đổi giao diện hiển thị (đề xuất đợt sau)**: Gắn `id="card-form-error" role="alert"` lên `<p>` dòng `398`; gắn `aria-required="true"` lên `card-term` và `card-meaning-vi` (giữ không dùng HTML5 `required` để tránh popup mặc định tiếng Anh của trình duyệt); gắn `aria-invalid` + `aria-describedby="card-form-error"` khi có lỗi tương ứng.
+
+#### `R2D-02` [P3] — Đánh đổi gợi ý nhập liệu & số dòng cũ trong `docs/PLAN.md`
+- Tổng hợp từ `R1D-02` / `R1D-03`: (a) placeholder `card-colloc` và `card-tags` chưa thể hiện ký tự phân cách phụ (`|` và `,`), gợi ý `$...$` và `{{...}}` ẩn khi bắt đầu nhập; (b) `docs/PLAN.md` §2/§5 còn số dòng trước sửa (`303–305` → `301`, `323–325` → `319`, ..., `380` → `374`). Không cần sửa mã nguồn trong đợt này.
+
+#### `R2D-03` [P3] — Tinh chỉnh nhỏ `375px` & liên kết `<Switch>` / `DialogDescription`
+- **Vị trí**: `src/components/CardFormModal.tsx:180–181, 272, 384–394`.
+- **Chi tiết**:
+  1. Dòng `384`: `<div className="flex items-center justify-between ...">` chưa có `gap-3` giữa khối mô tả và `<Switch>` (ở `375px`, nội dung còn `~231px`, có thể sát nút gạt khi chữ xuống dòng; `<Switch>` đã có `shrink-0` và `aria-label`, nhưng bấm vào dòng chữ chưa gạt được công tắc và mô tả chưa gắn `aria-describedby`).
+  2. Dòng `272`: ở `375px`, lưới `grid-cols-2 gap-3` trong `DialogContent` (`343px - 48px = 295px` → `141.5px`/cột, vùng chữ `<input>` `~115.5px`), placeholder `"n. / law / abbr. / unit"` bị cắt nhẹ bên trong ô input (không tràn ngang trang; nhãn `Phiên âm` và `Từ loại / Phân loại` đều hiển thị đủ).
+  3. Dòng `180–181`: `DialogDescription` ghi *"Chỉ Thuật ngữ và Nghĩa tiếng Việt là bắt buộc."* trong khi `Bộ thẻ *` (`:188`) cũng có validation bắt buộc ở `:131–132` (tuy luôn có giá trị mặc định khi tồn tại bộ thẻ).
+
+### 5. Kiểm chứng WCAG 2.1 Contrast & Responsive (`CardFormModal.tsx`)
+
+*(Tính trực tiếp từ token `src/app/globals.css`, có pha alpha trên nền cha thực tế.)*
+
+| Cặp màu trong `CardFormModal` | Light | Dark | Trạng thái AA (`≥ 4.5:1`) |
+|-------------------------------|-------|------|---------------------------|
+| `Label` / `DialogTitle` / giá trị ô nhập (`ink` / `surface`) | `16.91:1` | `15.02:1` | **PASS** |
+| Placeholder / `"Xem trước KaTeX:"` (`muted` / `surface`) | `6.89:1` | `6.42:1` | **PASS** |
+| Tiêu đề hàng `Tạm ẩn` (`ink` / `subtle/40` trên `surface`) | `15.85:1` | `14.27:1` | **PASS** |
+| Mô tả hàng `Tạm ẩn` (`muted` / `subtle/40` trên `surface`) | `6.46:1` | `6.10:1` | **PASS** |
+| Radio loại thẻ đang chọn (`accent` / `accentSoft`) | `10.04:1` | `6.24:1` | **PASS** |
+| Nút chính `Thêm thẻ` / `Lưu thay đổi` (`accentContrast` / `accent`) | `11.50:1` | `8.21:1` | **PASS** |
+| Thông báo lỗi & lỗi cú pháp KaTeX (`again` / `surface`) | `6.47:1` | `8.67:1` | **PASS** |
+
+- **Responsive `375px`–`1440px`**: `DialogContent` dùng `w-[calc(100vw-2rem)] max-w-2xl`, `grid-cols-2` (`minmax(0, 1fr)`) cho cặp `Phiên âm` / `Từ loại / Phân loại` và `min-w-0` trên `<form>` + `FormulaBlock` — **không có nguy cơ tràn ngang**. Việc rút gọn 9 nhãn còn làm bố cục `375px` thoáng và dễ quét hơn trước.

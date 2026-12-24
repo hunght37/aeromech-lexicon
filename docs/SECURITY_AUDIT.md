@@ -186,3 +186,40 @@
 - **Build & Sample Asset Hygiene**: `.next/static` contains `0` source maps (`.map` files). `public/` contains only `mau-tu-vung-co-khi-hang-khong.xlsx` (`39,652` bytes, 2 sheets, 15 + 10 = **25 entries**, **0 formulas**, `vba: false`; legacy sample file removed).
 - **Core Security Headers**: `poweredByHeader: false`, `serverExternalPackages: ['xlsx', 'node:sqlite']`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
 - **All Mutating Endpoints Protected**: Verified `assertSameOrigin(request)` is invoked on every `POST`, `PATCH`, and `DELETE` route handler (`decks`, `decks/[id]`, `cards`, `cards/[id]`, `cards/[id]/reset`, `study/review`, `study/undo`, `settings`, `import/preview`, `import/commit`, `backup/restore`, `reset-seed`).
+
+---
+
+## Kiểm toán bổ sung — 2026-12-24 (Dọn nhãn CardFormModal)
+
+- **Phạm vi chính**: Diff chưa commit trên `src/components/CardFormModal.tsx` (9 thay đổi chuỗi `<Label>`), đối chiếu `src/core/validation.ts`, `src/components/MathText.tsx`, quét tĩnh sink nguy hiểm trên `src/`, và `npm audit --omit=dev`.
+- **Phạm vi rà soát bổ sung (tách riêng)**: Commit tính năng trước đó `d0bf74a` (`feat: add single-card creation with 3 types (basic, reverse, typed)` — gồm `src/core/typed-answer.ts`, `src/core/validation.ts`, `src/components/StudySession.tsx`, `src/components/CardBrowser.tsx`, `src/components/DeckDashboard.tsx`, `src/server/db.ts`, `src/server/repository.ts`, `src/server/supabase-mappers.ts`, `src/server/supabase-repository.ts`, và `supabase/migrations/20261224172000_add_card_type.sql`).
+- **Kết luận đợt bổ sung**: **`APPROVE`** (Critical: **0** · High: **0** · Medium: **0** · Low: **0** · Info: **2**). Không có lỗ hổng mới nào phát sinh từ đợt dọn nhãn hay commit `d0bf74a`.
+
+### 1. Diff chưa commit: Dọn nhãn `src/components/CardFormModal.tsx`
+
+- **Severity Counts (diff này)**: Critical: **0** · High: **0** · Medium: **0** · Low: **0** · Info: **1**
+- **Kiểm tra an toàn**:
+  - 9 thay đổi chỉ sửa văn bản tĩnh trong `<Label>` (`Phiên âm`, `Nghĩa tiếng Việt`, `Định nghĩa tiếng Anh`, `Công thức / Phương trình`, `Câu ví dụ`, `Cụm từ đi kèm / Thuật ngữ liên quan`, `Đồng nghĩa`, `Trái nghĩa`, `Thẻ phân loại`). Không chạm state, handler, props bảo mật, `maxLength` (`2000` cho trường text, `1000` cho `tagsText`) hay logic submit.
+  - **Không làm yếu validation `meaningVi`**: Bỏ dấu `*` trên `<Label htmlFor="card-meaning-vi">` chỉ là thay đổi hiển thị; kiểm tra bắt buộc vẫn giữ nguyên cả ở client (`CardFormModal.tsx:139-142`) lẫn server (`src/core/validation.ts:259-262`).
+  - **XSS / DOM / KaTeX**: Quét toàn bộ `src/` xác nhận **0** kết quả cho `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, `eval(`, `new Function`, `javascript:`, `window.open`, `window.confirm`, `target="_blank"`, `renderToString`, `localStorage`, `sessionStorage`, `document.cookie`, `child_process`, `@ts-ignore`, `@ts-expect-error`. Live preview `<FormulaBlock formula={formula} />` vẫn đi qua `katex.render()` với `trust: false`, `maxSize: 10`, `maxExpand: MAX_KATEX_EXPAND`, và `hasForbiddenLatexMacro` (`src/components/MathText.tsx:26-41`).
+  - **Info (`S-11`) — Tính nhất quán chỉ dấu trường bắt buộc**: Nhãn `Nghĩa tiếng Việt` không còn `*` trong khi `Bộ thẻ *`, `Loại thẻ *`, `Thuật ngữ / Cụm từ *` vẫn giữ `*` (mô tả `sr-only` trong `DialogDescription` và thông báo lỗi vẫn giữ rõ yêu cầu). Không phải rủi ro bảo mật.
+
+### 2. Ghi chú rà soát riêng: Commit `d0bf74a` (3 loại thẻ `basic` / `reverse` / `typed`)
+
+- **Severity Counts (`d0bf74a`)**: Critical: **0** · High: **0** · Medium: **0** · Low: **0** · Info: **1**
+- **Kiểm soát đã xác minh**:
+  - **Allowlist `cardType` đa tầng**: `VALID_CARD_TYPES = new Set(['basic', 'reverse', 'typed'])` được kiểm tra tại `validateCardCreate`, `validateCardUpdate`, `validateAppState` (`src/core/validation.ts:41-45,248-254,321-327,731-740`), `asCardType` (`src/server/repository.ts:75-80`, `src/server/supabase-mappers.ts:65-70`), `RadioGroup` (`CardFormModal.tsx:207-212`), và `CHECK (card_type IN ('basic', 'reverse', 'typed'))` ở cả SQLite (`src/server/db.ts:24,123`) lẫn Postgres (`supabase/migrations/20261224172000_add_card_type.sql:4-5`).
+  - **Chống DoS trong `src/core/typed-answer.ts`**: `normalizeTypedAnswer` tuyến tính (`/\s+/g`, không backtracking); bảng DP `Int32Array` bị chặn cứng bởi `MAX_DP_CELLS = 40_000` (~160 KB, ≤ 40.000 bước lặp), kết hợp `maxLength={MAX_CELL_LENGTH}` (`2000`) ở input `StudySession.tsx`.
+  - **XSS & API**: `StudySession.tsx:786-812` render `typedResult.submitted`, `typedResult.expected` và `typedResult.diff` hoàn toàn bằng React text node. Phím tắt có chặn IME (`isComposing` / `keyCode === 229`), dialog đang mở và typing target. `POST /api/cards` và `PATCH /api/cards/[id]` vẫn giữ `assertSameOrigin` + `readJsonBody(..., MAX_JSON_BODY_BYTES)` + prepared statements `?`.
+  - **Supabase Migration (`20261224172000_add_card_type.sql`)**: Cả 4 hàm RPC (`ensure_seeded_tx`, `commit_import_tx`, `restore_backup_tx`, `reset_seed_tx`) đều dùng `security invoker`, `set search_path = ''`, kiểm tra `auth.uid()` (ném `42501`), ràng buộc `user_id = v_uid`, và `revoke execute ... from public, anon; grant execute ... to authenticated`.
+  - **Info (`S-12`) — Tra cứu object bằng union tĩnh**: `DIFF_CLASS[part.status]` / `DIFF_SR_LABEL[part.status]` (`StudySession.tsx`) và `CARD_TYPE_ICONS[opt.value]` (`CardFormModal.tsx:31`) dùng plain object nhưng khóa bị ràng buộc kiểu union tĩnh (`TypedDiffStatus` / `CardType`) xuất phát nội bộ, không nhận khóa từ dữ liệu người dùng.
+
+### 3. Dependency Audit (`package-lock.json` & `npm audit`)
+
+- **`package.json` / `package-lock.json`**: Không thay đổi trong `d0bf74a` hay diff hiện tại (lần sửa gần nhất là commit `5330ecd`).
+- **`npm audit --omit=dev --json`**: Exit code `0`, **0 vulnerabilities** trên **89** prod dependencies (`149` dev, `131` optional, `286` total — tăng từ 74 lên 89 gói prod sau `5330ecd`).
+- **`npm audit --json` (gồm devDependencies)**: Giữ nguyên **3** gói `dev: true` như mục `S-04` (`vitest` critical direct, `tinypool` critical transitive, `@vitest/mocker` moderate transitive; bản vá major: `vitest@5.1.2`). Không ảnh hưởng runtime production.
+
+### 4. Ghi nhận trạng thái một số mục cũ trong mã nguồn hiện tại
+
+- Quan sát thấy trong bản HEAD hiện tại, một số kiểm soát tương ứng với các mục cũ ở phần trên đã có mặt trong mã nguồn (`hasDangerousObjectKey` đã viết lặp với `MAX_OBJECT_DEPTH = 32` và thêm `MAX_BACKUP_DECKS`/`CARDS`/`LOGS` trong `src/core/validation.ts:55-103`; `hasForbiddenLatexMacro` và `MAX_KATEX_EXPAND` trong `src/components/MathText.tsx:26-40`). Các phần báo cáo gốc phía trên được giữ nguyên để bảo toàn lịch sử kiểm toán.

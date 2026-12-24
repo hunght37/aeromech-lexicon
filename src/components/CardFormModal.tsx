@@ -253,7 +253,7 @@ export function CardFormModal({
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="card-ipa">Phiên âm (IPA)</Label>
+                <Label htmlFor="card-ipa">Phiên âm</Label>
                 <Input
                   id="card-ipa"
                   className="font-ipa"
@@ -276,7 +276,7 @@ export function CardFormModal({
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="card-meaning-vi">Nghĩa tiếng Việt *</Label>
+              <Label htmlFor="card-meaning-vi">Nghĩa tiếng Việt</Label>
               <Input
                 id="card-meaning-vi"
                 value={meaningVi}
@@ -287,9 +287,7 @@ export function CardFormModal({
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="card-def-en">
-                Định nghĩa tiếng Anh (hỗ trợ KaTeX nội tuyến <code className="font-mono text-[11px]">$...$</code>)
-              </Label>
+              <Label htmlFor="card-def-en">Định nghĩa tiếng Anh</Label>
               <Textarea
                 id="card-def-en"
                 value={definitionEn}
@@ -300,9 +298,7 @@ export function CardFormModal({
             </div>
 
             <div className="min-w-0 space-y-1.5 sm:col-span-2">
-              <Label htmlFor="card-formula">
-                Công thức / Phương trình (LaTeX / KaTeX)
-              </Label>
+              <Label htmlFor="card-formula">Công thức / Phương trình</Label>
               <Textarea
                 id="card-formula"
                 className="font-mono text-xs"
@@ -320,9 +316,7 @@ export function CardFormModal({
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="card-example">
-                Câu ví dụ (hỗ trợ đánh dấu <code className="font-mono text-[11px]">{'{{thuật ngữ}}'}</code> cho Cloze)
-              </Label>
+              <Label htmlFor="card-example">Câu ví dụ</Label>
               <Textarea
                 id="card-example"
                 value={example}
@@ -333,7 +327,7 @@ export function CardFormModal({
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="card-colloc">Cụm từ đi kèm / Thuật ngữ liên quan (ngăn bằng ; hoặc |)</Label>
+              <Label htmlFor="card-colloc">Cụm từ đi kèm / Thuật ngữ liên quan</Label>
               <Input
                 id="card-colloc"
                 value={collocations}
@@ -344,7 +338,7 @@ export function CardFormModal({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="card-syn">Đồng nghĩa (Synonyms)</Label>
+              <Label htmlFor="card-syn">Đồng nghĩa</Label>
               <Input
                 id="card-syn"
                 value={synonyms}
@@ -355,7 +349,7 @@ export function CardFormModal({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="card-ant">Trái nghĩa (Antonyms)</Label>
+              <Label htmlFor="card-ant">Trái nghĩa</Label>
               <Input
                 id="card-ant"
                 value={antonyms}
@@ -377,7 +371,7 @@ export function CardFormModal({
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="card-tags">Học phần / Thẻ phân loại (ngăn bằng dấu phẩy hoặc ;)</Label>
+              <Label htmlFor="card-tags">Thẻ phân loại</Label>
               <Input
                 id="card-tags"
                 value={tagsText}

@@ -281,3 +281,71 @@ export function extractFormulaExpression(raw: string): { expr: string; display: 
 6. **UI Migration & MotionConfig**: Wrap `LexiconApp.tsx` in `<MotionConfig reducedMotion="user">`. Update `AppHeader.tsx`, `DeckDashboard.tsx`, `StudySession.tsx` (render `MathFormula` for `formula` and `MathText` for `definitionEn`), `CardBrowser.tsx`, `CardFormModal.tsx` (LaTeX `formula` input + live `MathFormula` preview), `ImportWizard.tsx` (`/mau-tu-vung-co-khi-hang-khong.xlsx` link + `formula` mapping), `SettingsModal.tsx` (`aeromech-backup-...` & AeroMech copy). Ensure zero `localStorage` usage in `src/`.
 7. **Update Tests**: Update `tests/validation.test.ts`, `tests/excel.test.ts` (incl. `public/mau-tu-vung-co-khi-hang-khong.xlsx` smoke test), and `tests/repository.test.ts` (incl. legacy column migration & AeroMech seed assertions).
 8. **Verify**: Run `npm run typecheck`, `npm test`, and `npm run build` (exit `0`). Boot `npm start`, verify `GET /api/health` (`200 ok`), confirm `public/mau-tu-vung-co-khi-hang-khong.xlsx` exists and old sample file is deleted, and grep `src/` to confirm zero `wordFamily`, `dangerouslySetInnerHTML`, `innerHTML`, `renderToString`, `localStorage`, `any`, `@ts-ignore`, `eval`, or `window.confirm`. Then hand off to `tester` → `reviewer-1` → `security-auditor` → `reviewer-2` → `changelog-writer`.
+
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-24 (Dọn nhãn CardFormModal)
+
+### 1. Bối cảnh & Phạm vi (Scope)
+
+- **Yêu cầu người dùng**:
+  > *"xóa hết mấy cái trong ngoặc () và xóa cái trước để lại thẻ phân loại thôi . Cái nghĩa tiếng việt bỏ cái \* phía sau này đi thừa thải"*
+- **Phạm vi mã nguồn duy nhất**: **`src/components/CardFormModal.tsx`** (chỉ cập nhật chuỗi văn bản của các thẻ `<Label>` bên trong modal thêm/sửa thẻ).
+- **Không sửa**: `src/core/types.ts`, `src/core/excel.ts`, `src/core/validation.ts`, `src/components/ImportWizard.tsx`, `src/components/StudySession.tsx`, `src/components/CardBrowser.tsx`, `scripts/generate-*.mjs`, `public/*.xlsx`, `tests/` (không có test nào assert chuỗi nhãn cũ của `CardFormModal`), API, SQLite hay schema.
+- **Kết quả quét toàn repo**:
+  - Các chuỗi gợi ý trong ngoặc như `(hỗ trợ KaTeX nội tuyến $...$)`, `(LaTeX / KaTeX)`, `(hỗ trợ đánh dấu {{thuật ngữ}} cho Cloze)`, `(ngăn bằng ; hoặc |)`, `(Synonyms)`, `(Antonyms)`, `(ngăn bằng dấu phẩy hoặc ;)` chỉ tồn tại duy nhất trong `src/components/CardFormModal.tsx`.
+  - `src/components/StudySession.tsx` (dòng 850, 873, 890, 904) đã không có ngoặc `()`.
+  - `src/components/CardBrowser.tsx` (dòng 311) đã hiển thị `Nghĩa tiếng Việt` không có `*`.
+  - `src/components/ImportWizard.tsx` (dòng 519) dùng `CARD_FIELD_META.labelVi` từ `src/core/types.ts` để ánh xạ cột bảng tính, không dùng chung JSX với `CardFormModal.tsx`.
+  - `src/core/excel.ts` (dòng 887) dùng `CARD_FIELD_META.exportHeader` (khớp `scripts/generate-sample-xlsx.mjs` và `scripts/generate-template-xlsx.mjs`).
+
+### 2. Bảng ánh xạ Trước → Sau (`src/components/CardFormModal.tsx`)
+
+| Dòng | `htmlFor` | Trước | Sau | Ghi chú |
+|------|-----------|-------|-----|---------|
+| 256 | `card-ipa` | `Phiên âm (IPA)` | `Phiên âm` | **Có xóa `(IPA)`** để tuân thủ nhất quán `"xóa hết mấy cái trong ngoặc ()"`; placeholder `/lɪft fɔːs/` đã thể hiện rõ IPA, đồng thời khớp thông báo lỗi `'Phiên âm'` trong `src/core/validation.ts`. |
+| 279 | `card-meaning-vi` | `Nghĩa tiếng Việt *` | `Nghĩa tiếng Việt` | Chỉ bỏ dấu ` *` thừa trên giao diện. **Giữ nguyên validation bắt buộc** ở cả client (`CardFormModal.tsx` dòng 139–141) và server (`validation.ts`). |
+| 290–292 | `card-def-en` | `Định nghĩa tiếng Anh (hỗ trợ KaTeX nội tuyến <code>$...$</code>)` | `Định nghĩa tiếng Anh` | Bỏ cả đoạn ngoặc và thẻ `<code>$...$</code>` bên trong `<Label>`; placeholder vẫn minh họa `$v$`, `$S$`. |
+| 303–305 | `card-formula` | `Công thức / Phương trình (LaTeX / KaTeX)` | `Công thức / Phương trình` | Bỏ `(LaTeX / KaTeX)`; placeholder và khung xem trước KaTeX vẫn giữ nguyên. |
+| 323–325 | `card-example` | `Câu ví dụ (hỗ trợ đánh dấu <code>{'{{thuật ngữ}}'}</code> cho Cloze)` | `Câu ví dụ` | Bỏ cả đoạn ngoặc và thẻ `<code>` bên trong `<Label>`; placeholder vẫn minh họa `{{lift force}}`. |
+| 336 | `card-colloc` | `Cụm từ đi kèm / Thuật ngữ liên quan (ngăn bằng ; hoặc |)` | `Cụm từ đi kèm / Thuật ngữ liên quan` | Bỏ `(ngăn bằng ; hoặc |)`; placeholder vẫn minh họa dấu `;`. |
+| 347 | `card-syn` | `Đồng nghĩa (Synonyms)` | `Đồng nghĩa` | Bỏ `(Synonyms)`. |
+| 358 | `card-ant` | `Trái nghĩa (Antonyms)` | `Trái nghĩa` | Bỏ `(Antonyms)`. |
+| 369 | `card-notes` | `Ghi chú / Đơn vị / Tham chiếu` | `Ghi chú / Đơn vị / Tham chiếu` | Giữ nguyên (không có ngoặc `()`). |
+| 380 | `card-tags` | `Học phần / Thẻ phân loại (ngăn bằng dấu phẩy hoặc ;)` | `Thẻ phân loại` | Bỏ tiền tố `Học phần / ` và phần trong ngoặc theo yêu cầu; giữ nguyên `splitTagsInput(tagsText)`, key `tags`, và placeholder `ME3041; Aerodynamics; UAV`. |
+
+**Nhãn ngoài phạm vi yêu cầu (giữ nguyên)**:
+- Dòng 188: `Bộ thẻ *`
+- Dòng 204–206: `Loại thẻ *`
+- Dòng 244: `Thuật ngữ / Cụm từ *`
+- Dòng 267: `Từ loại / Phân loại`
+
+### 3. Những phần CỐ TÌNH GIỮ NGUYÊN (YAGNI & Bảo toàn hợp đồng)
+
+- **`CARD_FIELD_META` trong `src/core/types.ts`**: Giữ nguyên cả `labelVi` (`'Phiên âm (IPA)'`, `'Nghĩa tiếng Việt *'`, `'Học phần / Thẻ phân loại'`) lẫn `exportHeader` (`'Phiên âm (IPA)'`, `'Nghĩa tiếng Việt'`, `'Học phần / Tags'`, ...) để:
+  1. Không phá header xuất/nhập Excel và không gây lệch với `public/mau-tu-vung-co-khi-hang-khong.xlsx`, `public/mau-nhap-the-huong-dan.xlsx` và `scripts/generate-*.mjs`.
+  2. Giữ rõ ý nghĩa cột bắt buộc/chuyên biệt trong bước ánh xạ cột của `ImportWizard.tsx`.
+- **Logic kiểm tra bắt buộc của `meaningVi`**: Theo `AGENTS.md` §2, chỉ `term` và `meaningVi` là bắt buộc khi tạo/nhập. Do đó giữ nguyên:
+  - Check `if (!cleanMeaning) { setError('Vui lòng nhập nghĩa tiếng Việt.'); return; }` trong `CardFormModal.tsx`.
+  - `<DialogDescription className="sr-only">Chỉ Thuật ngữ và Nghĩa tiếng Việt là bắt buộc.</DialogDescription>` để thông tin trợ năng vẫn chính xác với hành vi submit.
+  - Validation phía server trong `src/core/validation.ts` và repository.
+- **Thuộc tính form & gợi ý nhập**: Giữ nguyên `htmlFor`/`id`, `placeholder`, `maxLength`, `className`, `aria-label`, `splitTagsInput`, và logic lưu/reset form.
+
+### 4. Trường hợp biên & Tiêu chí kiểm chứng
+
+| ID | Nội dung kiểm chứng | Kỳ vọng |
+|----|---------------------|---------|
+| `CFM-LBL-01` | Kiểm tra tất cả `<Label>` trong `CardFormModal.tsx` khớp đúng bảng Trước → Sau | Không còn `(...)` ở 8 nhãn có ngoặc (kể cả `card-ipa`); `card-tags` là đúng `Thẻ phân loại`; `card-meaning-vi` là đúng `Nghĩa tiếng Việt`; `card-notes` giữ nguyên (tổng cộng 9 `<Label>` thay đổi). |
+| `CFM-LBL-02` | Submit form khi `meaningVi` rỗng hoặc chỉ có khoảng trắng | Vẫn bị chặn ở client với `'Vui lòng nhập nghĩa tiếng Việt.'` (không mất validation bắt buộc). |
+| `CFM-LBL-03` | Ràng buộc A11y (`htmlFor`/`id` và `DialogDescription`) | Mọi nhãn vẫn trỏ đúng `id` ô nhập tương ứng; `DialogDescription` vẫn mô tả đúng hai trường bắt buộc (`Thuật ngữ` và `Nghĩa tiếng Việt`); không còn thẻ `<code>` thừa trong nhãn `card-def-en` và `card-example`. |
+| `CFM-LBL-04` | Kiểm tra không ảnh hưởng Excel/Import (`src/core/types.ts`, `src/core/excel.ts`, `ImportWizard.tsx`) | `git diff` chỉ chạm `src/components/CardFormModal.tsx` (cùng tài liệu quy trình); header export/import và 2 file `.xlsx` mẫu không đổi. |
+| `CFM-LBL-05` | Build & kiểm tra tự động | `npm run typecheck`, `npm test`, và `npm run build` đều trả exit code `0`. |
+
+### 5. Các bước triển khai cho `coder`
+
+1. Chỉnh duy nhất 9 thẻ `<Label>` trong `src/components/CardFormModal.tsx` đúng theo bảng mục 2 (dòng 256, 279, 290–292, 303–305, 323–325, 336, 347, 358, 380).
+2. Không sửa bất kỳ file logic, core, API, script, test hay `src/core/types.ts` nào khác.
+3. Chạy `npm run typecheck`, `npm test`, `npm run build` và xác nhận tất cả exit `0`.
+4. Kiểm tra `git diff` để bảo đảm chỉ có các nhãn mục tiêu thay đổi; giữ nguyên validation `meaningVi` và `DialogDescription`.
+5. Chuyển qua các cổng tiếp theo đúng thứ tự `AGENTS.md`: `reviewer-1` → `reviewer-2` → `security-auditor` → `changelog-writer` (kèm ghi chú trong `changes/`).

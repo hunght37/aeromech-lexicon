@@ -335,3 +335,54 @@
 - Khi bấm `+` trên một bộ thẻ: mở `CardFormModal` chọn sẵn `deckId` của bộ đó (`DeckDashboard.tsx:100-103, 333-342`).
 - Khi lưu thành công: `createCard` gọi `POST /api/cards` rồi `await refreshBootstrap()` (`useLexiconApi.ts:397-409`), cập nhật ngay thống kê deck và ribbon trên cùng.
 - Khi API trả lỗi: `handleSubmit` trong `CardFormModal.tsx:148-156` giữ modal mở và hiển thị lỗi tiếng Việt rõ ràng.
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-24 (Dọn nhãn CardFormModal)
+
+- **Ngày thực hiện**: 2026-12-24 (working tree `git diff` chỉ gồm `src/components/CardFormModal.tsx` và `docs/PLAN.md`)
+- **Phạm vi**: Độc lập kiểm tra `git diff -- src/components/CardFormModal.tsx` và mục `## Kế Hoạch Bổ Sung — 2026-12-24 (Dọn nhãn CardFormModal)` trong `docs/PLAN.md`, đối chiếu yêu cầu người dùng (*"xóa hết mấy cái trong ngoặc () và xóa cái trước để lại thẻ phân loại thôi . Cái nghĩa tiếng việt bỏ cái \* phía sau này đi thừa thải"*) và `AGENTS.md`.
+- **Phán quyết (Verdict)**: **`APPROVE`** *(không có lỗi `P0`/`P1`; 1 ghi nhận `P2` về UX/a11y là hệ quả trực tiếp của yêu cầu người dùng, không chặn phát hành)*
+- **Thống kê phát hiện**: **P0: 0** · **P1: 0** · **P2: 1** · **P3: 2** (Tổng: 3 mục)
+
+### 1. Kết quả kiểm chứng
+
+| Kiểm tra | Trạng thái | Ghi chú thực tế |
+|----------|------------|-----------------|
+| `git status --short --untracked-files=all` & `git diff --stat` | **PASS** | Chỉ thay đổi `docs/PLAN.md` (+68) và `src/components/CardFormModal.tsx` (+9/-15, diff `+24` tổng dòng đổi). Không chạm `src/core/types.ts`, `src/core/excel.ts`, `src/core/validation.ts`, `ImportWizard.tsx`, `scripts/`, `public/*.xlsx` hay `tests/`. |
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (exit 0)** | 0 lỗi TypeScript. |
+| `npm test` (`vitest run`) | **PASS (exit 0)** | **15/15 test files, 123/123 tests passed** (1.43s). |
+| `npm run build` (`next build`) | **PASS (exit 0)** | Build production Next.js 16.5.3 (Turbopack) thành công, 0 lỗi (compile 1023ms, TS 1788ms). |
+| Đối chiếu `CardFormModal.tsx` ↔ yêu cầu & `docs/PLAN.md` | **PASS** | Đúng 9 `<Label>` cập nhật: `card-ipa` (`Phiên âm`), `card-meaning-vi` (`Nghĩa tiếng Việt`), `card-def-en` (`Định nghĩa tiếng Anh`), `card-formula` (`Công thức / Phương trình`), `card-example` (`Câu ví dụ`), `card-colloc` (`Cụm từ đi kèm / Thuật ngữ liên quan`), `card-syn` (`Đồng nghĩa`), `card-ant` (`Trái nghĩa`), `card-tags` (`Thẻ phân loại`). Giữ nguyên `card-notes` và 4 nhãn ngoài phạm vi (`Bộ thẻ *`, `Loại thẻ *`, `Thuật ngữ / Cụm từ *`, `Từ loại / Phân loại`). Không còn `(...)` nào ở nhãn hiển thị. |
+| Vệ sinh TSX / React / `AGENTS.md` | **PASS** | 0 kết quả cho `any`, `@ts-ignore`/`@ts-expect-error`, `dangerouslySetInnerHTML`, `innerHTML`, `window.confirm`, `localStorage`. Thẻ `<code>` thừa trong 2 nhãn `card-def-en` và `card-example` đã được gỡ sạch. |
+| Liên kết `htmlFor`/`id` & `aria-*` | **PASS** | Toàn bộ cặp liên kết giữ nguyên chính xác (`card-deck`, `card-type-label`/`aria-labelledby` + `card-type-*`, `card-term`, `card-ipa`, `card-pos`, `card-meaning-vi`, `card-def-en`, `card-formula`, `card-example`, `card-colloc`, `card-syn`, `card-ant`, `card-notes`, `card-tags`, `card-suspended` có `aria-label`). `<DialogDescription className="sr-only">` (`CardFormModal.tsx:180-182`) vẫn được giữ nguyên. |
+| Bảo toàn validation & hợp đồng Excel | **PASS** | `handleSubmit` (`CardFormModal.tsx:139-141`) vẫn chặn `meaningVi` rỗng với `'Vui lòng nhập nghĩa tiếng Việt.'`; `src/core/validation.ts:260-263`, `CARD_FIELD_META` (`src/core/types.ts:289-303`) và `src/core/excel.ts:887` hoàn toàn không bị thay đổi. |
+| Đối chiếu tham chiếu chéo trong `docs/PLAN.md` | **PASS** | `excel.ts:887`, `StudySession.tsx:850,873,890,904`, `CardBrowser.tsx:311` và `ImportWizard.tsx:519` khớp thực tế. |
+
+### 2. Danh sách phát hiện (`R1D-*`)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (0)
+*Không phát hiện lỗi P1.*
+
+#### P2 — Minor (1)
+
+##### `R1D-01` — Bỏ `*` ở nhãn `Nghĩa tiếng Việt` tạo bất nhất dấu hiệu trường bắt buộc trên UI/a11y *(chủ đích theo yêu cầu người dùng)*
+- **Vị trí**: `src/components/CardFormModal.tsx:139-141, 180-182, 188, 205, 244, 279` (liên quan `src/core/validation.ts:260-263` và `AGENTS.md` §2).
+- **Mô tả thực tế**: `meaningVi` vẫn là trường **bắt buộc** khi submit ở cả client (`CardFormModal.tsx:139-141`) lẫn server (`validation.ts:260-263`), và `<DialogDescription className="sr-only">` (dòng `181`) vẫn thông báo *"Chỉ Thuật ngữ và Nghĩa tiếng Việt là bắt buộc."*. Tuy nhiên sau khi bỏ `*` ở dòng `279`, 3 trường `Bộ thẻ *` (`:188`), `Loại thẻ *` (`:205`) và `Thuật ngữ / Cụm từ *` (`:244`) vẫn có dấu `*`, còn `Nghĩa tiếng Việt` nhìn như trường tùy chọn đối với người dùng thị giác cho tới khi bấm lưu. Ngoài ra, cả `card-term` lẫn `card-meaning-vi` đều chưa gắn `aria-required="true"` hay `aria-invalid` khi báo lỗi.
+- **Khuyến nghị**: Không hoàn tác vì đây là yêu cầu trực tiếp của người dùng. Có thể cân nhắc cải thiện không ảnh hưởng thị giác ở đợt sau bằng cách gắn `aria-required="true"` trên `card-term` / `card-meaning-vi` và `aria-invalid` khi submit lỗi (đồng thời xác nhận với người dùng nếu muốn thống nhất hoàn toàn quy ước `*` trên cả form).
+
+#### P3 — Suggestion (2)
+
+##### `R1D-02` — Mất gợi ý ký tự phân cách phụ (`|` cho `collocations`, `,` cho `tags`) và nhắc cú pháp sau khi người dùng bắt đầu nhập
+- **Vị trí**: `src/components/CardFormModal.tsx:290-296, 319-325, 330-336, 374-380` (đối chiếu `splitListField` tại `src/core/cloze.ts:20-26` và `splitTagsInput` tại `src/core/cloze.ts:28-41`).
+- **Mô tả**: Sau khi bỏ các đoạn hướng dẫn trong ngoặc trên `<Label>`, placeholder chỉ minh họa `;` cho `card-colloc` và `card-tags` nên người dùng không còn thấy trên giao diện rằng `|` cũng tách được cụm từ đi kèm và `,` cũng tách được thẻ phân loại; tương tự, gợi ý `$...$` (`card-def-en`) và `{{...}}` (`card-example`) biến mất ngay khi ô có nội dung.
+- **Khuyến nghị**: Giữ nguyên bản hiện tại cho đúng yêu cầu tối giản hóa nhãn của người dùng; nếu thực tế sử dụng thấy dễ quên cú pháp, có thể thêm dòng chú thích mờ ngắn hoặc tooltip biểu tượng `(?)` ở đợt sau.
+
+##### `R1D-03` — Khác biệt nhẹ có chủ đích giữa nhãn `CardFormModal` và `CARD_FIELD_META` + lưu ý số dòng sau chỉnh sửa trong `docs/PLAN.md`
+- **Vị trí**: `src/components/CardFormModal.tsx:256, 279, 374` vs `src/core/types.ts:291, 293, 301` (`ImportWizard.tsx:519`); `docs/PLAN.md` §2.
+- **Mô tả**: `CardFormModal` nay dùng `Phiên âm`, `Nghĩa tiếng Việt`, `Thẻ phân loại` trong khi danh sách ánh xạ cột của `ImportWizard` vẫn đọc `CARD_FIELD_META.labelVi` (`Phiên âm (IPA)`, `Nghĩa tiếng Việt *`, `Học phần / Thẻ phân loại`). Đây là đánh đổi hợp lý đã được ghi rõ tại `docs/PLAN.md` §3 nhằm bảo toàn header Excel và file mẫu. Ngoài ra, bảng §2 trong `docs/PLAN.md` ghi số dòng *trước khi sửa* (`303–305` → nay là `301`, `323–325` → `319`, `336` → `330`, `347` → `341`, `358` → `352`, `369` → `363`, `380` → `374`).
+- **Khuyến nghị**: Không cần sửa code; giữ ghi chú để đối chiếu khi cập nhật `changes/` và vòng review 2.
