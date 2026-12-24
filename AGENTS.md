@@ -7,7 +7,7 @@ description: "Quy tắc dự án fullstack Next.js, nghiệp vụ từ vựng C�
 Thư mục gốc (Workspace root): `AeroMech Lexicon`.
 Định danh ứng dụng: **AeroMech Lexicon** (ứng dụng web flashcard ôn tập ngắt quãng kiểu Anki, chạy **Fullstack Next.js App Router** dành cho người học tiếng Anh chuyên ngành Cơ khí & Hàng không – Vũ trụ, hỗ trợ hiển thị công thức toán/lý bằng KaTeX, nhập/xuất từ vựng `.xlsx`/`.xls`/`.csv` phía server và lưu trữ SQLite cục bộ).
 
-Cả 7 subagent (`planner`, `coder`, `tester`, `reviewer-1`, `security-auditor`, `reviewer-2`, `changelog-writer`) BẮT BUỘC đọc và tuân thủ nghiêm ngặt các quy tắc dưới đây.
+Cả 7 subagent (`planner`, `coder`, `tester`, `reviewer-1`, `reviewer-2`, `security-auditor`, `changelog-writer`) BẮT BUỘC đọc và tuân thủ nghiêm ngặt các quy tắc dưới đây.
 
 ---
 
@@ -157,36 +157,38 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 - Các script bắt buộc trong `package.json`:
   - `dev`, `build`, `start`, `test` (`vitest run`), `typecheck` (`tsc --noEmit`), `generate:sample` (`node scripts/generate-sample-xlsx.mjs`), `generate:template` (`node scripts/generate-template-xlsx.mjs`).
 - Mọi module trong `src/core/` (`srs.ts`, `excel.ts`, `cloze.ts`, `validation.ts`, `stats.ts`) VÀ `src/server/repository.ts` (dùng SQLite `:memory:`) PHẢI có test Vitest cho cả luồng chuẩn và các trường hợp biên.
-- **Quy trình bắt buộc cho mọi tính năng / thay đổi mã nguồn**: Mọi đợt phát triển tính năng hoặc thay đổi mã nguồn đều BẮT BUỘC đi tuần tự qua đủ các cổng subagent sau trước khi bàn giao/push:
+- **Quy trình bắt buộc cho mọi tính năng / thay đổi mã nguồn (Cổng sửa lỗi tuần tự)**: Mọi đợt phát triển tính năng hoặc thay đổi mã nguồn đều BẮT BUỘC đi tuần tự qua đủ các cổng subagent sau và **chỉ được phép chuyển sang cổng kế tiếp sau khi cổng hiện tại đã sửa xong & kiểm chứng lại (`npm run typecheck`, `npm test`, `npm run build` đều exit code `0`)**:
   1. **`planner` trước khi code**: Luôn dùng `planner` viết/cập nhật kế hoạch kỹ thuật trong `docs/PLAN.md` trước khi `coder` bắt đầu sửa mã nguồn.
-  2. **`coder` triển khai**: Code theo kế hoạch đã chốt và đảm bảo `typecheck`, `test`, `build` đều đạt `0` lỗi.
-  3. **2 vòng review độc lập**: Luôn kiểm tra qua **2 subagent review độc lập trong 2 vòng liên tiếp** (`reviewer-1` → sửa nếu có lỗi → `reviewer-2` kiểm tra độc lập lại → sửa nếu có lỗi).
-  4. **`security-auditor` sau khi review xong**: Sau khi hoàn tất cả 2 vòng review, luôn chạy `security-auditor` kiểm toán bảo mật và cập nhật `docs/SECURITY_AUDIT.md`; nếu có lỗ hổng `Critical`/`High` (hoặc `Medium` cần xử lý ngay) thì `coder` sửa và kiểm chứng lại.
-  5. **`changelog-writer` sau cùng**: Sau khi review 2 vòng và kiểm toán bảo mật hoàn tất, dùng `changelog-writer` cập nhật `CHANGELOG.md` như bình thường (đồng thời ghi file chi tiết trong `changes/YYYY-MM-DD-<mo-ta-ngan>.md` và thêm liên kết vào `changes/README.md`).
-- Đảm bảo 0 lỗi TypeScript, 0 lỗi build, 0 test fail trước khi qua bất kỳ cổng review nào.
+  2. **`coder` triển khai**: Code đúng kế hoạch đã chốt và đảm bảo `npm run typecheck`, `npm test`, `npm run build` đều trả về exit code `0`.
+  3. **Cổng Review Vòng 1 (`reviewer-1`) → Sửa xong mới sang Vòng 2**: `reviewer-1` ghi `docs/REVIEW_ROUND_1.md`. **`coder` PHẢI sửa TOÀN BỘ phát hiện cần hành động (`P0`/`P1`/`P2` và `P3` trong phạm vi task)** và chạy lại `npm run typecheck`, `npm test`, `npm run build` đều exit code `0`. **CHỈ KHI ĐÓ** mới được phép gọi `reviewer-2` độc lập (cấm chạy `reviewer-2` khi còn bất kỳ lỗi cần hành động nào của `reviewer-1` chưa sửa hoặc chưa kiểm chứng lại).
+  4. **Cổng Review Vòng 2 (`reviewer-2`) → Sửa xong mới sang Kiểm toán bảo mật**: `reviewer-2` kiểm tra độc lập cả bản vá vòng 1 lẫn toàn bộ thay đổi mới, ghi `docs/REVIEW_ROUND_2.md`. **`coder` PHẢI sửa TOÀN BỘ phát hiện cần hành động (`P0`/`P1`/`P2` và `P3` trong phạm vi task)** và chạy lại `npm run typecheck`, `npm test`, `npm run build` đều exit code `0`. **CHỈ KHI ĐÓ** mới được phép gọi `security-auditor`.
+  5. **Cổng Kiểm toán bảo mật (`security-auditor`) → Sửa xong mới viết Changelog**: `security-auditor` kiểm toán và cập nhật `docs/SECURITY_AUDIT.md`. **`coder` PHẢI sửa toàn bộ lỗ hổng `Critical`/`High` (và mọi `Medium` cần hành động)** và kiểm chứng lại (`npm run typecheck`, `npm test`, `npm run build` đều exit code `0`; bổ sung kiểm thử hồi quy nếu liên quan bảo mật). **CHỈ KHI ĐÓ** mới được phép gọi `changelog-writer`.
+  6. **Cổng `changelog-writer` sau cùng**: Sau khi tất cả các cổng trước đã khép kín, dùng `changelog-writer` cập nhật `CHANGELOG.md` đồng thời ghi file chi tiết `changes/YYYY-MM-DD-<mo-ta-ngan>.md` và thêm liên kết vào `changes/README.md`.
+- **Ghi nhận tường minh các mục không sửa**: **CẤM âm thầm bỏ qua** bất kỳ phát hiện nào. Mọi mục chủ đích giữ nguyên, theo yêu cầu trực tiếp của người dùng (ví dụ: bỏ dấu `*` sau `Nghĩa tiếng Việt`), hoặc hoãn/nằm ngoài phạm vi task **PHẢI** được ghi rõ thành mục riêng trong báo cáo review/bảo mật tương ứng (và tóm tắt lại trong `changes/`) gồm đủ 3 thông tin: **mã ID**, **lý do không sửa / hoãn**, và **nguồn quyết định**.
+- Đảm bảo 0 lỗi TypeScript, 0 lỗi build, 0 test fail trước khi qua bất kỳ cổng nào.
 
 ---
 
 ## 8. Quy trình & Quyền sở hữu của 7 Subagent
 
-Thứ tự bắt buộc khi triển khai tính năng/thay đổi mới: **`planner` → `coder` (+ `tester` khi cần kiểm thử sâu) → `reviewer-1` (sửa nếu có) → `reviewer-2` độc lập (sửa nếu có) → `security-auditor` (sửa nếu có) → `changelog-writer`**.
+Thứ tự bắt buộc khi triển khai tính năng/thay đổi mới: **`planner` → `coder` (+ `tester` khi cần kiểm thử sâu) → `reviewer-1` → `[sửa hết mục cần hành động + typecheck/test/build]` → `reviewer-2` độc lập → `[sửa hết mục cần hành động + typecheck/test/build]` → `security-auditor` → `[sửa hết Critical/High & Medium cần hành động + typecheck/test/build]` → `changelog-writer`**.
 
 1. **`planner`** — Thiết kế kiến trúc, lược đồ DB, hợp đồng API, cây thư mục, kiểm soát bảo mật và ma trận test trong `docs/PLAN.md` **trước khi code**. **Không sửa code `src/`.**
-2. **`coder`** — Xây dựng toàn bộ ứng dụng fullstack Next.js + backend SQLite + Route Handlers + giao diện + bộ test + file `.xlsx` mẫu, và thực hiện các đợt sửa lỗi sau `tester`, `reviewer-1`, `security-auditor`, `reviewer-2`.
+2. **`coder`** — Xây dựng toàn bộ ứng dụng fullstack Next.js + backend SQLite + Route Handlers + giao diện + bộ test + file `.xlsx` mẫu; sửa dứt điểm mọi phát hiện cần hành động sau từng cổng (`tester`, `reviewer-1` trước khi vào `reviewer-2`, `reviewer-2` trước khi vào `security-auditor`, `security-auditor` trước khi vào `changelog-writer`) và chạy lại `typecheck`/`test`/`build` exit code `0` sau mỗi đợt sửa.
 3. **`tester`** — Rà soát test hiện có, bổ sung test biên/SQLite/API/E2E (chỉ trong `tests/`), kiểm tra `public/mau-tu-vung-co-khi-hang-khong.xlsx`, chạy `typecheck`, `test`, `build` và viết `docs/TEST_REPORT.md`. **Không sửa `src/`.**
-4. **`reviewer-1`** — Review vòng 1 (Next.js App Router, ranh giới RSC/Client, giao dịch SQLite, thuật toán SRS, nhập/xuất Excel, chuẩn TypeScript, mức độ tuân thủ AGENTS.md). Ghi `docs/REVIEW_ROUND_1.md` (`P0`/`P1`/`P2`/`P3`). **Không sửa `src/`.**
-5. **`security-auditor`** — Kiểm toán SQL injection, CSRF/Origin, XSS, formula injection, prototype pollution, giới hạn DoS multipart/JSON, ReDoS, HTTP security headers/CSP, rò rỉ thông báo lỗi và `npm audit`. Ghi `docs/SECURITY_AUDIT.md` (`Critical`/`High`/`Medium`/`Low`). **Không sửa `src/`.**
-6. **`reviewer-2`** — Kiểm tra đối kháng vòng 2: xác nhận toàn bộ bản vá trước đó và săn lỗi sâu (dấu tiếng Việt/IPA, xung đột phím tắt, độ tương phản WCAG, ARIA, focus, reduced motion, responsive 375px, mốc nửa đêm/DST, Undo sau khi reload, code thừa). Ghi `docs/REVIEW_ROUND_2.md`. **Không sửa `src/`.**
-7. **`changelog-writer`** — Viết `CHANGELOG.md` bằng tiếng Việt theo chuẩn Keep-a-Changelog dựa trên trạng thái repo thực tế và các báo cáo kiểm thử/review/bảo mật. **Không sửa `src/`.**
+4. **`reviewer-1`** — Review vòng 1 (Next.js App Router, ranh giới RSC/Client, giao dịch SQLite, thuật toán SRS, nhập/xuất Excel, chuẩn TypeScript, mức độ tuân thủ AGENTS.md). Ghi `docs/REVIEW_ROUND_1.md` (`P0`/`P1`/`P2`/`P3`), đồng thời ghi rõ các mục chủ đích giữ nguyên/hoãn/ngoài phạm vi kèm mã ID, lý do và nguồn quyết định. **Không sửa `src/`.**
+5. **`reviewer-2`** — Kiểm tra đối kháng vòng 2 sau khi vòng 1 đã sửa và kiểm chứng xong: xác nhận toàn bộ bản vá trước đó và săn lỗi sâu (dấu tiếng Việt/IPA, xung đột phím tắt, độ tương phản WCAG, ARIA, focus, reduced motion, responsive 375px, mốc nửa đêm/DST, Undo sau khi reload, code thừa). Ghi `docs/REVIEW_ROUND_2.md`, kèm ghi nhận tường minh mọi mục chủ đích giữ nguyên/hoãn/ngoài phạm vi (mã ID, lý do, nguồn quyết định). **Không sửa `src/`.**
+6. **`security-auditor`** — Sau khi vòng 2 đã sửa và kiểm chứng xong, kiểm toán SQL injection, CSRF/Origin, XSS, formula injection, prototype pollution, giới hạn DoS multipart/JSON, ReDoS, HTTP security headers/CSP, rò rỉ thông báo lỗi và `npm audit`. Ghi `docs/SECURITY_AUDIT.md` (`Critical`/`High`/`Medium`/`Low`), kèm ghi nhận tường minh mọi mục chủ đích giữ nguyên/hoãn (mã ID, lý do, nguồn quyết định). **Không sửa `src/`.**
+7. **`changelog-writer`** — Sau khi cả 2 vòng review và kiểm toán bảo mật đều đã khép kín, viết `CHANGELOG.md` bằng tiếng Việt theo chuẩn Keep-a-Changelog, thêm `changes/YYYY-MM-DD-<mo-ta-ngan>.md` và cập nhật `changes/README.md` dựa trên trạng thái repo thực tế và các báo cáo kiểm thử/review/bảo mật. **Không sửa `src/`.**
 
 ---
 
 ## 9. Tiêu chí Hoàn thành (Definition of Done)
 
 - Đáp ứng toàn bộ quy tắc trong `AGENTS.md`.
-- Đầy đủ `docs/PLAN.md`, `docs/TEST_REPORT.md`, `docs/REVIEW_ROUND_1.md`, `docs/SECURITY_AUDIT.md`, `docs/REVIEW_ROUND_2.md`, và `CHANGELOG.md` phản ánh đúng thực tế repo.
-- Đã hoàn tất đúng thứ tự quy trình bắt buộc (`planner` trước khi code → `coder` → `reviewer-1` → `reviewer-2` độc lập → `security-auditor` → `changelog-writer`).
-- Mọi lỗi `P0`/`P1` và lỗ hổng bảo mật `Critical`/`High` đã được khắc phục và kiểm chứng.
+- Đầy đủ `docs/PLAN.md`, `docs/TEST_REPORT.md`, `docs/REVIEW_ROUND_1.md`, `docs/SECURITY_AUDIT.md`, `docs/REVIEW_ROUND_2.md`, và `CHANGELOG.md` (kèm ghi chú chi tiết trong `changes/`) phản ánh đúng thực tế repo.
+- Đã hoàn tất đúng thứ tự cổng sửa lỗi tuần tự bắt buộc (`planner` trước khi code → `coder` → `reviewer-1` → sửa & kiểm chứng → `reviewer-2` độc lập → sửa & kiểm chứng → `security-auditor` → sửa & kiểm chứng → `changelog-writer`), không nhảy cổng khi còn lỗi cần hành động chưa sửa hoặc chưa chạy lại kiểm chứng exit code `0`.
+- Mọi phát hiện cần hành động (`P0`/`P1`/`P2` và `P3` trong phạm vi) từ cả `reviewer-1` và `reviewer-2`, cùng mọi lỗ hổng `Critical`/`High` (và `Medium` cần hành động) từ `security-auditor` đã được khắc phục và kiểm chứng; mọi mục chủ đích giữ nguyên/hoãn/từ chối đã được ghi nhận tường minh kèm mã ID, lý do và nguồn quyết định.
 - `npm run typecheck`, `npm test`, và `npm run build` đều trả về exit code `0`.
 - `public/mau-tu-vung-co-khi-hang-khong.xlsx` tồn tại và nhập được bình thường qua chức năng import.
 - Ứng dụng fullstack Next.js chạy kiểm chứng end-to-end thành công (SSR load, CRUD deck, học/đánh giá/hoàn tác lưu SQLite bền vững sau khi reload, tìm kiếm/sửa/thêm/xóa thẻ, nhập `.xlsx` có xem trước và ánh xạ cột, xuất `.xlsx`/JSON, bật/tắt dark mode).

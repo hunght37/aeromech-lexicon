@@ -302,18 +302,20 @@ export function extractFormulaExpression(raw: string): { expr: string; display: 
 
 ### 2. Bảng ánh xạ Trước → Sau (`src/components/CardFormModal.tsx`)
 
-| Dòng | `htmlFor` | Trước | Sau | Ghi chú |
+> *Ghi chú lịch sử số dòng (`R1D-03` / `R2D-02`)*: Cột **Dòng** dưới đây đã cập nhật theo số dòng thực tế **sau đợt dọn nhãn** (`290–292` → `290`, `303–305` → `301`, `323–325` → `319`, `336` → `330`, `347` → `341`, `358` → `352`, `369` → `363`, `380` → `374`; các dòng cũ được giữ nguyên ở ngoặc lịch sử để đối chiếu báo cáo review).
+
+| Dòng (sau sửa / *trước sửa*) | `htmlFor` | Trước | Sau | Ghi chú |
 |------|-----------|-------|-----|---------|
 | 256 | `card-ipa` | `Phiên âm (IPA)` | `Phiên âm` | **Có xóa `(IPA)`** để tuân thủ nhất quán `"xóa hết mấy cái trong ngoặc ()"`; placeholder `/lɪft fɔːs/` đã thể hiện rõ IPA, đồng thời khớp thông báo lỗi `'Phiên âm'` trong `src/core/validation.ts`. |
 | 279 | `card-meaning-vi` | `Nghĩa tiếng Việt *` | `Nghĩa tiếng Việt` | Chỉ bỏ dấu ` *` thừa trên giao diện. **Giữ nguyên validation bắt buộc** ở cả client (`CardFormModal.tsx` dòng 139–141) và server (`validation.ts`). |
-| 290–292 | `card-def-en` | `Định nghĩa tiếng Anh (hỗ trợ KaTeX nội tuyến <code>$...$</code>)` | `Định nghĩa tiếng Anh` | Bỏ cả đoạn ngoặc và thẻ `<code>$...$</code>` bên trong `<Label>`; placeholder vẫn minh họa `$v$`, `$S$`. |
-| 303–305 | `card-formula` | `Công thức / Phương trình (LaTeX / KaTeX)` | `Công thức / Phương trình` | Bỏ `(LaTeX / KaTeX)`; placeholder và khung xem trước KaTeX vẫn giữ nguyên. |
-| 323–325 | `card-example` | `Câu ví dụ (hỗ trợ đánh dấu <code>{'{{thuật ngữ}}'}</code> cho Cloze)` | `Câu ví dụ` | Bỏ cả đoạn ngoặc và thẻ `<code>` bên trong `<Label>`; placeholder vẫn minh họa `{{lift force}}`. |
-| 336 | `card-colloc` | `Cụm từ đi kèm / Thuật ngữ liên quan (ngăn bằng ; hoặc |)` | `Cụm từ đi kèm / Thuật ngữ liên quan` | Bỏ `(ngăn bằng ; hoặc |)`; placeholder vẫn minh họa dấu `;`. |
-| 347 | `card-syn` | `Đồng nghĩa (Synonyms)` | `Đồng nghĩa` | Bỏ `(Synonyms)`. |
-| 358 | `card-ant` | `Trái nghĩa (Antonyms)` | `Trái nghĩa` | Bỏ `(Antonyms)`. |
-| 369 | `card-notes` | `Ghi chú / Đơn vị / Tham chiếu` | `Ghi chú / Đơn vị / Tham chiếu` | Giữ nguyên (không có ngoặc `()`). |
-| 380 | `card-tags` | `Học phần / Thẻ phân loại (ngăn bằng dấu phẩy hoặc ;)` | `Thẻ phân loại` | Bỏ tiền tố `Học phần / ` và phần trong ngoặc theo yêu cầu; giữ nguyên `splitTagsInput(tagsText)`, key `tags`, và placeholder `ME3041; Aerodynamics; UAV`. |
+| 290 (*cũ: 290–292*) | `card-def-en` | `Định nghĩa tiếng Anh (hỗ trợ KaTeX nội tuyến <code>$...$</code>)` | `Định nghĩa tiếng Anh` | Bỏ cả đoạn ngoặc và thẻ `<code>$...$</code>` bên trong `<Label>`; placeholder vẫn minh họa `$v$`, `$S$`. |
+| 301 (*cũ: 303–305*) | `card-formula` | `Công thức / Phương trình (LaTeX / KaTeX)` | `Công thức / Phương trình` | Bỏ `(LaTeX / KaTeX)`; placeholder và khung xem trước KaTeX vẫn giữ nguyên. |
+| 319 (*cũ: 323–325*) | `card-example` | `Câu ví dụ (hỗ trợ đánh dấu <code>{'{{thuật ngữ}}'}</code> cho Cloze)` | `Câu ví dụ` | Bỏ cả đoạn ngoặc và thẻ `<code>` bên trong `<Label>`; placeholder vẫn minh họa `{{lift force}}`. |
+| 330 (*cũ: 336*) | `card-colloc` | `Cụm từ đi kèm / Thuật ngữ liên quan (ngăn bằng ; hoặc |)` | `Cụm từ đi kèm / Thuật ngữ liên quan` | Bỏ `(ngăn bằng ; hoặc |)`; placeholder vẫn minh họa dấu `;`. |
+| 341 (*cũ: 347*) | `card-syn` | `Đồng nghĩa (Synonyms)` | `Đồng nghĩa` | Bỏ `(Synonyms)`. |
+| 352 (*cũ: 358*) | `card-ant` | `Trái nghĩa (Antonyms)` | `Trái nghĩa` | Bỏ `(Antonyms)`. |
+| 363 (*cũ: 369*) | `card-notes` | `Ghi chú / Đơn vị / Tham chiếu` | `Ghi chú / Đơn vị / Tham chiếu` | Giữ nguyên (không có ngoặc `()`). |
+| 374 (*cũ: 380*) | `card-tags` | `Học phần / Thẻ phân loại (ngăn bằng dấu phẩy hoặc ;)` | `Thẻ phân loại` | Bỏ tiền tố `Học phần / ` và phần trong ngoặc theo yêu cầu; giữ nguyên `splitTagsInput(tagsText)`, key `tags`, và placeholder `ME3041; Aerodynamics; UAV`. |
 
 **Nhãn ngoài phạm vi yêu cầu (giữ nguyên)**:
 - Dòng 188: `Bộ thẻ *`
@@ -344,8 +346,140 @@ export function extractFormulaExpression(raw: string): { expr: string; display: 
 
 ### 5. Các bước triển khai cho `coder`
 
-1. Chỉnh duy nhất 9 thẻ `<Label>` trong `src/components/CardFormModal.tsx` đúng theo bảng mục 2 (dòng 256, 279, 290–292, 303–305, 323–325, 336, 347, 358, 380).
+1. Chỉnh duy nhất 9 thẻ `<Label>` trong `src/components/CardFormModal.tsx` đúng theo bảng mục 2 (dòng sau sửa: `256, 279, 290, 301, 319, 330, 341, 352, 374`; trước sửa: `256, 279, 290–292, 303–305, 323–325, 336, 347, 358, 380`).
 2. Không sửa bất kỳ file logic, core, API, script, test hay `src/core/types.ts` nào khác.
 3. Chạy `npm run typecheck`, `npm test`, `npm run build` và xác nhận tất cả exit `0`.
 4. Kiểm tra `git diff` để bảo đảm chỉ có các nhãn mục tiêu thay đổi; giữ nguyên validation `meaningVi` và `DialogDescription`.
-5. Chuyển qua các cổng tiếp theo đúng thứ tự `AGENTS.md`: `reviewer-1` → `reviewer-2` → `security-auditor` → `changelog-writer` (kèm ghi chú trong `changes/`).
+5. Chuyển qua các cổng tiếp theo đúng thứ tự `AGENTS.md`: `reviewer-1` → sửa hết lỗi cần xử lý & kiểm chứng → `reviewer-2` → sửa hết lỗi cần xử lý & kiểm chứng → `security-auditor` → sửa lỗi bảo mật & kiểm chứng → `changelog-writer` (kèm ghi chú trong `changes/`).
+
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-24 (Cổng sửa lỗi giữa 2 vòng review & ARIA CardFormModal)
+
+### 1. Bối cảnh & Phạm vi (Scope)
+
+- **Phản hồi người dùng**: *"review code 2 vòng kia review xong phải sửa xong mới review tiếp"*
+- **Hai tệp duy nhất cần `coder` chỉnh sửa**:
+  1. **`AGENTS.md`** — chỉ các mục **§7, §8, §9** (dòng `160–192`). **Không** đụng §1–§6 và **giữ nguyên tuyệt đối** hai block tự động `BEGIN:nextjs-agent-rules` / `BEGIN:nextjs-agent-upgrade`.
+  2. **`src/components/CardFormModal.tsx`** — bổ sung ngữ nghĩa ARIA không thay đổi giao diện hiển thị (`R1D-01` / `R2D-01` và phần an toàn của `R2D-03`). **Không đổi bất kỳ chuỗi nhãn `<Label>` nào đã được người dùng duyệt.**
+- **Không sửa**: `src/core/*`, `src/server/*`, `src/app/*`, `src/components/ui/*`, `src/hooks/*`, `scripts/*`, `public/*.xlsx`, `package.json`, `vitest.config.ts`, `tests/` (Vitest chạy `environment: 'node'`, không cài thêm `jsdom`/`@testing-library/react` theo nguyên tắc tối giản phụ thuộc / YAGNI).
+- **Đã cập nhật trong `docs/PLAN.md`**: Đã sửa lại số dòng cũ (trước khi chỉnh sửa nhãn) tại bảng §2 và bước §5.1 của mục *Dọn nhãn CardFormModal* (`R1D-03` / `R2D-02`), kèm ghi chú ngoặc lịch sử giữ nguyên số dòng gốc.
+
+---
+
+### 2. Đặc tả sửa đổi `AGENTS.md` (Mục §7, §8, §9)
+
+#### A. Mục §7 (`AGENTS.md:160–166`) — Cổng sửa lỗi tuần tự bắt buộc (Sequential Fix-Gates)
+Thay thế đoạn mô tả `"sửa nếu có lỗi"` mơ hồ bằng quy tắc chặn cổng cứng:
+1. **`planner` trước khi code**: Viết/cập nhật kế hoạch kỹ thuật trong `docs/PLAN.md` trước khi `coder` bắt đầu sửa mã nguồn.
+2. **`coder` triển khai**: Code đúng kế hoạch và chạy `npm run typecheck`, `npm test`, `npm run build` đạt exit code `0`.
+3. **Cổng Review Vòng 1 (`reviewer-1`) → Sửa xong mới sang Vòng 2**:
+   - `reviewer-1` ghi `docs/REVIEW_ROUND_1.md`.
+   - **`coder` PHẢI sửa TOÀN BỘ phát hiện cần hành động (`P0`/`P1`/`P2` và `P3` trong phạm vi task)** và chạy lại `npm run typecheck`, `npm test`, `npm run build` đều exit code `0`.
+   - **CHỈ KHI ĐÓ** mới được phép gọi `reviewer-2` độc lập (cấm chạy `reviewer-2` khi còn bất kỳ lỗi cần hành động nào của `reviewer-1` chưa sửa hoặc chưa kiểm chứng lại).
+4. **Cổng Review Vòng 2 (`reviewer-2`) → Sửa xong mới sang Kiểm toán bảo mật**:
+   - `reviewer-2` kiểm tra độc lập cả bản vá vòng 1 lẫn toàn bộ thay đổi mới, ghi `docs/REVIEW_ROUND_2.md`.
+   - **`coder` PHẢI sửa TOÀN BỘ phát hiện cần hành động (`P0`/`P1`/`P2` và `P3` trong phạm vi task)** và chạy lại `npm run typecheck`, `npm test`, `npm run build` đều exit code `0`.
+   - **CHỈ KHI ĐÓ** mới được phép gọi `security-auditor`.
+5. **Cổng Kiểm toán bảo mật (`security-auditor`) → Sửa xong mới viết Changelog**:
+   - `security-auditor` kiểm toán và cập nhật `docs/SECURITY_AUDIT.md`.
+   - **`coder` PHẢI sửa toàn bộ lỗ hổng `Critical`/`High` (và mọi `Medium` cần hành động)** và kiểm chứng lại (`npm run typecheck`, `npm test`, `npm run build` đều exit code `0`; bổ sung kiểm thử hồi quy nếu liên quan bảo mật).
+   - **CHỈ KHI ĐÓ** mới được phép gọi `changelog-writer`.
+6. **Cổng `changelog-writer` sau cùng**: Cập nhật `CHANGELOG.md`, tạo file chi tiết `changes/YYYY-MM-DD-<mo-ta-ngan>.md` và thêm liên kết vào `changes/README.md`.
+- **Quy tắc bắt buộc đối với mục không sửa (chủ đích từ chối / theo yêu cầu người dùng / ngoài phạm vi)**:
+  - **CẤM âm thầm bỏ qua.** Mọi phát hiện không sửa (ví dụ: người dùng chủ đích yêu cầu bỏ `*` khỏi nhãn `Nghĩa tiếng Việt`, hoặc mục `P3` nằm ngoài phạm vi task) **PHẢI** được ghi rõ ràng thành mục riêng trong báo cáo review/bảo mật tương ứng (và tóm tắt lại trong `changes/`) gồm đủ 3 thông tin: **Mã ID**, **lý do không sửa / hoãn**, và **nguồn quyết định** (VD: yêu cầu trực tiếp của người dùng / ngoài phạm vi task / đánh đổi kiến trúc đã chấp nhận).
+
+#### B. Mục §8 (`AGENTS.md:172–180`) — Chuỗi chuyển cổng & quyền sở hữu
+- Cập nhật dòng thứ tự bắt buộc (`AGENTS.md:172`) thành:
+  `planner → coder (+ tester khi cần kiểm thử sâu) → reviewer-1 → [sửa hết mục cần hành động + typecheck/test/build] → reviewer-2 độc lập → [sửa hết mục cần hành động + typecheck/test/build] → security-auditor → [sửa hết Critical/High & Medium cần hành động + typecheck/test/build] → changelog-writer`
+- Bổ sung rõ trong mô tả vai trò:
+  - `coder`: nhấn mạnh sửa dứt điểm mọi mục cần hành động sau từng cổng (`reviewer-1` trước khi vào `reviewer-2`, `reviewer-2` trước khi vào `security-auditor`, `security-auditor` trước khi vào `changelog-writer`) và chạy lại đủ 3 lệnh kiểm chứng sau mỗi đợt sửa.
+  - `reviewer-1` & `reviewer-2`: ghi rõ các mục chủ đích từ chối/ngoài phạm vi kèm ID, lý do và nguồn quyết định (không bỏ sót).
+  - `changelog-writer`: cập nhật `CHANGELOG.md`, thêm `changes/YYYY-MM-DD-<mo-ta-ngan>.md` và cập nhật `changes/README.md` sau khi tất cả các cổng trước đã khép kín.
+
+#### C. Mục §9 (`AGENTS.md:188–189`) — Definition of Done (DoD)
+- Cập nhật tiêu chí hoàn thành để không mâu thuẫn với §7/§8:
+  - Xác nhận hoàn tất đúng thứ tự cổng sửa lỗi tuần tự (không nhảy cổng khi chưa sửa + chạy lại `typecheck`/`test`/`build` exit `0`).
+  - Thay câu chỉ yêu cầu `P0`/`P1` + `Critical`/`High` bằng: **Mọi phát hiện cần hành động (`P0`/`P1`/`P2` và `P3` trong phạm vi) từ cả `reviewer-1` và `reviewer-2`, cùng mọi lỗ hổng `Critical`/`High` (và `Medium` cần hành động) từ `security-auditor` đã được khắc phục và kiểm chứng; mọi mục chủ đích giữ nguyên/hoãn/từ chối đã được ghi nhận tường minh kèm lý do và nguồn quyết định.**
+
+---
+
+### 3. Đặc tả sửa đổi `src/components/CardFormModal.tsx` (ARIA & Switch Row)
+
+*Kiểm chứng sẵn trên primitive*: `src/components/ui/input.tsx`, `src/components/ui/select.tsx` (`SelectTrigger` render `<button role="combobox">`) và `src/components/ui/switch.tsx` (`Switch` render `<button role="switch">`) đều truyền `...props` thẳng xuống phần tử DOM/Radix gốc, nên `id`, `aria-required`, `aria-invalid`, `aria-describedby` đều được chuyển tiếp đầy đủ mà không cần sửa `src/components/ui/*`.
+*(Các số dòng dưới đây là số dòng hiện tại **trước khi** `coder` thực hiện đợt sửa ARIA này.)*
+
+#### A. Hợp đồng state nội bộ (`CardFormModal.tsx:74–87, 128–173`)
+```ts
+type CardFormErrorField = 'deck' | 'term' | 'meaningVi';
+// State mới đặt cạnh `error` (dòng 74):
+const [errorField, setErrorField] = useState<CardFormErrorField | null>(null);
+```
+- **Reset khi mở/đổi thẻ (`useEffect`, dòng `86`)**: Gọi `setErrorField(null)` cạnh `setError('')`.
+- **Trong `handleSubmit` (dòng `131–145`)**:
+  - `!deckId`: `setErrorField('deck'); setError('Vui lòng chọn bộ thẻ đích.'); return;`
+  - `!cleanTerm`: `setErrorField('term'); setError('Vui lòng nhập thuật ngữ / cụm từ.'); return;`
+  - `!cleanMeaning`: `setErrorField('meaningVi'); setError('Vui lòng nhập nghĩa tiếng Việt.'); return;`
+  - Khi hợp lệ (dòng `145`): `setBusy(true); setError(''); setErrorField(null);`
+- **Trong `catch (err)` (dòng `169`)**: `setErrorField(null); setError(err instanceof Error ? err.message : 'Không thể lưu thẻ.');` — lỗi API không được gắn nhầm `aria-invalid` vào một ô cụ thể, nhưng vẫn được `#card-form-error` (`role="alert"`) đọc ra.
+- **Xóa lỗi khi người dùng sửa đúng ô đang lỗi**:
+  - `Select` `card-deck` (`onValueChange`, dòng `189`): `(nextDeckId) => { setDeckId(nextDeckId); if (errorField === 'deck') { setError(''); setErrorField(null); } }`
+  - `Input` `card-term` (`onChange`, dòng `248`): `(e) => { setTerm(e.target.value); if (errorField === 'term') { setError(''); setErrorField(null); } }`
+  - `Input` `card-meaning-vi` (`onChange`, dòng `283`): `(e) => { setMeaningVi(e.target.value); if (errorField === 'meaningVi') { setError(''); setErrorField(null); } }`
+  - *(Lý do: tránh kẹt `aria-invalid="true"` sau khi đã nhập lại hợp lệ, và không vô tình xóa lỗi nếu người dùng đang sửa một ô khác.)*
+
+#### B. Thuộc tính ARIA & thông báo lỗi (không dùng HTML5 `required`)
+| Vị trí (trước sửa) | Thay đổi bắt buộc | Bất biến (Invariant) |
+|--------------------|-------------------|----------------------|
+| `DialogDescription` (dòng `180–182`) | Đổi nội dung `sr-only` thành: `Bộ thẻ, Thuật ngữ và Nghĩa tiếng Việt là bắt buộc.` | Vẫn giữ `className="sr-only"` — 0 thay đổi thị giác; phản ánh đúng cả 3 kiểm tra bắt buộc trong `handleSubmit`. |
+| `SelectTrigger#card-deck` (dòng `190`) | Thêm `aria-required="true"`, `aria-invalid={errorField === 'deck' || undefined}`, `aria-describedby={error && errorField === 'deck' ? 'card-form-error' : undefined}` | Không thêm HTML5 `required`. Không phát `aria-invalid="false"`. Không trỏ `aria-describedby` vào ID chưa render. |
+| `Input#card-term` (dòng `245–251`) | Thêm `aria-required="true"`, `aria-invalid={errorField === 'term' || undefined}`, `aria-describedby={error && errorField === 'term' ? 'card-form-error' : undefined}` | Như trên; giữ nguyên `placeholder`, `maxLength={2000}`, `<Label htmlFor="card-term">Thuật ngữ / Cụm từ *</Label>`. |
+| `Input#card-meaning-vi` (dòng `280–286`) | Thêm `aria-required="true"`, `aria-invalid={errorField === 'meaningVi' || undefined}`, `aria-describedby={error && errorField === 'meaningVi' ? 'card-form-error' : undefined}` | Như trên; **giữ nguyên `<Label htmlFor="card-meaning-vi">Nghĩa tiếng Việt</Label>` (KHÔNG thêm `*`)**. |
+| `<p>` thông báo lỗi (dòng `398`) | Đổi thành: `{error ? <p id="card-form-error" role="alert" className="text-xs font-medium text-again">{error}</p> : null}` | Giữ nguyên màu `text-again` (WCAG `6.47:1` sáng / `8.67:1` tối). |
+
+#### C. Hàng công tắc `card-suspended` (`CardFormModal.tsx:384–395`)
+- Container (dòng `384`): thêm `gap-3` (`flex items-center justify-between gap-3 rounded-xl border border-line bg-subtle/40 px-3.5 py-2.5 sm:col-span-2`).
+- Thẻ `<div>` bao tiêu đề + mô tả (dòng `385`): thêm `className="min-w-0"` để text ngắt dòng gọn trên `375px` bên cạnh `Switch`.
+- Tiêu đề (dòng `386`): đổi `<p className="text-sm font-medium text-ink">Tạm ẩn thẻ khi ôn tập</p>` → `<label htmlFor="card-suspended" className="block cursor-pointer text-sm font-medium text-ink">Tạm ẩn thẻ khi ôn tập</label>`. *(Dùng `<label>` thuần thay vì `<Label>` UI primitive vì `<Label>` ép `text-xs leading-none`, làm lệch giao diện đã duyệt.)*
+- Mô tả (dòng `387`): thêm `id="card-suspended-desc"` trên `<p id="card-suspended-desc" className="text-xs text-muted">`.
+- `<Switch>` (dòng `389–394`): thêm `aria-describedby="card-suspended-desc"`, **xóa** `aria-label="Tạm ẩn thẻ khi ôn tập"` để tránh trùng tên trợ năng khi đã liên kết qua `<label htmlFor="card-suspended">`.
+
+---
+
+### 4. Ghi nhận tường minh các mục CHỦ ĐÍCH KHÔNG SỬA (tuân thủ quy tắc mới của `AGENTS.md`)
+
+| Mã ID | Mức độ | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|--------|-------------------------|------------------|
+| `R1D-01` (phần dấu `*` thị giác) | P2 | Không khôi phục dấu `*` sau `Nghĩa tiếng Việt`; đã bù trừ hoàn toàn ngữ nghĩa trợ năng qua `aria-required`, `aria-invalid`, `aria-describedby`, `role="alert"`, và `DialogDescription`. | Yêu cầu trực tiếp của người dùng (*"bỏ cái \* phía sau này đi thừa thải"*) |
+| `R1D-02` / `R2D-02(a)` | P3 | Không thêm lại gợi ý `(ngăn bằng ; hoặc \|)`, `(ngăn bằng dấu phẩy hoặc ;)`, `$...$`, `{{...}}` trên `<Label>` để giữ form gọn thoáng. | Yêu cầu trực tiếp của người dùng (*"xóa hết mấy cái trong ngoặc ()"*) |
+| `R1D-03` (chênh nhãn vs `CARD_FIELD_META`) | P3 | Giữ nguyên `CARD_FIELD_META` trong `src/core/types.ts` để bảo toàn header xuất/nhập Excel, `ImportWizard` và 2 file `.xlsx` mẫu. | Quyết định kiến trúc đã chốt tại `docs/PLAN.md` |
+| `R2D-03(2)` (placeholder `card-pos` ở `375px`) | P3 | Placeholder `"n. / law / abbr. / unit"` chỉ bị cắt nhẹ bên trong ô input `grid-cols-2` tại `375px` (không tràn trang, cả 2 nhãn vẫn hiển thị đủ); giữ nguyên để không đổi layout đã duyệt. | Ngoài phạm vi đợt ARIA không đổi giao diện |
+
+---
+
+### 5. Trường hợp biên & Ma trận kiểm chứng (Node + static audit + review)
+
+| ID | Kịch bản / Trường hợp biên | Kỳ vọng kiểm chứng |
+|----|----------------------------|---------------------|
+| `GATE-01` | Đối chiếu `AGENTS.md` §7, §8, §9 | Quy định rõ: `reviewer-1` → sửa hết mục cần hành động + `typecheck`/`test`/`build` exit `0` → `reviewer-2` → sửa hết + `typecheck`/`test`/`build` exit `0` → `security-auditor` → sửa `Critical`/`High` & `Medium` cần hành động + `typecheck`/`test`/`build` exit `0` → `changelog-writer` (+ `changes/`). Mục không sửa phải ghi rõ ID, lý do, nguồn quyết định. |
+| `GATE-02` | Phạm vi `git diff -- AGENTS.md` | Chỉ thay đổi §7, §8, §9; giữ nguyên §1–§6 và nguyên vẹn 2 block `nextjs-agent-rules` / `nextjs-agent-upgrade`. |
+| `CFM-A11Y-01` | Kiểm tra `aria-required` vs HTML5 `required` trên `CardFormModal.tsx` | Đúng 3 trường (`card-deck`, `card-term`, `card-meaning-vi`) có `aria-required="true"`; **0** thuộc tính HTML5 `required` để giữ thông báo lỗi tiếng Việt. |
+| `CFM-A11Y-02` | Cô lập `aria-invalid` & an toàn `aria-describedby` | Khi thiếu `deckId`, `term`, hoặc `meaningVi` (kể cả chỉ toàn khoảng trắng), chỉ đúng trường lỗi nhận `aria-invalid="true"` và `aria-describedby="card-form-error"`. Khi `onSave` ném lỗi API, `errorField === null` nên **0** trường bị đánh `aria-invalid`, trong khi `<p id="card-form-error" role="alert">` vẫn đọc lỗi. *(Lưu ý nhỏ chấp nhận theo YAGNI: nếu bấm Submit hai lần liên tiếp với cùng 1 chuỗi lỗi đang hiện thì node `role="alert"` không remount.)* |
+| `CFM-A11Y-03` | Xóa lỗi cũ khi chỉnh trường đang lỗi | Nhập vào đúng ô đang bị lỗi sẽ xóa đồng thời `error` và `errorField`, gỡ cả `aria-invalid` lẫn `aria-describedby` (0 ID treo khi `#card-form-error` unmount). Nhập vào ô khác không làm mất thông báo lỗi đang hiển thị. |
+| `CFM-A11Y-04` | Đóng/mở lại modal hoặc đổi `editingCard` | `useEffect` reset đặt lại `error = ''` và `errorField = null`, không rò rỉ `aria-invalid` sang lượt mở sau. |
+| `CFM-A11Y-05` | Liên kết `<Switch id="card-suspended">` & responsive `375px` | Hàng công tắc có `gap-3`, wrapper chữ có `min-w-0`, `<label htmlFor="card-suspended">` giữ `text-sm font-medium text-ink` + `cursor-pointer` (bấm chữ gạt được switch), `<Switch>` không còn `aria-label` thừa và trỏ `aria-describedby="card-suspended-desc"` tới `<p id="card-suspended-desc">`. |
+| `CFM-A11Y-06` | `DialogDescription` & không đổi nhãn hiển thị | `<DialogDescription className="sr-only">` là `"Bộ thẻ, Thuật ngữ và Nghĩa tiếng Việt là bắt buộc."`; toàn bộ chuỗi `<Label>` hiển thị khớp 100% với bản đã duyệt (`Nghĩa tiếng Việt` không có `*`). |
+| `CFM-A11Y-07` | Kiểm tra build & quy trình tự động | `npm run typecheck`, `npm test`, và `npm run build` đều trả exit code `0`. |
+
+---
+
+### 6. Các bước thực thi tuần tự cho `coder` & chuỗi cổng review
+
+1. Cập nhật `AGENTS.md` đúng mục §7, §8, §9 theo phần 2 (không chạm §1–§6 và 2 block Next.js tự sinh).
+2. Cập nhật `src/components/CardFormModal.tsx` đúng phần 3 (không đổi bất kỳ nhãn hiển thị `<Label>` nào, không chạm file code khác).
+3. Chạy `npm run typecheck`, `npm test`, `npm run build` và xác nhận tất cả exit code `0`. Kiểm tra `git diff` bám đúng 2 file + `docs/PLAN.md`, thỏa mãn `GATE-01..02` và `CFM-A11Y-01..07`.
+4. **Cổng 1 — `reviewer-1`**: Review độc lập `AGENTS.md`, `src/components/CardFormModal.tsx` và `docs/PLAN.md`; cập nhật `docs/REVIEW_ROUND_1.md`. **Nếu có bất kỳ mục cần hành động nào, `coder` PHẢI sửa xong + chạy lại `typecheck`/`test`/`build` exit `0` TRƯỚC KHI chuyển sang `reviewer-2`.**
+5. **Cổng 2 — `reviewer-2`**: Review độc lập đối kháng sau khi vòng 1 đã sửa xong; cập nhật `docs/REVIEW_ROUND_2.md`. **Nếu có bất kỳ mục cần hành động nào, `coder` PHẢI sửa xong + chạy lại `typecheck`/`test`/`build` exit `0` TRƯỚC KHI chuyển sang `security-auditor`.**
+6. **Cổng 3 — `security-auditor`**: Kiểm toán bảo mật và cập nhật `docs/SECURITY_AUDIT.md`. **Nếu có lỗ hổng `Critical`/`High` (hoặc `Medium` cần hành động), `coder` PHẢI sửa xong + kiểm chứng lại (`typecheck`/`test`/`build` exit `0`) TRƯỚC KHI chuyển sang `changelog-writer`.**
+7. **Cổng 4 — `changelog-writer`**: Cập nhật `CHANGELOG.md`, thêm `changes/2026-12-24-<mo-ta-ngan>.md` và cập nhật `changes/README.md`.

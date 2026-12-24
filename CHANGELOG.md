@@ -29,6 +29,10 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
 - **Dọn nhãn gọn trong `src/components/CardFormModal.tsx`** *(working tree, chưa commit)*:
   - Cập nhật đúng **9** thẻ `<Label>` (`+9/-15` dòng): `card-ipa` (`Phiên âm (IPA)` → `Phiên âm`), `card-meaning-vi` (`Nghĩa tiếng Việt *` → `Nghĩa tiếng Việt`), `card-def-en` (`Định nghĩa tiếng Anh`), `card-formula` (`Công thức / Phương trình`), `card-example` (`Câu ví dụ`), `card-colloc` (`Cụm từ đi kèm / Thuật ngữ liên quan`), `card-syn` (`Đồng nghĩa`), `card-ant` (`Trái nghĩa`), và `card-tags` (`Học phần / Thẻ phân loại (...)` → `Thẻ phân loại`); gỡ 2 thẻ `<code>` thừa bên trong nhãn.
   - Giữ nguyên `card-notes` (`Ghi chú / Đơn vị / Tham chiếu`), 4 nhãn ngoài phạm vi (`Bộ thẻ *`, `Loại thẻ *`, `Thuật ngữ / Cụm từ *`, `Từ loại / Phân loại`), validation bắt buộc `meaningVi` ở client (`CardFormModal.tsx:139-141`) và server (`src/core/validation.ts:260-263`), `<DialogDescription className="sr-only">`, `CARD_FIELD_META` (`src/core/types.ts`), `src/core/excel.ts`, `ImportWizard.tsx` và 2 file `.xlsx` mẫu.
+- **Siết quy tắc cổng sửa lỗi tuần tự trong `AGENTS.md`** *(working tree trên `2c414f4`, chưa commit)*:
+  - Cập nhật §7, §8, §9 và dòng mở đầu `:10` (giữ nguyên §1–§6 và 2 block Next.js tự sinh) để bắt buộc khép kín từng cổng trước khi sang cổng kế tiếp: `planner` → `coder` (`typecheck`/`test`/`build` exit `0`) → `reviewer-1` → sửa hết mục cần hành động & kiểm chứng exit `0` → `reviewer-2` độc lập → sửa hết mục cần hành động & kiểm chứng exit `0` → `security-auditor` → sửa hết `Critical`/`High` & `Medium` cần hành động & kiểm chứng exit `0` → `changelog-writer` (kèm ghi chú chi tiết trong `changes/`).
+  - Bổ sung quy tắc cấm âm thầm bỏ qua phát hiện: mọi mục chủ đích giữ nguyên/hoãn/ngoài phạm vi phải ghi thành mục riêng kèm đủ **mã ID**, **lý do**, và **nguồn quyết định**.
+  - Khắc phục `R1E-01` và `R1E-02` sau Review Vòng 1 và kiểm chứng lại trước khi gọi `reviewer-2`: đồng nhất thứ tự `5. reviewer-2` → `6. security-auditor` kèm mệnh đề tiền điều kiện tại `AGENTS.md:10, 180–181`; sửa `docs/PLAN.md:457` từ `R2D-03` thành `R2D-03(2)` (và đồng bộ số dòng lịch sử theo `R1D-03` / `R2D-02` tại `docs/PLAN.md` §2/§5).
 
 ### Fixed (Sửa lỗi)
 
@@ -36,6 +40,11 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
 - **Kiểm tra `email_confirmed_at` lớp ứng dụng** (`826287b`): `POST /api/auth/login` gọi `signOut()` và trả HTTP `403` (`code: 'email_not_confirmed'`) khi email chưa xác nhận; `POST /api/auth/signup` tự `signOut()` nếu Supabase trả phiên chưa xác nhận email.
 - **Khắc phục sau 2 vòng review tối ưu giao diện & dark mode** (`299b42a`): sửa `R1B-01..R1B-07` và `R2B-01..R2B-07` (xem `docs/REVIEW_ROUND_1.md` và `docs/REVIEW_ROUND_2.md`).
 - **Khắc phục sau 2 vòng review tính năng 3 loại thẻ đơn** (`d0bf74a`): xử lý `R1C-01..R1C-06`, `R1C-08`, `R2C-01` (khoảng trắng trong `sr-only`), `R2C-02` (guard IME `isComposing`/`keyCode === 229`, `[role="listbox"]`, `Enter` ô rỗng hiện `typedHint`), và `R2C-04` (`resetKey` không phụ thuộc `decks`).
+- **Tinh chỉnh trợ năng ARIA không đổi giao diện cho `src/components/CardFormModal.tsx`** *(working tree trên `2c414f4`, chưa commit)*: khắc phục `R2D-01`, `R2D-03(1)` và `R2D-03(3)` (bù trừ ngữ nghĩa trợ năng cho `R1D-01` mà vẫn giữ nguyên cả 13/13 nhãn `<Label>` và không thêm dấu `*` sau `Nghĩa tiếng Việt`):
+  - Thêm state `errorField` (`CardFormErrorField = 'deck' | 'term' | 'meaningVi'`) đồng bộ cùng `error` tại cả 9 điểm cập nhật (reset khi mở/đổi thẻ, 3 nhánh kiểm tra `handleSubmit`, submit hợp lệ, `catch` lỗi API đặt `errorField = null`, và 3 handler xóa lỗi khi sửa đúng ô).
+  - Gắn `aria-required="true"` (không dùng HTML5 `required` trần để giữ thông báo tiếng Việt), `aria-invalid={errorField === ... || undefined}` (không phát `"false"`) và `aria-describedby="card-form-error"` có điều kiện lên `#card-deck`, `#card-term` và `#card-meaning-vi`.
+  - Gắn `id="card-form-error" role="alert"` lên dòng thông báo lỗi và cập nhật `<DialogDescription className="sr-only">` thành `"Bộ thẻ, Thuật ngữ và Nghĩa tiếng Việt là bắt buộc."`.
+  - Bổ sung `gap-3` và `min-w-0` cho hàng công tắc `card-suspended`, đổi tiêu đề sang `<label htmlFor="card-suspended" className="block cursor-pointer ...">`, thêm `id="card-suspended-desc"` cho dòng mô tả, và đổi `<Switch>` sang `aria-describedby="card-suspended-desc"` (bỏ `aria-label` thừa).
 
 ### Security & Review Status (Trạng thái cổng chất lượng mới nhất)
 
@@ -49,6 +58,15 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
   - Rà soát riêng commit `d0bf74a`: Critical **0** · High **0** · Medium **0** · Low **0** · Info **1** (`S-12`).
   - `npm audit --omit=dev` (trích dẫn `docs/SECURITY_AUDIT.md`): exit **`0`**, **0 lỗ hổng** trên **89** prod dependencies (tăng từ 74 ở mốc `v1.0.0` sau `5330ecd`); `npm audit` đầy đủ giữ nguyên **3** gói `dev: true` (`S-04`).
 
+Đợt cổng sửa lỗi tuần tự & ARIA `src/components/CardFormModal.tsx` *(working tree trên `2c414f4`)* đã hoàn tất đủ cổng tuần tự theo `AGENTS.md`:
+
+- **`planner`** (`docs/PLAN.md`): bổ sung mục `## Kế Hoạch Bổ Sung — 2026-12-24 (Cổng sửa lỗi giữa 2 vòng review & ARIA CardFormModal)`.
+- **`coder`**: triển khai `AGENTS.md` (§7, §8, §9) và `src/components/CardFormModal.tsx`, kiểm chứng `typecheck=0`, `test=0`, `build=0`.
+- **`reviewer-1`** (`docs/REVIEW_ROUND_1.md`): **`CHANGES_REQUESTED`** — P0: **0** · P1: **0** · P2: **0** · P3: **2** (`R1E-01`, `R1E-02`).
+- **Khắc phục sau Review Vòng 1 & kiểm chứng lại trước `reviewer-2`**: sửa xong `R1E-01` (`AGENTS.md:10, 180–181`) và `R1E-02` (`docs/PLAN.md:457`), xác nhận lại `typecheck=0`, `test=0`, `build=0`.
+- **`reviewer-2`** (`docs/REVIEW_ROUND_2.md`): **`APPROVE`** — **0** phát hiện cần hành động (P0/P1/P2/P3: `0`); xác minh `R1E-01` và `R1E-02` **VERIFIED FIXED**; ghi nhận 8 mục giữ nguyên/hoãn (gồm 2 quan sát có sẵn `R2E-01`, `R2E-02`).
+- **`security-auditor`** (`docs/SECURITY_AUDIT.md`): **`APPROVE`** — Critical **0** · High **0** · Medium **0** · Low **0** · Info **0**; `npm audit --omit=dev --json`: exit **`0`**, **0 lỗ hổng** trên **89** prod dependencies.
+
 ### Verification (Kiểm chứng thực tế — chạy trực tiếp bởi `changelog-writer`)
 
 | Lệnh | Exit code | Kết quả thực tế |
@@ -59,6 +77,14 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
 
 Chi tiết 15 test files: `cloze` (5), `math` (5), `theme-queue` (12), `typed-answer` (8), `stats` (3), `srs` (6), `http` (2), `validation` (5), `supabase-helpers` (5), `auth-email-confirm` (5), `excel` (9), `repository` (8), `edge-cases` (32), `fixes-regression` (12), `api-integration` (6).
 
+Kiểm chứng chạy trực tiếp cho đợt cổng sửa lỗi tuần tự & ARIA `CardFormModal.tsx` *(working tree trên `2c414f4`, PowerShell 5.1)*:
+
+| Lệnh | Exit code | Kết quả thực tế |
+|------|-----------|-----------------|
+| `npm run typecheck` (`tsc --noEmit`) | **`0`** | Không có lỗi TypeScript (`strict: true`). |
+| `npm test` (`vitest run`) | **`0`** | **15/15 test files passed, 123/123 tests passed** (`1.41s`). |
+| `npm run build` (`next build`) | **`0`** | Next.js `16.5.3` (Turbopack), biên dịch `948ms`, TypeScript `1736ms`, **25** dynamic routes + `ƒ Proxy (Middleware)`. |
+
 ### Notes & Deferred Items (Ghi chú & Mục hoãn)
 
 - **`CardFormModal.tsx` (`R1D-01..03`, `R2D-01..03`, `S-11`)**:
@@ -67,6 +93,7 @@ Chi tiết 15 test files: `cloze` (5), `math` (5), `theme-queue` (12), `typed-an
   - `R1D-02`, `R1D-03`, `R2D-02` *(P3)*: placeholder chỉ minh họa `;` (mất gợi ý ký tự phụ `|` cho `collocations`, `,` cho `tags` và cú pháp `$...$`/`{{...}}` khi đã nhập); khác biệt chủ đích với `CARD_FIELD_META` để giữ hợp đồng Excel; `docs/PLAN.md` §2/§5 còn ghi số dòng trước sửa (`303–305` → `301`, ..., `380` → `374`).
   - `R2D-03` *(P3)*: hàng `Tạm ẩn` chưa có `gap-3`, placeholder ô `Từ loại / Phân loại` cắt nhẹ ở `375px`, `DialogDescription` chỉ nêu 2 trường bắt buộc chính (chưa nêu `Bộ thẻ *`).
 - **Commit `d0bf74a` (`R2C-03`, `R2C-05`, `S-12`)**: biên Greek final sigma / ký tự vô hình dán từ PDF (`R2C-03`), gộp nút file mẫu trên mobile `375px` & tái sử dụng nhãn tab (`R2C-05`), và info tra cứu object bằng union tĩnh (`S-12`). Lưu ý theo `changes/2026-12-24-them-3-loai-the-don.md`: bảo đảm đã chạy `supabase/migrations/20261224172000_add_card_type.sql` trên project Supabase `aeromech-lexicon` (`ifypvicnnqgduehafjkc`) trước khi dùng tính năng 3 loại thẻ trên production.
+- **Mục giữ nguyên / hoãn đợt cổng sửa lỗi tuần tự & ARIA `CardFormModal.tsx`** *(mã ID, lý do, nguồn quyết định chi tiết trong `changes/2026-12-24-cong-sua-loi-2-vong-va-aria-card-form.md`)*: `R1D-01` / `S-11` (bỏ `*` thị giác sau `Nghĩa tiếng Việt`, đã bù trừ ARIA), `R1D-02` / `R2D-02(a)` (không thêm lại gợi ý trong ngoặc trên `<Label>`), `R1D-03` (giữ `CARD_FIELD_META` bảo toàn hợp đồng Excel), `R2D-03(2)` (placeholder `card-pos` cắt nhẹ ở `375px`), `R1E-03` (`useEffect` fallback `decks` không xóa `errorField === 'deck'`, UI đang `disabled` khi rỗng), `R1E-04` (giữ `role="alert"` khi submit lặp, không auto-focus, `cardType` luôn mặc định `'basic'`), `R2E-01` (tương phản track/viền `<Switch>` khi tắt dưới `3:1` có sẵn tại `src/components/ui/switch.tsx:13`), `R2E-02` (thứ tự liệt kê tên tệp báo cáo có sẵn tại `AGENTS.md:189`), cùng các quyết định nền `S-03`, `S-04`, `S-09`, `S-12`.
 - *Các giới hạn nền từ `v1.0.0` (Web Speech API, `S-03`, `S-04`, `S-05`, `S-09`, `S-10`, `R1-14`, `R1-15`, `R2-06`, `R2-08`, `R2-09`) vẫn nằm ở mục [Giới hạn hiện tại & Mục hoãn](#known-limitations--deferred-notes-giới-hạn-hiện-tại--mục-hoãn) bên dưới.*
 
 ---

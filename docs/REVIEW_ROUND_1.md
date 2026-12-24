@@ -386,3 +386,60 @@
 - **Vị trí**: `src/components/CardFormModal.tsx:256, 279, 374` vs `src/core/types.ts:291, 293, 301` (`ImportWizard.tsx:519`); `docs/PLAN.md` §2.
 - **Mô tả**: `CardFormModal` nay dùng `Phiên âm`, `Nghĩa tiếng Việt`, `Thẻ phân loại` trong khi danh sách ánh xạ cột của `ImportWizard` vẫn đọc `CARD_FIELD_META.labelVi` (`Phiên âm (IPA)`, `Nghĩa tiếng Việt *`, `Học phần / Thẻ phân loại`). Đây là đánh đổi hợp lý đã được ghi rõ tại `docs/PLAN.md` §3 nhằm bảo toàn header Excel và file mẫu. Ngoài ra, bảng §2 trong `docs/PLAN.md` ghi số dòng *trước khi sửa* (`303–305` → nay là `301`, `323–325` → `319`, `336` → `330`, `347` → `341`, `358` → `352`, `369` → `363`, `380` → `374`).
 - **Khuyến nghị**: Không cần sửa code; giữ ghi chú để đối chiếu khi cập nhật `changes/` và vòng review 2.
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-24 (Cổng sửa lỗi & ARIA CardFormModal)
+
+- **Ngày thực hiện**: 2026-12-24 (kiểm tra độc lập working tree `git diff -- AGENTS.md src/components/CardFormModal.tsx docs/PLAN.md`)
+- **Phạm vi**: `AGENTS.md` (§7, §8, §9), `src/components/CardFormModal.tsx` (ARIA & hàng `card-suspended`), `docs/PLAN.md` (cập nhật số dòng lịch sử & kế hoạch cổng sửa lỗi/ARIA). Không chỉnh sửa `src/`, `tests/`, `AGENTS.md`, `docs/PLAN.md`, `CHANGELOG.md` hay `changes/`.
+- **Phán quyết (Verdict)**: **`CHANGES_REQUESTED`** *(**0 P0 · 0 P1 · 0 P2 · 2 P3 cần hành động** — toàn bộ mã nguồn `src/components/CardFormModal.tsx` đạt chuẩn; chỉ còn 2 chỉnh sửa nhỏ về tính nhất quán tài liệu trong `AGENTS.md` và `docs/PLAN.md` cần hoàn tất trước khi chuyển sang `reviewer-2`)*
+- **Thống kê phát hiện**: **Actionable**: P0: 0 · P1: 0 · P2: 0 · P3: 2 (`R1E-01`, `R1E-02`) | **Chủ đích giữ nguyên / hoãn**: 6 mục (bảng §3)
+
+### 1. Kết quả kiểm chứng
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| `git status` & phạm vi diff | **PASS** | Chỉ 3 tệp modified: `AGENTS.md`, `docs/PLAN.md`, `src/components/CardFormModal.tsx` (không file untracked). |
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (`exit 0`)** | 0 lỗi TypeScript (`strict: true`). |
+| `npm test` (`vitest run`) | **PASS (`exit 0`)** | **15/15 test files, 123/123 tests passed** (`1.53s`). |
+| `npm run build` (`next build`) | **PASS (`exit 0`)** | Next.js `16.5.3` (Turbopack) biên dịch thành công (`931ms`), TypeScript `1862ms`, 25 route `ƒ (Dynamic)` + `ƒ Proxy (Middleware)`. |
+| `AGENTS.md` (§1–§6 & block Next.js tự sinh) | **PASS** | Đã so sánh byte-for-byte với `HEAD`: **§1–§6 giữ nguyên 100%**, cả hai block `BEGIN:nextjs-agent-rules` và `BEGIN:nextjs-agent-upgrade` **giữ nguyên 100%**. |
+| `AGENTS.md` (§7, §8, §9 — cổng sửa lỗi tuần tự) | **PASS (có 1 góp ý P3 `R1E-01`)** | §7 (`:160–167`), §8 (`:174, :177, :181–182`), và §9 (`:190–191`) đều quy định rõ và thống nhất: cấm nhảy cổng `reviewer-1` → `reviewer-2` → `security-auditor` → `changelog-writer` khi còn mục cần hành động chưa sửa hoặc chưa kiểm chứng `typecheck`/`test`/`build` exit `0`; bắt buộc ghi rõ mục không sửa kèm đủ 3 thông tin (mã ID, lý do, nguồn quyết định). |
+| `CardFormModal.tsx` — bảo toàn nhãn hiển thị & vệ sinh mã | **PASS** | Cả **13/13** thẻ `<Label>` khớp byte-for-byte với `HEAD` (`Nghĩa tiếng Việt` không có `*`). Toàn bộ file chuẩn **NFC**, **0** HTML5 `required` (chỉ có 3 `aria-required="true"`), **0** `aria-invalid="false"`, **0** `any`, `@ts-ignore`/`@ts-expect-error`, `dangerouslySetInnerHTML`. |
+| `CardFormModal.tsx` — máy trạng thái `errorField` & ARIA | **PASS** | `CardFormErrorField = 'deck' \| 'term' \| 'meaningVi'` (`:38, :77`). Cả 9 điểm cập nhật (`useEffect` reset `:89–90`, 3 nhánh lỗi `handleSubmit` `:135–149`, submit hợp lệ `:151–153`, API `catch` `:176–179`, 3 handler sửa đúng ô `:200–206, :271–277, :315–321`) đều ghép đôi `error` và `errorField` nhất quán — không bao giờ phát `aria-describedby` trỏ ID treo. `<DialogDescription className="sr-only">` (`:189–191`) ghi đúng 3 trường bắt buộc; `<p id="card-form-error" role="alert">` (`:447`) báo lỗi rõ ràng kể cả lỗi API (`errorField === null`). |
+| `CardFormModal.tsx` — hàng công tắc `card-suspended` | **PASS** | Container (`:425`) có `gap-3`, khối chữ (`:426`) có `min-w-0` (không tràn ngang `375px`), `<label htmlFor="card-suspended">` (`:427–432`) giữ `text-sm font-medium text-ink` + `cursor-pointer`, `<p id="card-suspended-desc">` (`:433–435`), `<Switch id="card-suspended" aria-describedby="card-suspended-desc" />` (`:437–442`) đã bỏ `aria-label` thừa. |
+| Kiểm tra thực tế primitive `src/components/ui/*` & `node_modules/@radix-ui/*` | **PASS** | `input.tsx:13`, `select.tsx:21`, `switch.tsx:16` truyền `...props` thẳng xuống phần tử gốc. Xác minh trực tiếp trong `node_modules/@radix-ui/react-select@2.5.1/dist/index.mjs` (`...triggerProps` spread **sau** `"aria-required": context.required` trên `<button type="button" role="combobox">`) và `node_modules/@radix-ui/react-switch@1.4.6/dist/index.mjs` (`...switchProps` spread **sau** `"aria-checked"` / `"aria-required"` trên `<button type="button" role="switch">`, không đẩy `id`/`aria-*` xuống `SwitchBubbleInput`). |
+| `docs/PLAN.md` — kiểm chứng sửa số dòng (`R1D-03` / `R2D-02`) | **PASS (có 1 góp ý P3 `R1E-02`)** | Đã đối chiếu với `git show HEAD:src/components/CardFormModal.tsx`: toàn bộ **10 dòng** trong bảng §2 (`:309–318`: `256, 279, 290, 301, 319, 330, 341, 352, 363, 374`) và bước §5.1 (`:349`) khớp **chính xác 100%** với `HEAD` (sau dọn nhãn), đồng thời giữ lại số dòng lịch sử trước sửa trong ngoặc. *(Các dòng dẫn chiếu trong §3 của kế hoạch ARIA cũng khớp 100% với `HEAD` trước khi áp dụng patch ARIA; sau patch ARIA các thẻ `<Label>` dịch xuống `:288, :311, :331, :342, :360, :371, :382, :393, :404, :415` đúng như ghi chú đầu §3.)* |
+
+### 2. Phát hiện CẦN HÀNH ĐỘNG (phải sửa & kiểm chứng lại trước khi vào `reviewer-2`)
+
+#### P0 / P1 / P2 (0)
+*Không phát hiện lỗi P0, P1 hoặc P2.*
+
+#### P3 — Actionable (2)
+
+##### `R1E-01` — `AGENTS.md` §8: mục `5. security-auditor` thiếu mệnh đề điều kiện cổng trước và ngược thứ tự đánh số với luồng thực thi
+- **Vị trí**: `AGENTS.md:10, 180–181`.
+- **Mô tả cụ thể**:
+  - Dù §7 (`:160–166`), §8 dòng dẫn (`:174`), §8 mục `2. coder` (`:177`) và §9 (`:190`) đều chốt nhất quán thứ tự **`reviewer-1` → sửa & kiểm chứng → `reviewer-2` → sửa & kiểm chứng → `security-auditor` → sửa & kiểm chứng → `changelog-writer`**, trong danh sách đánh số §8 thì:
+    1. Mục `5. security-auditor` (`:180`) thiếu mệnh đề tiền điều kiện **`"sau khi vòng 2 đã sửa và kiểm chứng xong"`** (trong khi mục `6. reviewer-2` `:181` có `"sau khi vòng 1 đã sửa và kiểm chứng xong"` và mục `7. changelog-writer` `:182` có `"Sau khi cả 2 vòng review và kiểm toán bảo mật đều đã khép kín"`).
+    2. Số thứ tự `5. security-auditor` / `6. reviewer-2` (`:180–181`, và danh sách mở đầu dòng `:10` có sẵn từ `HEAD`) vẫn xếp `security-auditor` trước `reviewer-2`, dễ gây nhầm khi đọc lướt.
+- **Cách khắc phục đề xuất**: Trong `AGENTS.md`, bổ sung `"sau khi vòng 2 đã sửa và kiểm chứng xong"` vào mô tả `security-auditor` (`:180`), đồng thời cân nhắc đổi thứ tự `5. reviewer-2` ↔ `6. security-auditor` (và cập nhật dòng `:10` cho đồng nhất). Không động vào §1–§6 và 2 block Next.js tự sinh.
+
+##### `R1E-02` — `docs/PLAN.md:457`: ghi cụ thể mã `R2D-03(2)` ở bảng mục chủ đích không sửa
+- **Vị trí**: `docs/PLAN.md:457`.
+- **Mô tả cụ thể**: Hàng 4 của bảng §4 ghi `R2D-03 (placeholder card-pos ở 375px)`. Thực tế `R2D-03(1)` (hàng công tắc `card-suspended`) và `R2D-03(3)` (`DialogDescription`) **đã được sửa** trong đợt này; chỉ riêng `R2D-03(2)` được giữ nguyên. Ghi `R2D-03(2)` giúp đối chiếu truy vết rõ ràng, không gây hiểu nhầm rằng toàn bộ `R2D-03` bị bỏ qua.
+- **Cách khắc phục đề xuất**: Đổi `` `R2D-03` (placeholder `card-pos` ở `375px`) `` thành `` `R2D-03(2)` (placeholder `card-pos` ở `375px`) `` tại `docs/PLAN.md:457`.
+
+### 3. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN (không chặn `reviewer-2`)
+
+| Mã ID | Mức độ | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|--------|-------------------------|------------------|
+| `R1D-01` (dấu `*` thị giác) | P2 | Không khôi phục dấu `*` sau `Nghĩa tiếng Việt`; đã bù trừ ngữ nghĩa trợ năng bằng `aria-required`, `aria-invalid`, `aria-describedby`, `role="alert"`, và `DialogDescription`. | Yêu cầu trực tiếp của người dùng (*"bỏ cái \* phía sau này đi thừa thải"*) |
+| `R1D-02` / `R2D-02(a)` | P3 | Không thêm lại gợi ý trong ngoặc `(...)` / `$...$` / `{{...}}` trên `<Label>` để giữ form gọn. | Yêu cầu trực tiếp của người dùng (*"xóa hết mấy cái trong ngoặc ()"*) |
+| `R1D-03` (chênh nhãn vs `CARD_FIELD_META`) | P3 | Giữ nguyên `CARD_FIELD_META` trong `src/core/types.ts` để bảo toàn header xuất/nhập Excel, `ImportWizard` và 2 file `.xlsx` mẫu. | Quyết định kiến trúc đã chốt tại `docs/PLAN.md` |
+| `R2D-03(2)` (placeholder `card-pos` ở `375px`) | P3 | Placeholder `"n. / law / abbr. / unit"` chỉ cắt nhẹ bên trong `<input>` cột hẹp ở `375px` (không tràn trang, cả 2 nhãn vẫn đủ chữ). | Ngoài phạm vi đợt ARIA không đổi giao diện (`docs/PLAN.md` §4) |
+| `R1E-03` (`useEffect` fallback `decks` tại `CardFormModal.tsx:125–128`) | P3 | `useEffect` gán `deckId` khi `decks` nạp trễ không xóa `errorField === 'deck'` (vì bỏ qua `onValueChange`). Cả `CardBrowser.tsx:212` và `DeckDashboard.tsx:217` đều `disabled={decks.length === 0}` nên nhánh này không kích hoạt được qua UI bình thường. | Ngoài phạm vi / YAGNI (ghi nhận phòng xa, không cần tăng diff code) |
+| `R1E-04` (bấm Submit 2 lần liên tiếp cùng lỗi / không tự `.focus()` ô lỗi / `Loại thẻ *` không có `aria-required`) | P3 | Bấm Submit lặp lại giữ nguyên node `role="alert"` (đã chấp nhận trong `docs/PLAN.md` `CFM-A11Y-02`); `cardType` luôn có giá trị mặc định `'basic'` và bị chặn giá trị rỗng nên `DialogDescription` chỉ liệt kê đúng 3 trường kiểm tra trong `handleSubmit`. | YAGNI / phạm vi `docs/PLAN.md` §3 & §5 |

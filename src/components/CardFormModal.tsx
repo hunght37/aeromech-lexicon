@@ -35,6 +35,8 @@ const CARD_TYPE_ICONS: Record<CardType, React.ComponentType<{ className?: string
   typed: Keyboard,
 };
 
+type CardFormErrorField = 'deck' | 'term' | 'meaningVi';
+
 interface CardFormModalProps {
   open: boolean;
   decks: readonly DeckWithStats[];
@@ -72,6 +74,7 @@ export function CardFormModal({
   const [suspended, setSuspended] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [errorField, setErrorField] = useState<CardFormErrorField | null>(null);
   const prevResetKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -84,6 +87,7 @@ export function CardFormModal({
     prevResetKeyRef.current = resetKey;
 
     setError('');
+    setErrorField(null);
     if (editingCard) {
       setDeckId(editingCard.deckId);
       setCardType(editingCard.cardType);
@@ -129,20 +133,24 @@ export function CardFormModal({
     const cleanTerm = term.trim();
     const cleanMeaning = meaningVi.trim();
     if (!deckId) {
+      setErrorField('deck');
       setError('Vui lòng chọn bộ thẻ đích.');
       return;
     }
     if (!cleanTerm) {
+      setErrorField('term');
       setError('Vui lòng nhập thuật ngữ / cụm từ.');
       return;
     }
     if (!cleanMeaning) {
+      setErrorField('meaningVi');
       setError('Vui lòng nhập nghĩa tiếng Việt.');
       return;
     }
 
     setBusy(true);
     setError('');
+    setErrorField(null);
     try {
       await onSave(
         {
@@ -166,6 +174,7 @@ export function CardFormModal({
       );
       onClose();
     } catch (err) {
+      setErrorField(null);
       setError(err instanceof Error ? err.message : 'Không thể lưu thẻ.');
     } finally {
       setBusy(false);
@@ -178,7 +187,7 @@ export function CardFormModal({
         <DialogHeader>
           <DialogTitle>{editingCard ? 'Chỉnh sửa thẻ thuật ngữ' : 'Thêm thẻ thuật ngữ mới'}</DialogTitle>
           <DialogDescription className="sr-only">
-            Chỉ Thuật ngữ và Nghĩa tiếng Việt là bắt buộc.
+            Bộ thẻ, Thuật ngữ và Nghĩa tiếng Việt là bắt buộc.
           </DialogDescription>
         </DialogHeader>
 
@@ -186,8 +195,22 @@ export function CardFormModal({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="card-deck">Bộ thẻ *</Label>
-              <Select value={deckId} onValueChange={setDeckId}>
-                <SelectTrigger id="card-deck">
+              <Select
+                value={deckId}
+                onValueChange={(nextDeckId) => {
+                  setDeckId(nextDeckId);
+                  if (errorField === 'deck') {
+                    setError('');
+                    setErrorField(null);
+                  }
+                }}
+              >
+                <SelectTrigger
+                  id="card-deck"
+                  aria-required="true"
+                  aria-invalid={errorField === 'deck' || undefined}
+                  aria-describedby={error && errorField === 'deck' ? 'card-form-error' : undefined}
+                >
                   <SelectValue placeholder="Chọn bộ thẻ" />
                 </SelectTrigger>
                 <SelectContent>
@@ -245,9 +268,18 @@ export function CardFormModal({
               <Input
                 id="card-term"
                 value={term}
-                onChange={(e) => setTerm(e.target.value)}
+                onChange={(e) => {
+                  setTerm(e.target.value);
+                  if (errorField === 'term') {
+                    setError('');
+                    setErrorField(null);
+                  }
+                }}
                 placeholder="VD: lift force"
                 maxLength={2000}
+                aria-required="true"
+                aria-invalid={errorField === 'term' || undefined}
+                aria-describedby={error && errorField === 'term' ? 'card-form-error' : undefined}
               />
             </div>
 
@@ -280,9 +312,18 @@ export function CardFormModal({
               <Input
                 id="card-meaning-vi"
                 value={meaningVi}
-                onChange={(e) => setMeaningVi(e.target.value)}
+                onChange={(e) => {
+                  setMeaningVi(e.target.value);
+                  if (errorField === 'meaningVi') {
+                    setError('');
+                    setErrorField(null);
+                  }
+                }}
                 placeholder="lực nâng khí động"
                 maxLength={2000}
+                aria-required="true"
+                aria-invalid={errorField === 'meaningVi' || undefined}
+                aria-describedby={error && errorField === 'meaningVi' ? 'card-form-error' : undefined}
               />
             </div>
 
@@ -381,21 +422,32 @@ export function CardFormModal({
               />
             </div>
 
-            <div className="flex items-center justify-between rounded-xl border border-line bg-subtle/40 px-3.5 py-2.5 sm:col-span-2">
-              <div>
-                <p className="text-sm font-medium text-ink">Tạm ẩn thẻ khi ôn tập</p>
-                <p className="text-xs text-muted">Thẻ tạm ẩn vẫn lưu trong kho nhưng không xuất hiện trong hàng đợi.</p>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-subtle/40 px-3.5 py-2.5 sm:col-span-2">
+              <div className="min-w-0">
+                <label
+                  htmlFor="card-suspended"
+                  className="block cursor-pointer text-sm font-medium text-ink"
+                >
+                  Tạm ẩn thẻ khi ôn tập
+                </label>
+                <p id="card-suspended-desc" className="text-xs text-muted">
+                  Thẻ tạm ẩn vẫn lưu trong kho nhưng không xuất hiện trong hàng đợi.
+                </p>
               </div>
               <Switch
                 id="card-suspended"
                 checked={suspended}
                 onCheckedChange={setSuspended}
-                aria-label="Tạm ẩn thẻ khi ôn tập"
+                aria-describedby="card-suspended-desc"
               />
             </div>
           </div>
 
-          {error ? <p className="text-xs font-medium text-again">{error}</p> : null}
+          {error ? (
+            <p id="card-form-error" role="alert" className="text-xs font-medium text-again">
+              {error}
+            </p>
+          ) : null}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>

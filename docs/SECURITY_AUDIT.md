@@ -223,3 +223,63 @@
 ### 4. Ghi nhận trạng thái một số mục cũ trong mã nguồn hiện tại
 
 - Quan sát thấy trong bản HEAD hiện tại, một số kiểm soát tương ứng với các mục cũ ở phần trên đã có mặt trong mã nguồn (`hasDangerousObjectKey` đã viết lặp với `MAX_OBJECT_DEPTH = 32` và thêm `MAX_BACKUP_DECKS`/`CARDS`/`LOGS` trong `src/core/validation.ts:55-103`; `hasForbiddenLatexMacro` và `MAX_KATEX_EXPAND` trong `src/components/MathText.tsx:26-40`). Các phần báo cáo gốc phía trên được giữ nguyên để bảo toàn lịch sử kiểm toán.
+
+---
+
+## Kiểm toán bổ sung — 2026-12-24 (Cổng sửa lỗi & ARIA CardFormModal)
+
+- **Ngày thực hiện**: 2026-12-24 (sau khi hoàn tất Vòng 1 sửa `R1E-01`/`R1E-02` và Vòng 2 `APPROVE` với `0` mục cần hành động)
+- **Phạm vi**: Diff chưa commit `git diff -- AGENTS.md src/components/CardFormModal.tsx docs/PLAN.md` (cùng xác minh read-only trên các ranh giới bảo mật không thay đổi và `npm audit --omit=dev --json`). Không chỉnh sửa `src/`, `tests/`, `AGENTS.md`, `docs/PLAN.md`, `CHANGELOG.md` hay `changes/`.
+- **Kết luận đợt bổ sung**: **`APPROVE`** (Critical: **0** · High: **0** · Medium: **0** · Low: **0** · Info: **0** — không phát sinh lỗ hổng mới hay hồi quy bảo mật).
+
+### 1. Kiểm chứng an toàn `src/components/CardFormModal.tsx`
+
+- **Trạng thái `errorField` & ARIA**:
+  - `CardFormErrorField = 'deck' | 'term' | 'meaningVi'` (`:38, :77`) là union tĩnh nội bộ trong React state — không nhận dữ liệu từ URL/storage/API, không dùng để tra cứu object động, không chèn vào HTML/CSS/SQL/RegExp.
+  - `aria-required="true"` được gắn tĩnh trên `#card-deck` (`:210`), `#card-term` (`:280`), `#card-meaning-vi` (`:324`); **0** thuộc tính HTML5 `required` trần (3 kết quả regex `\brequired\s*=` đều là `aria-required="true"`).
+  - `aria-invalid` chỉ trả về `true` hoặc `undefined` (0 `aria-invalid="false"`).
+  - `aria-describedby` chỉ trỏ tới ID tĩnh `'card-form-error'` khi đồng thời `error` có nội dung và `errorField` khớp đúng ô đó (0 ID động, 0 ID treo), và tới ID tĩnh `'card-suspended-desc'` trên `<Switch id="card-suspended">`.
+  - Thông báo lỗi `<p id="card-form-error" role="alert">{error}</p>` (`:447`), `<label htmlFor="card-suspended">` (`:428`), và `<DialogDescription className="sr-only">` (`:189–191`) đều render bằng React text node an toàn (tự escape, kể cả khi `err.message` chứa ký tự HTML đặc biệt).
+  - `SelectTrigger` (`src/components/ui/select.tsx:21`) và `Switch` (`src/components/ui/switch.tsx:16`) chỉ chuyển tiếp `...props` xuống primitive Radix (`button` `role="combobox"` / `role="switch"`), không tạo input ẩn trùng `id` hay thực thi script.
+- **Không có bypass validation phía client**:
+  - `handleSubmit` (`:131–150`) giữ nguyên cả 3 kiểm tra bắt buộc (`!deckId`, `!cleanTerm`, `!cleanMeaning`).
+  - Xóa lỗi chỉ kích hoạt khi sửa đúng trường đang lỗi (`if (errorField === 'deck' | 'term' | 'meaningVi')`); lỗi API trong `catch` đặt `errorField = null` để không gắn sai `aria-invalid`.
+  - Toàn bộ giới hạn `maxLength={2000}` (và `1000` cho `tagsText`) giữ nguyên.
+- **Quét tĩnh XSS / DOM / unsafe sinks trên `CardFormModal.tsx`**: **0** kết quả cho `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, `eval(`, `new Function`, `javascript:`, `window.open`, `window.confirm`, `target="_blank"`, `renderToString`, `localStorage`, `sessionStorage`, `document.cookie`, `new RegExp`, `Object.assign`, `__proto__`, `constructor`, `prototype`, `@ts-ignore`, `@ts-expect-error`, `: any`, `as any`, `as unknown as`, `console.`.
+
+### 2. Ranh giới bảo mật không thay đổi, `AGENTS.md`, Secrets & Dependencies
+
+- **Tệp bảo mật trọng yếu nguyên vẹn (`git diff --name-only` = `0` thay đổi)**:
+  - `src/core/validation.ts` (`validateCardCreate`, `validateCardUpdate` vẫn gọi `isPlainObject`, `hasDangerousObjectKey`, allowlist `VALID_CARD_TYPES`, `cleanText(..., MAX_CELL_LENGTH)`, bắt buộc `deckId`/`term`/`meaningVi`).
+  - `src/app/api/cards/route.ts` (`POST` giữ `assertSameOrigin`, `readJsonBody(..., MAX_JSON_BODY_BYTES)`, `validateCardCreate`).
+  - `src/app/api/cards/[id]/route.ts` (`PATCH`/`DELETE` giữ `assertSameOrigin`, `validateId`, `readJsonBody(..., MAX_JSON_BODY_BYTES)`, `validateCardUpdate`).
+  - `src/components/MathText.tsx` & `src/core/math.ts` (`FormulaBlock` vẫn chạy `katex.render` với `trust: false`, `throwOnError: false`, `errorColor: 'var(--rating-again)'`, `maxSize: 10`, `maxExpand: MAX_KATEX_EXPAND`, và `hasForbiddenLatexMacro`).
+  - `src/server/*`, `next.config.ts`, `package.json`, `package-lock.json` đều không đổi.
+- **`AGENTS.md` (so khớp byte-for-byte với `HEAD`)**:
+  - §5 (*Quy tắc Lưu trữ & Bảo mật*): **nguyên vẹn (`True`)**.
+  - §1–§6: **nguyên vẹn (`True`)**.
+  - `<!-- BEGIN:nextjs-agent-rules -->` và `<!-- BEGIN:nextjs-agent-upgrade -->`: **nguyên vẹn (`True`)**.
+  - Thay đổi tại dòng `10`, §7, §8, §9 chỉ siết chặt cổng sửa lỗi tuần tự (phải sửa xong các lỗ hổng `Critical`/`High` và `Medium` cần hành động + kiểm chứng exit `0` trước khi viết changelog) — củng cố quản trị bảo mật.
+- **Secrets & `git status --short`**:
+  - Chỉ 5 file tracked đã sửa: `AGENTS.md`, `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`, `docs/REVIEW_ROUND_2.md`, `src/components/CardFormModal.tsx` (0 file untracked).
+  - Quét mẫu secret trên toàn bộ diff (`AKIA`, `AIza`, `sk-`, JWT `eyJ`, `SUPABASE_SERVICE_ROLE`, `PRIVATE KEY`, `password`): **0** kết quả.
+- **Dependency Audit (`npm audit --omit=dev --json`)**:
+  - `package.json` và `package-lock.json` **không đổi**.
+  - Exit code `0`: **0 vulnerabilities** trên **89** production dependencies (`149` dev, `131` optional, `286` total). Các cảnh báo dev-only ở `S-04` (`vitest`/`tinypool`/`@vitest/mocker`) không đổi và không ảnh hưởng runtime production.
+
+### 3. Mục chủ đích giữ nguyên / hoãn (tuân thủ `AGENTS.md` §7)
+
+| Mã ID | Mức độ | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|--------|-------------------------|------------------|
+| `S-03` | Medium | Giữ `'unsafe-inline'` trong `script-src` của CSP (và chưa thêm COOP/CORP) do đánh đổi hydration Next.js 16 ở chế độ local zero-config; cần chuyển sang nonce qua `proxy.ts` trước khi triển khai công khai nhiều người dùng. | Quyết định nền đã chấp nhận (`docs/SECURITY_AUDIT.md`, `docs/REVIEW_ROUND_2.md` §A3) |
+| `S-04` | Low | Cảnh báo `vitest@3.2.7` / `tinypool@1.1.1` / `@vitest/mocker@3.2.7` chỉ thuộc `devDependencies` (`npm audit --omit=dev` = 0 lỗ hổng); nâng cấp major nằm ngoài phạm vi đợt này (`package.json` không đổi). | `docs/SECURITY_AUDIT.md` & phạm vi `docs/PLAN.md` |
+| `S-09` | Low | `assertSameOrigin` cho phép request thiếu cả `Origin` lẫn `Sec-Fetch-Site` để tương thích CLI/test cục bộ; cần xác thực + CSRF token nếu mở rộng thành dịch vụ đa người dùng trên Internet. | Quyết định nền đã chấp nhận (`docs/SECURITY_AUDIT.md`, `docs/REVIEW_ROUND_2.md` §A3) |
+| `S-11` / `R1D-01` | Info / P2 | Không khôi phục dấu `*` sau nhãn `Nghĩa tiếng Việt`; đã bù trừ đầy đủ trợ năng (`aria-required`, `aria-invalid`, `aria-describedby`, `role="alert"`, `DialogDescription`) và giữ nguyên validation client/server. | Yêu cầu trực tiếp của người dùng (*"bỏ cái \* phía sau này đi thừa thải"*) |
+| `S-12` | Info | `CARD_TYPE_ICONS[opt.value]` (`CardFormModal.tsx:31`) tra cứu object bằng union tĩnh `CardType` nội bộ, không nhận khóa từ dữ liệu người dùng. | `docs/SECURITY_AUDIT.md` (ghi nhận an toàn, không cần sửa) |
+| `R1D-02` / `R2D-02(a)` | P3 | Không thêm lại gợi ý trong ngoặc `(...)` / `$...$` / `{{...}}` trên `<Label>` để giữ form gọn thoáng; không ảnh hưởng bảo mật. | Yêu cầu trực tiếp của người dùng (*"xóa hết mấy cái trong ngoặc ()"*) |
+| `R1D-03` | P3 | Giữ nguyên `CARD_FIELD_META` trong `src/core/types.ts` để bảo toàn header xuất/nhập Excel, `ImportWizard` và 2 file `.xlsx` mẫu. | Quyết định kiến trúc tại `docs/PLAN.md` |
+| `R2D-03(2)` | P3 | Placeholder `card-pos` bị cắt nhẹ bên trong ô `<input>` ở `375px`; không tràn trang, không có rủi ro bảo mật. | Ngoài phạm vi đợt ARIA không đổi giao diện (`docs/PLAN.md` §4) |
+| `R1E-03` | P3 | `useEffect` fallback `decks` (`CardFormModal.tsx:125–128`) không xóa `errorField === 'deck'`; không kích hoạt được qua UI (`disabled={decks.length === 0}`), không ảnh hưởng bảo mật. | YAGNI / ngoài phạm vi (`docs/REVIEW_ROUND_1.md` §3, `docs/REVIEW_ROUND_2.md` §4) |
+| `R1E-04` | P3 | Giữ nguyên node `role="alert"` khi bấm Submit lặp lại cùng lỗi / không tự `.focus()` ô lỗi / không gắn `aria-required` lên `Loại thẻ *` (`cardType` luôn mặc định `'basic'`). | YAGNI / phạm vi `docs/PLAN.md` §3 & §5 |
+| `R2E-01` | P3 | Tương phản track/viền `<Switch>` khi tắt trong `src/components/ui/switch.tsx:13` dưới 3:1 (lỗi có sẵn từ `HEAD`, không thuộc phạm vi bảo mật); tách đợt chỉnh primitive riêng. | Ngoài phạm vi (`docs/PLAN.md` §1 cấm sửa `src/components/ui/*`) |
+| `R2E-02` | P3 | Thứ tự liệt kê tên tệp báo cáo tại `AGENTS.md:189` là vấn đề thẩm mỹ có sẵn; §7, §8 và §9 dòng `190` đều chốt đúng thứ tự cổng tuần tự. | Ngoài phạm vi (`docs/REVIEW_ROUND_2.md` §4) |
