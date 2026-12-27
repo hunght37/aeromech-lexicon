@@ -344,7 +344,7 @@ export const CARD_TYPE_META: ReadonlyArray<{
 export const CARD_FIELD_META: ReadonlyArray<CardFieldMeta> = [
   { key: 'term', labelVi: 'Thuật ngữ / Cụm từ *', required: true, exportHeader: 'Thuật ngữ' },
   { key: 'ipa', labelVi: 'Phiên âm (IPA)', required: false, exportHeader: 'Phiên âm (IPA)' },
-  { key: 'pos', labelVi: 'Từ loại / Phân loại', required: false, exportHeader: 'Từ loại' },
+  { key: 'pos', labelVi: 'Từ loại', required: false, exportHeader: 'Từ loại' },
   { key: 'meaningVi', labelVi: 'Nghĩa tiếng Việt *', required: true, exportHeader: 'Nghĩa tiếng Việt' },
   { key: 'collocations', labelVi: 'Cụm từ đi kèm / Thuật ngữ liên quan', required: false, exportHeader: 'Cụm từ đi kèm' },
   { key: 'synonyms', labelVi: 'Đồng nghĩa', required: false, exportHeader: 'Đồng nghĩa' },

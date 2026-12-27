@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, CreditCard, Keyboard } from 'lucide-react';
+import { ArrowLeftRight, Check, CreditCard, Keyboard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -23,10 +23,18 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { getSiblingCardTypes } from '@/core/card-variants';
+import { POS_OPTIONS, parsePosSelection, togglePosToken, type PosCode } from '@/core/pos';
 import { splitTagsInput } from '@/core/text';
 import type { Card, CardContentInput, CardType, DeckWithStats } from '@/core/types';
-import { CARD_TYPE_META } from '@/core/types';
+import { CARD_TYPE_META, MAX_CELL_LENGTH } from '@/core/types';
 import { cn } from '@/lib/utils';
+
+const POS_INPUT_IDS: Record<PosCode, string> = {
+  'v.': 'card-pos-v',
+  'n.': 'card-pos-n',
+  'adj.': 'card-pos-adj',
+  'adv.': 'card-pos-adv',
+};
 
 const CARD_TYPE_LABEL_MAP = new Map<CardType, string>(
   CARD_TYPE_META.map((meta) => [meta.value, meta.labelVi]),
@@ -134,15 +142,28 @@ export function CardFormModal({
       setError('Vui lòng chọn bộ thẻ đích.');
       return;
     }
-    if (!cleanTerm) {
-      setErrorField('term');
-      setError('Vui lòng nhập thuật ngữ / cụm từ.');
-      return;
-    }
-    if (!cleanMeaning) {
-      setErrorField('meaningVi');
-      setError('Vui lòng nhập nghĩa tiếng Việt.');
-      return;
+    if (cardType === 'reverse') {
+      if (!cleanMeaning) {
+        setErrorField('meaningVi');
+        setError('Vui lòng nhập tiếng Việt.');
+        return;
+      }
+      if (!cleanTerm) {
+        setErrorField('term');
+        setError('Vui lòng nhập tiếng Anh.');
+        return;
+      }
+    } else {
+      if (!cleanTerm) {
+        setErrorField('term');
+        setError('Vui lòng nhập tiếng Anh.');
+        return;
+      }
+      if (!cleanMeaning) {
+        setErrorField('meaningVi');
+        setError('Vui lòng nhập tiếng Việt.');
+        return;
+      }
     }
 
     setBusy(true);
@@ -175,13 +196,74 @@ export function CardFormModal({
     }
   }
 
+  const isReverse = cardType === 'reverse';
+  const selectedPosCodes = parsePosSelection(pos);
+
+  const englishField = (
+    <div key="card-term" className="space-y-1.5">
+      <Label htmlFor="card-term">{isReverse ? 'Tiếng Anh' : 'Tiếng Anh *'}</Label>
+      <Input
+        id="card-term"
+        value={term}
+        onChange={(e) => {
+          setTerm(e.target.value);
+          if (errorField === 'term') {
+            setError('');
+            setErrorField(null);
+          }
+        }}
+        placeholder="VD: lift force"
+        maxLength={MAX_CELL_LENGTH}
+        aria-required="true"
+        aria-invalid={errorField === 'term' || undefined}
+        aria-describedby={error && errorField === 'term' ? 'card-form-error' : undefined}
+      />
+    </div>
+  );
+
+  const ipaField = (
+    <div key="card-ipa" className="space-y-1.5">
+      <Label htmlFor="card-ipa">Phiên âm</Label>
+      <Input
+        id="card-ipa"
+        className="font-ipa"
+        value={ipa}
+        onChange={(e) => setIpa(e.target.value)}
+        placeholder="/lɪft fɔːs/"
+        maxLength={MAX_CELL_LENGTH}
+      />
+    </div>
+  );
+
+  const vietnameseField = (
+    <div key="card-meaning-vi" className="space-y-1.5 sm:col-span-2">
+      <Label htmlFor="card-meaning-vi">{isReverse ? 'Tiếng Việt *' : 'Tiếng Việt'}</Label>
+      <Input
+        id="card-meaning-vi"
+        value={meaningVi}
+        onChange={(e) => {
+          setMeaningVi(e.target.value);
+          if (errorField === 'meaningVi') {
+            setError('');
+            setErrorField(null);
+          }
+        }}
+        placeholder="lực nâng khí động"
+        maxLength={MAX_CELL_LENGTH}
+        aria-required="true"
+        aria-invalid={errorField === 'meaningVi' || undefined}
+        aria-describedby={error && errorField === 'meaningVi' ? 'card-form-error' : undefined}
+      />
+    </div>
+  );
+
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{editingCard ? 'Chỉnh sửa thẻ thuật ngữ' : 'Thêm thẻ thuật ngữ mới'}</DialogTitle>
           <DialogDescription className="sr-only">
-            Bộ thẻ, Thuật ngữ và Nghĩa tiếng Việt là bắt buộc.
+            Bộ thẻ, Tiếng Anh và Tiếng Việt là bắt buộc.
           </DialogDescription>
         </DialogHeader>
 
@@ -282,69 +364,77 @@ export function CardFormModal({
               </div>
             ) : null}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="card-term">Thuật ngữ / Cụm từ *</Label>
-              <Input
-                id="card-term"
-                value={term}
-                onChange={(e) => {
-                  setTerm(e.target.value);
-                  if (errorField === 'term') {
-                    setError('');
-                    setErrorField(null);
-                  }
-                }}
-                placeholder="VD: lift force"
-                maxLength={2000}
-                aria-required="true"
-                aria-invalid={errorField === 'term' || undefined}
-                aria-describedby={error && errorField === 'term' ? 'card-form-error' : undefined}
-              />
-            </div>
+            {isReverse
+              ? [vietnameseField, englishField, ipaField]
+              : [englishField, ipaField, vietnameseField]}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="card-ipa">Phiên âm</Label>
-                <Input
-                  id="card-ipa"
-                  className="font-ipa"
-                  value={ipa}
-                  onChange={(e) => setIpa(e.target.value)}
-                  placeholder="/lɪft fɔːs/"
-                  maxLength={2000}
-                />
+            <fieldset className="min-w-0 sm:col-span-2">
+              <legend className="mb-2 text-xs font-medium leading-none text-ink">Từ loại</legend>
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {POS_OPTIONS.map((opt) => {
+                    const optionId = POS_INPUT_IDS[opt.code];
+                    const checked = selectedPosCodes.has(opt.code);
+                    return (
+                      <label
+                        key={opt.code}
+                        htmlFor={optionId}
+                        className={cn(
+                          'relative flex min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border px-2 py-2 text-sm transition-colors sm:px-2.5',
+                          checked
+                            ? 'border-accent bg-accent-soft font-medium text-accent'
+                            : 'border-line bg-surface text-ink hover:border-accent/40 hover:bg-subtle/50',
+                        )}
+                      >
+                        <input
+                          id={optionId}
+                          type="checkbox"
+                          className="peer sr-only"
+                          checked={checked}
+                          onChange={(e) => {
+                            const nextChecked = e.target.checked;
+                            setPos((prev) => togglePosToken(prev, opt.code, nextChecked));
+                          }}
+                        />
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring',
+                            checked
+                              ? 'border-accent bg-accent text-accent-contrast'
+                              : 'border-muted bg-surface',
+                          )}
+                        >
+                          {checked ? (
+                            <Check className="h-3 w-3" strokeWidth={2.75} aria-hidden="true" />
+                          ) : null}
+                        </span>
+                        <span className="min-w-0 truncate leading-snug">{opt.labelVi}</span>
+                        <span className="ml-auto hidden shrink-0 font-mono text-[11px] font-normal text-muted md:inline">
+                          {opt.code}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="card-pos" className="sr-only">
+                    Từ loại đầy đủ hoặc nhập thêm (tùy chọn)
+                  </Label>
+                  <Input
+                    id="card-pos"
+                    value={pos}
+                    onChange={(e) => setPos(e.target.value)}
+                    placeholder="Khác: abbr., law, phr."
+                    maxLength={MAX_CELL_LENGTH}
+                    aria-describedby="card-pos-hint"
+                  />
+                  <p id="card-pos-hint" className="text-[11px] text-muted">
+                    Chọn nhanh ở trên hoặc nhập thêm (ngăn cách bằng dấu phẩy, lưu dạng v., n., adj., adv.).
+                  </p>
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="card-pos">Từ loại / Phân loại</Label>
-                <Input
-                  id="card-pos"
-                  value={pos}
-                  onChange={(e) => setPos(e.target.value)}
-                  placeholder="n., abbr., law"
-                  maxLength={2000}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="card-meaning-vi">Nghĩa tiếng Việt</Label>
-              <Input
-                id="card-meaning-vi"
-                value={meaningVi}
-                onChange={(e) => {
-                  setMeaningVi(e.target.value);
-                  if (errorField === 'meaningVi') {
-                    setError('');
-                    setErrorField(null);
-                  }
-                }}
-                placeholder="lực nâng khí động"
-                maxLength={2000}
-                aria-required="true"
-                aria-invalid={errorField === 'meaningVi' || undefined}
-                aria-describedby={error && errorField === 'meaningVi' ? 'card-form-error' : undefined}
-              />
-            </div>
+            </fieldset>
 
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="card-colloc">Cụm từ đi kèm / Thuật ngữ liên quan</Label>

@@ -286,7 +286,7 @@ export function validateCardCreate(
   }
 
   const ipa = readOptionalTextField(raw, 'ipa', 'Phiên âm');
-  const pos = readOptionalTextField(raw, 'pos', 'Từ loại / Phân loại');
+  const pos = readOptionalTextField(raw, 'pos', 'Từ loại');
   const collocations = readOptionalTextField(raw, 'collocations', 'Cụm từ đi kèm');
   const synonyms = readOptionalTextField(raw, 'synonyms', 'Đồng nghĩa');
   const antonyms = readOptionalTextField(raw, 'antonyms', 'Trái nghĩa');
@@ -377,7 +377,7 @@ export function validateCardUpdate(
 
   const optionalPairs: Array<[keyof Omit<CardContentInput, 'cardType' | 'term' | 'meaningVi' | 'tags'>, string]> = [
     ['ipa', 'Phiên âm'],
-    ['pos', 'Từ loại / Phân loại'],
+    ['pos', 'Từ loại'],
     ['collocations', 'Cụm từ đi kèm'],
     ['synonyms', 'Đồng nghĩa'],
     ['antonyms', 'Trái nghĩa'],

@@ -2257,3 +2257,199 @@ export interface BulkCardActionResult {
 7. Cập nhật toàn bộ test theo mục 6; quét `Select-String` xác nhận 0 tham chiếu sót tới `definitionEn`, `definition_en` (ngoài legacy migration/test), `katex`, `MathText`, `math.ts` trong `src/` & `tests/`.
 8. Chạy `npm run typecheck`, `npm test`, `npm run build` — cả 3 exit code `0`.
 9. Chuyển lần lượt qua đủ cổng bắt buộc theo `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer`. *(Supabase production: push & chờ deploy `READY` trước khi áp `20261227020000_drop_definition_en.sql`.)*
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-27 (Cải tiến `CardFormModal`: nhãn `Từ loại`, multi-select checkbox & đảo cặp `Tiếng Anh` / `Tiếng Việt` theo `cardType`)
+
+### 1. Phạm vi & Bất biến Kiến trúc
+
+Cập nhật gọn nhẹ phía client + 1 module thuần `src/core/pos.ts` (**không đổi schema DB SQLite/Supabase, không thêm dependency mới, không sửa hợp đồng REST API, không đụng `scripts/` hay `public/*.xlsx`**):
+
+| Yêu cầu đã chốt | Tệp chạm tới | Ghi chú |
+|-----------------|--------------|---------|
+| 1. Bỏ ` / Phân loại` khỏi nhãn `Từ loại` | `src/components/CardFormModal.tsx:318`, `src/core/types.ts:347`, `src/core/validation.ts:289,380` | Giữ nguyên `exportHeader: 'Từ loại'`. Đã quét toàn bộ `src/`, `tests/`, `scripts/`: không còn vị trí nào khác chứa `'Từ loại / Phân loại'`. |
+| 2. Thêm 4 checkbox chọn nhiều + ô nhập tự do đồng bộ 2 chiều cho `Từ loại` | `src/core/pos.ts` (mới), `src/components/CardFormModal.tsx`, `tests/pos.test.ts` (mới) | Không cài `@radix-ui/react-checkbox`; dùng native `<input type="checkbox">` + `lucide-react` `Check`. Lưu viết tắt chuẩn (`v.`, `n.`, `adj.`, `adv.`, nối bằng `', '`). |
+| 3. Đổi nhãn, placeholder, dấu `*` & liên kết state của 2 ô chính theo `cardType` | `src/components/CardFormModal.tsx` | Bất biến tuyệt đối: `term` LUÔN là tiếng Anh, `meaningVi` LUÔN là tiếng Việt (chỉ hoán đổi vị trí hiển thị trên form). |
+
+---
+
+### 2. Thiết kế Module thuần `src/core/pos.ts` (tạo mới)
+
+**Ràng buộc kiến trúc**: Pure TypeScript — **tuyệt đối không import React, DOM, `next/*`, hay `node:sqlite`**. Chỉ import `MAX_CELL_LENGTH` (`2000`) từ `./types`. Dùng `Map` / `Set` cho tra cứu khóa không tin cậy (chống prototype pollution). Tách chuỗi tuyến tính `raw.split(/[,;|]/)` (O(n), không ReDoS).
+
+#### 2.1 Kiểu dữ liệu & Hằng số
+- **Thứ tự hiển thị theo đúng yêu cầu người dùng**: `Động từ` → `Danh từ` → `Tính từ` → `Trạng từ`.
+```ts
+import { MAX_CELL_LENGTH } from './types';
+
+export type PosCode = 'v.' | 'n.' | 'adj.' | 'adv.';
+
+export interface PosOption {
+  readonly code: PosCode;
+  readonly labelVi: string;
+}
+
+export const POS_OPTIONS: ReadonlyArray<PosOption> = [
+  { code: 'v.', labelVi: 'Động từ' },
+  { code: 'n.', labelVi: 'Danh từ' },
+  { code: 'adj.', labelVi: 'Tính từ' },
+  { code: 'adv.', labelVi: 'Trạng từ' },
+];
+```
+- **Bảng alias tra cứu (`Map<string, PosCode>`)** — khớp **chính xác toàn token** sau chuẩn hóa `NFC` + `trim()` + gộp khoảng trắng + `toLowerCase()`:
+  - `'v.'`: `'v'`, `'v.'`, `'verb'`, `'động từ'`
+  - `'n.'`: `'n'`, `'n.'`, `'noun'`, `'danh từ'`
+  - `'adj.'`: `'adj'`, `'adj.'`, `'adjective'`, `'tính từ'`
+  - `'adv.'`: `'adv'`, `'adv.'`, `'adverb'`, `'trạng từ'`
+- **Lựa chọn bảo thủ cho dấu phân cách**: chỉ tách bằng `,`, `;`, `|` (không tách `/`), nên các nhãn ghép tùy chỉnh như `'n. phr.'`, `'v.t.'`, `'n./v.'`, `'phenomenon'`, `'abbr.'`, `'law'`, `'unit'` được giữ nguyên văn và **không** khớp nhầm với `'n.'` hay `'v.'`.
+
+#### 2.2 Hợp đồng hàm thuần
+1. `splitPosTokens(raw: string): string[]`
+   - Trả `[]` nếu rỗng; tách theo `/[,;|]/`, gọi `.normalize('NFC').trim().replace(/\s+/g, ' ')`, bỏ token rỗng; giữ nguyên chữ hoa/thường và dấu chấm bên trong từng token.
+2. `resolvePosCode(token: string): PosCode | null`
+   - Tra `POS_ALIAS_TO_CODE.get(normalizePosKey(token)) ?? null`.
+   - Khớp chính xác nên `'v'` không bao giờ khớp `'adv.'`, `'n'` không bao giờ khớp `'phenomenon'`, `'n. phr.'` trả `null`, `'__proto__'`/`'constructor'`/`'prototype'`/`'toString'` trả `null`.
+3. `parsePosSelection(raw: string): ReadonlySet<PosCode>`
+   - Duyệt `splitPosTokens(raw)`, thêm mọi `resolvePosCode(tok) !== null` vào `Set<PosCode>` và trả về.
+4. `togglePosToken(currentPos: string, code: PosCode, checked: boolean): string`
+   - Hỗ trợ giới hạn `MAX_CELL_LENGTH` (`2000`) trong **mọi** nhánh trả về (không trả chuỗi vượt `2000` ký tự kể cả khi caller truyền chuỗi quá dài).
+   - **Khi `checked === true`**:
+     - Tách `tokens = splitPosTokens(currentPos)`.
+     - Nếu đã có token nào khớp `resolvePosCode(t) === code` (vd `'n.'`, `'noun'`, `'danh từ'`): **idempotent**, trả về `currentPos` (cắt `slice(0, MAX_CELL_LENGTH)` nếu `currentPos.length > MAX_CELL_LENGTH`), tránh sửa đổi ngoài ý muốn khi người dùng đang gõ.
+     - Ngược lại ghép `next = tokens.length > 0 ? \`\${tokens.join(', ')}, \${code}\` : code`. Nếu `next.length > MAX_CELL_LENGTH` → không nối thêm để tránh cắt nát token, trả `currentPos.length <= MAX_CELL_LENGTH ? currentPos : currentPos.slice(0, MAX_CELL_LENGTH)`.
+   - **Khi `checked === false`**:
+     - Tách `tokens = splitPosTokens(currentPos)` và lọc bỏ **mọi** token có `resolvePosCode(t) === code` (xóa cả mã chuẩn lẫn toàn bộ alias/bản trùng của từ loại đó, giữ nguyên các token khác và token tùy chỉnh theo đúng thứ tự cũ).
+     - Nếu `filtered.length === tokens.length` (không có gì để xóa): idempotent, trả `currentPos.length <= MAX_CELL_LENGTH ? currentPos : currentPos.slice(0, MAX_CELL_LENGTH)` (không tự đổi dấu `;` thành `,`).
+     - Ngược lại trả `filtered.length === 0 ? '' : filtered.join(', ').slice(0, MAX_CELL_LENGTH)`.
+
+---
+
+### 3. Đặc tả Thay đổi Chi tiết
+
+#### 3.1 Dọn nhãn `Từ loại` (`types.ts`, `validation.ts`)
+- **`src/core/types.ts:347`**:
+  `{ key: 'pos', labelVi: 'Từ loại / Phân loại', required: false, exportHeader: 'Từ loại' }`
+  → `{ key: 'pos', labelVi: 'Từ loại', required: false, exportHeader: 'Từ loại' }`.
+- **`src/core/validation.ts:289`** (`validateCardCreate`):
+  `const pos = readOptionalTextField(raw, 'pos', 'Từ loại / Phân loại');`
+  → `const pos = readOptionalTextField(raw, 'pos', 'Từ loại');`.
+- **`src/core/validation.ts:380`** (`validateCardUpdate`):
+  `['pos', 'Từ loại / Phân loại'],`
+  → `['pos', 'Từ loại'],`.
+
+#### 3.2 `src/components/CardFormModal.tsx`
+
+##### A. Hoán đổi 2 ô nhập chính theo `cardType` (Slot 1 & Slot 2)
+Đặt `const isReverse = cardType === 'reverse';`.
+
+| Chế độ (`cardType`) | Slot 1 (ô trên — **giữ dấu `*`**) | Slot 2 (ô dưới — **KHÔNG dấu `*`**) |
+|---------------------|-----------------------------------|-------------------------------------|
+| `basic` (`Thẻ bình thường`) / `typed` (`Nhập chính xác từ`) | Label: **`Tiếng Anh *`** · placeholder: `VD: lift force` · state: **`term`** · `id="card-term"` | Label: **`Tiếng Việt`** · placeholder: `lực nâng khí động` · state: **`meaningVi`** · `id="card-meaning-vi"` |
+| `reverse` (`Thẻ ngược`) | Label: **`Tiếng Việt *`** · placeholder: `lực nâng khí động` · state: **`meaningVi`** · `id="card-meaning-vi"` | Label: **`Tiếng Anh`** · placeholder: `VD: lift force` · state: **`term`** · `id="card-term"` |
+
+- **Cả 2 ô đều giữ `aria-required="true"`** (cả tiếng Anh và tiếng Việt đều bắt buộc trong nghiệp vụ/DB/API, giống mẫu hiện hữu dòng `330–343`).
+- **`<DialogDescription className="sr-only">` (`:182–184`)**: đổi thành `Bộ thẻ, Tiếng Anh và Tiếng Việt là bắt buộc.`.
+- **Gắn `key="card-term"` và `key="card-meaning-vi"`** cho 2 block field (hoặc tách 2 biến JSX `englishField` / `vietnameseField`) để khi đổi `cardType`, DOM `id`/`aria-*`/bộ gõ IME tiếng Việt không bao giờ lẫn sang ô kia.
+- **Bảo toàn dữ liệu & trường hợp biên**:
+  - `term` luôn lưu tiếng Anh, `meaningVi` luôn lưu tiếng Việt.
+  - Gõ xong rồi chuyển `basic` ↔ `reverse` ↔ `typed`: giá trị di chuyển cùng ô mang đúng ngôn ngữ (không bị xóa, không bị tráo trong DB), đảm bảo `autoCreateMissingTypes`, `StudySession`, và phát âm TTS hoạt động chính xác 100%.
+  - Chỉnh sửa thẻ `reverse` có sẵn (`editingCard.cardType === 'reverse'`): `useEffect` (`:96–105`) nạp `term` vào `Tiếng Anh` (Slot 2) và `meaningVi` vào `Tiếng Việt *` (Slot 1).
+- **Thứ tự kiểm tra & thông báo lỗi trong `handleSubmit` (`:128–146`)**:
+  1. `!deckId` → `errorField = 'deck'`, `'Vui lòng chọn bộ thẻ đích.'`
+  2. Nếu `!isReverse` (Slot 1 = `term`, Slot 2 = `meaningVi`):
+     - `!cleanTerm` → `errorField = 'term'`, `'Vui lòng nhập tiếng Anh.'`
+     - `!cleanMeaning` → `errorField = 'meaningVi'`, `'Vui lòng nhập tiếng Việt.'`
+  3. Nếu `isReverse` (Slot 1 = `meaningVi`, Slot 2 = `term`):
+     - `!cleanMeaning` → `errorField = 'meaningVi'`, `'Vui lòng nhập tiếng Việt.'`
+     - `!cleanTerm` → `errorField = 'term'`, `'Vui lòng nhập tiếng Anh.'`
+  - `errorField` gắn trực tiếp vào field thiếu (`'term'` hoặc `'meaningVi'`), nên dù đổi `cardType` sau khi submit lỗi thì `aria-invalid` và `aria-describedby="card-form-error"` vẫn bám đúng ô đang trống.
+  - `onChange` của mỗi ô xóa lỗi nếu `errorField` khớp ô đó.
+
+##### B. Bố cục Editorial Scholarly Studio (responsive `375px` → `1440px`)
+Để **không** nhồi `Từ loại` vào `grid-cols-2` cạnh `Phiên âm` (chỉ `~115px`/ô trên `375px`) và **luôn đặt `Phiên âm` sát `Tiếng Anh`**:
+
+- Hàng `Bộ thẻ *` (`sm:col-span-2`)
+- Hàng `Loại thẻ *` (`sm:col-span-2`, `grid-cols-1 sm:grid-cols-3`)
+- Hàng `Tự động tạo 2 loại thẻ còn lại chưa có` (`sm:col-span-2`, chỉ khi `!editingCard`)
+- **Khi `!isReverse` (`basic` / `typed`)**:
+  - `Tiếng Anh *` (`sm:col-span-1`) | `Phiên âm` (`sm:col-span-1`) *(trên `375px` xếp dọc full-width)*
+  - `Tiếng Việt` (`sm:col-span-2`)
+- **Khi `isReverse` (`reverse`)**:
+  - `Tiếng Việt *` (`sm:col-span-2`)
+  - `Tiếng Anh` (`sm:col-span-1`) | `Phiên âm` (`sm:col-span-1`) *(trên `375px` xếp dọc full-width)*
+- **Hàng `Từ loại` (`sm:col-span-2`)** — `<fieldset className="min-w-0 space-y-2 sm:col-span-2">`:
+  - `<legend className="text-xs font-medium leading-none text-ink">Từ loại</legend>` *(đồng bộ typography của `Label`)*
+  - Lưới 4 checkbox: `grid grid-cols-2 gap-2 sm:grid-cols-4`
+    - Chiều rộng khả dụng thực tế trong `DialogContent` (`w-[calc(100vw-2rem)] max-w-2xl p-6`, `src/components/ui/dialog.tsx:36`):
+      - Mobile `375px`: `375 - 32 - 48 - 2 = 293px` → `2` cột `gap-2`: **`142.5px`/chip** (`120.5px` ruột sau `px-2.5` + viền; `16px` ô vuông + `8px` gap + chữ `~58px` = thừa `~38px`, **0 tràn ngang, 0 xuống dòng**).
+      - Desktop `sm+` (`max-w-2xl`): `622px` → `4` cột `gap-2`: **`149.5px`/chip** (hiển thị gọn cả nhãn tiếng Việt + mã ngắn `v.`/`n.`/`adj.`/`adv.` ẩn trên mobile qua `hidden sm:inline`).
+  - Ô nhập tự do ngay bên dưới:
+    - `<Label htmlFor="card-pos" className="sr-only">Từ loại khác (tùy chọn)</Label>`
+    - `<Input id="card-pos" value={pos} onChange={(e) => setPos(e.target.value)} placeholder="Khác: abbr., law, phr." maxLength={MAX_CELL_LENGTH} aria-describedby="card-pos-hint" />`
+    - `<p id="card-pos-hint" className="text-[11px] text-muted">Chọn nhanh ở trên hoặc nhập thêm (ngăn cách bằng dấu phẩy, lưu dạng v., n., adj., adv.).</p>`
+    - **Đồng bộ 2 chiều không nuốt ký tự khi gõ**: state `pos` giữ nguyên chuỗi thô người dùng đang gõ (không reformat `onChange` nên dấu `,`, `.`, khoảng trắng cuối câu không bao giờ bị nuốt); `const selectedPosCodes = parsePosSelection(pos)` chỉ suy ra trạng thái `checked` của 4 checkbox; bấm checkbox gọi `setPos((prev) => togglePosToken(prev, opt.code, e.target.checked))`. Khi submit vẫn gửi `pos.trim()`.
+- Các hàng còn lại giữ nguyên: `Cụm từ đi kèm / Thuật ngữ liên quan`, `Đồng nghĩa` | `Trái nghĩa`, `Thẻ phân loại`, `Tạm ẩn thẻ khi ôn tập`.
+
+##### C. Thiết kế Native Checkbox Accessibility & Kiểm chứng Tương phản WCAG
+- Dùng `peer sr-only` cho `<input type="checkbox" id={`card-pos-${slug}`} />` (slug sạch không dấu chấm: `card-pos-v`, `card-pos-n`, `card-pos-adj`, `card-pos-adv`) để `Space`/`Tab`/screen reader hoạt động chuẩn native HTML mà không cài `@radix-ui/react-checkbox`.
+- Ô vuông thị giác là anh em ngay sau `<input>` bên trong `<label>` (`aria-hidden="true"`), hiện icon `<Check className="h-3 w-3" aria-hidden="true" />` từ `lucide-react` khi `checked`, và gắn `peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring` để focus ring hiển thị sắc nét khi nhấn `Tab`.
+- Style chip: `checked ? 'border-accent bg-accent-soft text-accent font-medium' : 'border-line bg-surface text-ink hover:border-accent/40 hover:bg-subtle/50'` (đồng bộ hoàn toàn `RadioGroup` của `Loại thẻ *` ở `:241–247`).
+- Style ô vuông: `checked ? 'border-accent bg-accent text-accent-contrast' : 'border-muted bg-surface'`.
+
+**Bảng kiểm chứng độ tương phản WCAG (`src/app/globals.css`)**:
+
+| Cặp màu | Light | Dark | Yêu cầu | Kết quả |
+|---------|------:|-----:|---------|---------|
+| Viền ô checkbox chưa chọn (`border-muted` vs `surface`) | **`6.89:1`** | **`6.42:1`** | `≥ 3:1` (1.4.11) | PASS |
+| Viền ô checkbox chưa chọn trên hover (`border-muted` vs `subtle`) | **`5.85:1`** | **`5.61:1`** | `≥ 3:1` (1.4.11) | PASS |
+| Chữ chip chưa chọn (`text-ink` vs `surface`) | **`16.91:1`** | **`15.02:1`** | `≥ 4.5:1` (AA) | PASS |
+| Nền ô checkbox đã chọn (`bg-accent` vs `surface` / `accentSoft`) | **`11.50:1` / `10.04:1`** | **`7.30:1` / `6.24:1`** | `≥ 3:1` (1.4.11) | PASS |
+| Dấu `Check` đã chọn (`accent-contrast` vs `accent`) | **`11.50:1`** | **`8.21:1`** | `≥ 3:1` (1.4.11) | PASS |
+| Chữ chip đã chọn (`text-accent` vs `accentSoft`) | **`10.04:1`** | **`6.24:1`** | `≥ 4.5:1` (AA) | PASS |
+| Mã ngắn `v.`/`n.`/`adj.`/`adv.` (`text-muted` vs `surface` / `accentSoft`) | **`6.89:1` / `6.01:1`** | **`6.42:1` / `5.49:1`** | `≥ 4.5:1` (AA) | PASS |
+
+---
+
+### 4. Ngoài phạm vi / Cố ý giữ nguyên (Out of Scope)
+
+- **`src/core/types.ts:345`**: giữ nguyên `{ key: 'term', labelVi: 'Thuật ngữ / Cụm từ *', required: true, exportHeader: 'Thuật ngữ' }` vì `ImportWizard` (`:519`) dùng mảng này cho dropdown ánh xạ cột Excel.
+- **`src/core/validation.ts:281` & `:355–374`**: giữ nguyên `'Vui lòng nhập thuật ngữ / cụm từ.'` / `'Từ vựng không được để trống.'` (thông báo phía server/API chung, không gắn `cardType`).
+- **`src/components/ImportWizard.tsx:500`**: giữ nguyên `'Từ vựng / Cụm từ'` trong hướng dẫn ánh xạ cột.
+- **`src/core/excel.ts`**: không đổi (`exportHeader` của `pos` đã là `'Từ loại'`, `HEADER_RULES`, `mergeCardContent`, `planImportCommit` lưu nguyên chuỗi `pos` nên tương thích sẵn với `'n., v.'`).
+- **`scripts/generate-sample-xlsx.mjs`, `scripts/generate-template-xlsx.mjs`, `public/*.xlsx`**: không đổi (dòng `28` của `generate-template-xlsx.mjs` đã ghi `'Từ loại'` và gợi ý `'n., v., adj., adv., abbr., law, phenomenon, unit.'`).
+- **`src/components/StudySession.tsx:930`** & **`src/components/CardBrowser.tsx:705`**: không đổi (đã render nguyên chuỗi `card.pos` dạng badge/italic).
+- **`src/server/*`**, **`supabase/*`**, **`package.json`**, **`AGENTS.md`**: không đổi.
+- **Các file test hiện hữu**: đã quét toàn bộ `tests/` — không có assertion nào tham chiếu `'Từ loại / Phân loại'` hay `'Thuật ngữ / Cụm từ'`, nên không cần sửa test cũ.
+
+---
+
+### 5. Ma trận Kiểm thử
+
+| ID | File / Loại | Kịch bản kiểm chứng | Kỳ vọng chính xác |
+|----|-------------|---------------------|-------------------|
+| `POS-01` | `tests/pos.test.ts` | `POS_OPTIONS` | Đúng 4 mục theo thứ tự: `v.` (`Động từ`), `n.` (`Danh từ`), `adj.` (`Tính từ`), `adv.` (`Trạng từ`) |
+| `POS-02` | `tests/pos.test.ts` | `resolvePosCode` & alias Unicode | Khớp chính xác `'v'`, `'V.'`, `'verb'`, `'động từ'`, `'động từ'.normalize('NFD')` → `'v.'`; tương tự `n.`, `adj.`, `adv.` |
+| `POS-03` | `tests/pos.test.ts` | Chống khớp nhầm & prototype pollution | `'adv.'` → `'adv.'` (KHÔNG phải `'v.'`); `'phenomenon'`, `'n. phr.'`, `'v.t.'`, `'n./v.'`, `'abbr.'`, `'law'`, `'__proto__'`, `'constructor'`, `'prototype'`, `'toString'` đều trả `null` |
+| `POS-04` | `tests/pos.test.ts` | `parsePosSelection` đa dấu phân cách | `'n., adj.; Động từ \| adv'` → `Set{'n.', 'adj.', 'v.', 'adv.'}`; `'n. phr., abbr.'` → `Set{}` |
+| `POS-05` | `tests/pos.test.ts` | `togglePosToken` thêm/bỏ nhiều chọn & giữ token tùy chỉnh | `('', 'v.', true)` → `'v.'`; `('v.', 'n.', true)` → `'v., n.'`; `('n., v., abbr.', 'n.', false)` → `'v., abbr.'`; `('n., ', 'v.', true)` → `'n., v.'`; `('n., noun, abbr.', 'n.', false)` → `'abbr.'` |
+| `POS-06` | `tests/pos.test.ts` | Idempotency & không định dạng lại vô cớ | `('noun', 'n.', true)` → `'noun'`; `('abbr.; law', 'v.', false)` → `'abbr.; law'`; `('n.', 'n.', false)` → `''` |
+| `POS-07` | `tests/pos.test.ts` | Giới hạn `MAX_CELL_LENGTH` (`2000`) | `('a'.repeat(1998), 'v.', true)` không nối vượt `2000` và không cắt hỏng chuỗi; input `2010` ký tự bị kẹp `<= 2000` ở mọi nhánh |
+| `MAN-POS-01` | UI thủ công (`375px` & `1440px`, Sáng/Tối) | `CardFormModal`: kiểm tra nhãn `Từ loại`, 4 checkbox + gõ tay `"n., phr."`, gõ dấu `, ` cuối câu, tick/untick | Nhãn sạch `'Từ loại'`; gõ không bị nuốt dấu `,`/`.`/space; `'n. phr.'` không bật nhầm `Danh từ`; `'n., v.'` bật đúng 2 ô; 0 tràn ngang `375px`; `Tab`/`Space` có focus ring rõ |
+| `MAN-POS-02` | UI thủ công | Đổi `cardType` `basic` ↔ `reverse` ↔ `typed` khi đã nhập dữ liệu & khi mở sửa thẻ `reverse` có sẵn | `basic`/`typed`: Slot 1 = `Tiếng Anh *` + `Phiên âm`, Slot 2 = `Tiếng Việt`; `reverse`: Slot 1 = `Tiếng Việt *`, Slot 2 = `Tiếng Anh` + `Phiên âm`. Dữ liệu giữ nguyên đúng ngôn ngữ; submit trống Slot 1 báo lỗi Slot 1 trước (`'Vui lòng nhập tiếng Anh.'` hoặc `'Vui lòng nhập tiếng Việt.'`); `autoCreateMissingTypes` tạo thẻ anh em không bị tráo Anh–Việt |
+
+---
+
+### 6. Danh mục File & Thứ tự Triển khai cho `coder`
+
+| Trạng thái | File | Nội dung |
+|------------|------|----------|
+| Tạo mới | `src/core/pos.ts` | `POS_OPTIONS`, `splitPosTokens`, `resolvePosCode`, `parsePosSelection`, `togglePosToken` |
+| Tạo mới | `tests/pos.test.ts` | Bộ unit test `POS-01`..`POS-07` |
+| Sửa | `src/core/types.ts` | Đổi `CARD_FIELD_META` (`pos`, dòng `347`) → `labelVi: 'Từ loại'` |
+| Sửa | `src/core/validation.ts` | Đổi `'Từ loại / Phân loại'` → `'Từ loại'` ở dòng `289` và `380` |
+| Sửa | `src/components/CardFormModal.tsx` | Đổi nhãn `Từ loại` + 4 checkbox native synced 2 chiều với `#card-pos`; đảo nhãn/placeholder/binding/`errorField` order của `Tiếng Anh` & `Tiếng Việt` theo `cardType`; ghép `Phiên âm` luôn sát `Tiếng Anh`; cập nhật `<DialogDescription>` |
+
+*(Tổng: 2 file tạo mới, 3 file chỉnh sửa; 0 package mới; 0 migration DB.)*
+
+**Chuỗi cổng bắt buộc (`AGENTS.md` §7)**: `coder` hoàn tất → `npm run typecheck`, `npm test`, `npm run build` đều exit code `0` → `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer`.

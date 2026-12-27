@@ -1030,3 +1030,93 @@
 | `R1N-06` (Các block `BEGIN:nextjs-agent-rules` / `BEGIN:nextjs-agent-upgrade` và quy trình cổng §7–§9 trong `AGENTS.md`) | Chủ đích giữ nguyên | Quy tắc khung Next.js và quy trình kiểm soát chất lượng bắt buộc của dự án (chỉ cập nhật bỏ `` `math.ts`, `` ở dòng `155`). | `docs/PLAN.md` §2E, §5 |
 | `R1N-07` (`.gitignore`, `.agents/`, `.gitattributes` và phần code đã duyệt của tính năng `Tự động tạo 2 loại thẻ còn lại chưa có`) | Ngoài phạm vi | Đã tồn tại trong working tree trước đợt xóa `definitionEn`/KaTeX; không đánh giá lại trong vòng này. | Phạm vi task từ caller |
 | `R1N-08` (Kiểm chứng trực quan trên trình duyệt thực `375px`/`1440px` Sáng/Tối sau khi bỏ `definitionEn`, và thực thi trực tiếp `20261227020000_drop_definition_en.sql` trên instance Postgres sống) | Hoãn (giới hạn môi trường CLI) | Môi trường CLI của `reviewer-1` không chạy headless browser hay Postgres sống; JSX layout, 5 RPC SQL, 6 block INSERT 24 cột, `revoke`/`grant` và file `.xlsx` đã được kiểm chứng tĩnh/programmatic đầy đủ. | `AGENTS.md` §1 & giới hạn môi trường CLI |
+
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-27 (Cải tiến `CardFormModal`: nhãn `Từ loại`, multi-select checkbox & đảo cặp `Tiếng Anh` / `Tiếng Việt`)
+
+- **Ngày thực hiện**: 2026-12-27 (kiểm tra `git diff`, file mới `src/core/pos.ts`, `tests/pos.test.ts`, các dòng sửa trong `src/core/types.ts`, `src/core/validation.ts`, `src/components/CardFormModal.tsx`, đối chiếu `src/components/ui/label.tsx`, `src/components/ui/dialog.tsx`, `src/components/ImportWizard.tsx`, `src/core/excel.ts`, `src/core/card-variants.ts`, `src/app/globals.css`, `docs/PLAN.md` dòng `2261–2455`, và `AGENTS.md`)
+- **Phạm vi**: Delta cải tiến `CardFormModal` & chuẩn hóa nhãn `Từ loại` (`src/core/pos.ts`, `tests/pos.test.ts`, `src/core/types.ts`, `src/core/validation.ts`, `src/components/CardFormModal.tsx`). *(Các file ngoài phạm vi như `.gitignore`, `.agents/`, `.gitattributes`, `src/core/excel.ts`, `src/server/*`, `scripts/*`, `public/*.xlsx`, `supabase/*` không được mở lại.)*
+- **ID prefix mới**: `R1O-*` *(tiếp nối `R1K-*`, `R1L-*`, `R1M-*`, `R1N-*`)*
+- **Phán quyết (Verdict)**: **`REQUEST_CHANGES`** *(3 phát hiện `P3` nhỏ, nằm gọn trong phạm vi task — cần sửa & kiểm chứng lại trước khi chuyển `reviewer-2` theo `AGENTS.md` §7)*
+- **Thống kê phát hiện cần hành động**: **P0: 0** · **P1: 0** · **P2: 0** · **P3: 3** (Tổng: 3 mục cần hành động)
+- **Mục chủ đích giữ nguyên / hoãn / ngoài phạm vi**: 8 mục (`R1O-04`..`R1O-11`) — ghi rõ ở mục 3.
+
+### 1. Kết quả kiểm chứng
+
+| Kiểm tra | Trạng thái | Ghi chú thực tế |
+|----------|------------|-----------------|
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (exit 0)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`). |
+| `npm test` (`vitest run`) | **PASS (exit 0)** | **16/16 test files, 139/139 tests passed** (`1.34s`), gồm `tests/pos.test.ts` (**8/8** tests). |
+| `npm run build` / artifact CSS | *Không chạy lại `next build` bởi `reviewer-1`* | Đã kiểm tra trực tiếp artifact build sẵn `.next/static/chunks/2tia_433b653l.css` (timestamp `23:49:20`, sau `CardFormModal.tsx` `23:49:07`): xác nhận Tailwind v4 xuất đầy đủ `:is(:where(.peer):focus-visible~.peer-focus-visible\:outline-2)`, `outline-offset-2`, `outline-ring` (`var(--focus-ring)`) và `--tw-outline-style: solid`. |
+| Độ thuần `src/core/pos.ts` & phụ thuộc vòng | **PASS** | Chỉ import `MAX_CELL_LENGTH` từ `./types` (`src/core/types.ts` không import module nào); 0 import React, DOM, `next/*`, `node:sqlite`. Dùng `Map`/`Set`, tách chuỗi tuyến tính `/[,;|]/` (O(n), không ReDoS). |
+| Trường hợp biên `src/core/pos.ts` | **PASS** | Đã rà từng dòng `POS_ALIAS_TO_CODE` (`:17-34`), `normalizePosKey` (`:36-38`), `clampToMaxCellLength` (`:40-42`), `splitPosTokens` (`:48-58`), `resolvePosCode` (`:64-66`), `parsePosSelection` (`:71-80`), `togglePosToken` (`:86-108`). Khớp exact NFC + trim + gộp whitespace + `toLowerCase()` (locale-independent); `'adv.'` → `'adv.'` (không nhầm `'v.'`); `'phenomenon'`, `'n. phr.'`, `'v.t.'`, `'n./v.'`, `'__proto__'`, `'constructor'`, `'prototype'`, `'toString'` → `null`; dấu `,`/`;`/`|` (giữ nguyên `/`); khử alias trùng khi bỏ chọn; idempotent khi no-op; giữ thứ tự token; chặn `MAX_CELL_LENGTH` (`2000`) trên mọi nhánh. |
+| Bất biến dữ liệu `CardFormModal.tsx` (`term` = Anh, `meaningVi` = Việt) | **PASS** | `englishField` (`:202-224`, `key="card-term"`) luôn gắn `term`/`#card-term`; `vietnameseField` (`:240-261`, `key="card-meaning-vi"`) luôn gắn `meaningVi`/`#card-meaning-vi`; `ipaField` (`:226-238`, `key="card-ipa"`) luôn đi cạnh `englishField`. Render mảng có key ổn định (`:367-369`): `reverse` → `[vietnameseField, englishField, ipaField]`, `basic`/`typed` → `[englishField, ipaField, vietnameseField]`. Cả tạo mới lẫn sửa thẻ `reverse` có sẵn (`:103-115`) giữ đúng ngôn ngữ. |
+| Thứ tự kiểm tra, `*`, `aria-invalid`, `aria-describedby` | **PASS** | `*` chỉ ở Slot 1 (`Tiếng Anh *` cho `basic`/`typed`, `Tiếng Việt *` cho `reverse`); cả 2 ô giữ `aria-required="true"` và `<DialogDescription className="sr-only">` (`:265`). `handleSubmit` (`:145-167`) kiểm tra `deckId` → Slot 1 → Slot 2 với thông báo `'Vui lòng nhập tiếng Anh.'` / `'Vui lòng nhập tiếng Việt.'`. `errorField` gắn trực tiếp vào `'term'` hoặc `'meaningVi'` nên đổi `cardType` sau lỗi vẫn bám đúng ô trống. |
+| `<legend>` vs `<Label>`, `#card-pos` & `#card-pos-hint` | **PASS** *(kèm ghi chú `R1O-02`)* | `<legend className="mb-2 text-xs font-medium leading-none text-ink">Từ loại</legend>` (`:372`) khớp hoàn toàn typography của `src/components/ui/label.tsx:14` (`text-xs font-medium leading-none text-ink`). `#card-pos` (`:424-431`) liên kết đúng `aria-describedby="card-pos-hint"` với `<p id="card-pos-hint">` (`:432-434`), nội dung rõ ràng dễ hiểu. |
+| `<fieldset>`, checkbox DOM, `e.target.checked` | **PASS** *(kèm ghi chú `R1O-01`)* | `POS_INPUT_IDS` (`:32-37`) đủ 4 mã, ID sạch không dấu chấm. `<input type="checkbox" className="peer sr-only">` (`:390-398`) chụp `const nextChecked = e.target.checked;` trước `setPos((prev) => ...)`, an toàn với batched updater React 19. Ô vuông kế cận (`aria-hidden="true"`, `:402`) nhận focus ring `peer-focus-visible`. |
+| `autoCreateMissingTypes` khi `cardType === 'reverse'` | **PASS** | `getSiblingCardTypes('reverse')` (`src/core/card-variants.ts:12-14`) trả `['basic', 'typed']` → subtitle (`:349-352`) hiển thị chính xác `'Tự tạo thêm Thẻ bình thường và Nhập chính xác từ nếu thuật ngữ chưa có trong bộ thẻ.'`; dữ liệu `term`/`meaningVi` không bị tráo nên tạo thẻ anh em chính xác. |
+| Tương thích `types.ts`, `validation.ts`, `ImportWizard`, `excel.ts`, `tests/` | **PASS** | `CARD_FIELD_META` (`src/core/types.ts:347`) đổi `labelVi: 'Từ loại'`, giữ nguyên `key: 'pos'` và `exportHeader: 'Từ loại'`. `src/core/validation.ts:289,380` đổi `'Từ loại'`. `ImportWizard.tsx:519` đọc `field.labelVi` (`'Từ loại'`), `excel.ts:813,817` đọc `field.exportHeader`/`field.key`, `validation.ts:63` đọc `field.key`. Không còn chuỗi `'Từ loại / Phân loại'` nào trong `src/`, `tests/`, `scripts/`. |
+| Độ tương phản WCAG | **PASS** | Tính lại toàn bộ cặp màu trong `src/app/globals.css`: `border-muted` vs `surface` (`6.89:1` L / `6.42:1` D), `border-muted` vs `subtle/50` (`6.33:1` L), `text-ink` vs `surface` (`16.91:1` L / `15.02:1` D), `text-accent` vs `accent-soft` (`10.04:1` L / `6.24:1` D), `accent-contrast` vs `accent` (`11.50:1` L / `8.21:1` D), `text-muted` vs `accent-soft` (`6.01:1` L / `5.49:1` D) — đều đạt AA / 1.4.11. |
+| TypeScript strictness, ranh giới RSC/Client, mẫu cấm | **PASS** | `CardFormModal.tsx` có `'use client'` đúng ranh giới; 0 `any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `innerHTML`, `window.confirm` trong các file tạo/sửa. |
+| Đối chiếu `docs/PLAN.md` (`2261–2455`) | **PASS** | Khớp đầy đủ kế hoạch (điểm cộng: `ipaField` cũng có `key="card-ipa"` ổn định nên không phát sinh React key warning). Điểm lệch nhỏ về phép tính độ rộng `640px` ghi tại `R1O-01`. |
+
+### 2. Phát hiện CẦN HÀNH ĐỘNG (Actionable Findings)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (0)
+*Không phát hiện lỗi P1.*
+
+#### P2 — Minor (0)
+*Không phát hiện lỗi P2.*
+
+#### P3 — Suggestion trong phạm vi (3)
+
+##### `R1O-01` — Mã ngắn `adj.`/`adv.` hiện ở `sm:` (`640px`) trước khi `DialogContent` đạt `max-w-2xl` (`704px+`), có nguy cơ cắt chữ `truncate`
+- **Vị trí**: `src/components/CardFormModal.tsx:383,412-415` (so với `src/components/ui/dialog.tsx:36` và `docs/PLAN.md:2378-2380`).
+- **Mô tả**: `docs/PLAN.md` chỉ tính độ rộng khả dụng tại `375px` và `max-w-2xl` (`672px`), bỏ sót khoảng `640px–~680px`. Ở viewport `640px`:
+  - `DialogContent` có `w-[calc(100vw-2rem)]` = `608px` → trừ `p-6` (`48px`) + viền (`2px`) = `558px`.
+  - Lưới `sm:grid-cols-4 gap-2` (3 gap × `8px` = `24px`) → **`133.5px`/chip**.
+  - Trừ `sm:px-2.5` (`20px`) + viền (`2px`) + ô vuông (`16px`) + `gap-1.5` (`6px`) + `gap-1.5` (`6px`) + mã `adj.`/`adv.` (`4 × ~6.6px ≈ 26.4px`) → chỉ còn **`~57.1px`** cho `opt.labelVi` (`Be Vietnam Pro` `14px`, `font-medium` khi checked: `'Trạng từ'` / `'Động từ'` ước tính `~55–62px`), dễ bị cắt ellipsis (`"Trạn…"`, `"Độn…"`).
+  - Ở `md:` (`768px+`), `DialogContent` chắc chắn đạt đầy đủ `max-w-2xl` (`672px` → `622px` ruột → **`~73.1px`** cho `opt.labelVi`).
+- **Cách khắc phục đề xuất**: Đổi `sm:inline` thành `md:inline` tại `src/components/CardFormModal.tsx:413`:
+  ```tsx
+  <span className="ml-auto hidden shrink-0 font-mono text-[11px] font-normal text-muted md:inline">
+    {opt.code}
+  </span>
+  ```
+
+##### `R1O-02` — Nhãn `sr-only` của `#card-pos` chưa phản ánh đây là ô chứa toàn bộ giá trị từ loại
+- **Vị trí**: `src/components/CardFormModal.tsx:421-423`.
+- **Mô tả**: `<Label htmlFor="card-pos" className="sr-only">Từ loại khác (tùy chọn)</Label>` ngụ ý ô nhập chỉ dành cho từ loại *khác*, trong khi thực tế `#card-pos` đồng bộ 2 chiều và chứa **cả** mã đã tick (`v., n., adj., adv.`) lẫn nhãn tự nhập (`abbr., law`). Trình đọc màn hình khi focus vào ô có thể đọc `"Từ loại khác (tùy chọn), edit text, v."` gây hơi khó hiểu.
+- **Cách khắc phục đề xuất**: Đổi nhãn `sr-only` thành mô tả chính xác hơn (giữ nguyên `placeholder` và `#card-pos-hint`):
+  ```tsx
+  <Label htmlFor="card-pos" className="sr-only">
+    Từ loại đầy đủ hoặc nhập thêm (tùy chọn)
+  </Label>
+  ```
+
+##### `R1O-03` — Bổ sung vài assertion biên nhỏ trong `tests/pos.test.ts`
+- **Vị trí**: `tests/pos.test.ts:62-112`.
+- **Mô tả**: `src/core/pos.ts` không có lỗi logic, nhưng 3 biên nhỏ chưa được kiểm tra trực tiếp:
+  1. `MAX_CELL_LENGTH - 3` khi `checked = true` (off-by-one `+1` vượt giới hạn khi nối `', v.'`).
+  2. Ký tự điều khiển whitespace (`\t`, `\n`, `\u00A0` NBSP) trong `splitPosTokens` / `resolvePosCode`.
+  3. Tính ổn định thứ tự khi **thêm** mã mới vào chuỗi đã trộn token tùy chỉnh và mã chuẩn (`togglePosToken('n., abbr., v.', 'adj.', true)` → `'n., abbr., v., adj.'`).
+- **Cách khắc phục đề xuất**: Thêm 3–4 dòng assertion gọn trong `POS-04`, `POS-05` và `POS-07` của `tests/pos.test.ts`.
+
+### 3. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN / NGOÀI PHẠM VI
+
+| Mã ID | Lý do không sửa / hoãn | Nguồn quyết định |
+|-------|------------------------|------------------|
+| `R1O-04` (Slot 2 không có dấu `*` thị giác — `Tiếng Việt` khi `basic`/`typed`, `Tiếng Anh` khi `reverse` — nhưng giữ `aria-required="true"` và validation bắt buộc) | Chủ đích UX để làm nổi bật ô mặt trước theo đúng `cardType` (vẫn bảo đảm accessibility qua `aria-required` và `<DialogDescription className="sr-only">`). | Yêu cầu trực tiếp người dùng; `docs/PLAN.md` §3.2.A (`AGENTS.md` §7) |
+| `R1O-05` (`src/core/types.ts:345` giữ `'Thuật ngữ / Cụm từ *'`; `src/core/validation.ts:281,355–374` giữ `'Vui lòng nhập thuật ngữ / cụm từ.'` / `'Từ vựng không được để trống.'`; `src/components/ImportWizard.tsx:500` giữ `'Từ vựng / Cụm từ'`) | Chuỗi ánh xạ cột Excel và thông báo API/server dùng chung, không gắn `cardType`. | `docs/PLAN.md` §4 |
+| `R1O-06` (`CardFormModal.tsx:446,457,468` còn `maxLength={2000}` cứng ở 3 ô chưa chạm; `:39-41` lặp `CARD_TYPE_LABEL_MAP` như `R1M-04`; `:303` giữ `text-sm` của `Loại thẻ *` trong khi `<legend>` khớp `<Label>` `text-xs`) | Code có sẵn ngoài phạm vi diff; giữ diff tối giản (YAGNI). | `R1M-04` & phạm vi task |
+| `R1O-07` (`togglePosToken` trả `clamped` không hiện cảnh báo inline khi `#card-pos` đã đầy gần `MAX_CELL_LENGTH = 2000` ký tự) | Biên không xảy ra trong nhập liệu thực tế (không có từ loại dài ~2.000 ký tự); tránh cắt nát token an toàn hơn. | `docs/PLAN.md` §2.2 |
+| `R1O-08` (`CardFormModal.tsx:180` gửi `pos: pos.trim()`, không tự cắt dấu phẩy cuối như `'n.,'`) | Giữ nhất quán hành vi nhập tự do hiện hữu với `validation.ts:289` (`cleanText`); `parsePosSelection` bỏ qua token rỗng an toàn khi sửa lại thẻ. | `docs/PLAN.md` §3.2.B |
+| `R1O-09` (`CardFormModal.tsx:413-415` không gắn `aria-hidden="true"` cho `{opt.code}`) | Trên `>= 768px`, trình đọc màn hình đọc `"Động từ v."` vẫn tự nhiên và hữu ích cho người học song ngữ. | `docs/PLAN.md` §3.2.C / minimal diff |
+| `R1O-10` (Kiểm thử UI trình duyệt thực `MAN-POS-01`, `MAN-POS-02` ở `375px`/`640px`/`1440px`, Sáng/Tối, bộ gõ IME tiếng Việt, bàn phím `Tab`/`Space`, screen reader) | Hoãn do môi trường CLI không có headless browser và dự án chủ đích không cài jsdom/Testing Library. | `AGENTS.md` §1 & `docs/PLAN.md` §5 |
+| `R1O-11` (Các tệp ngoài phạm vi trong working tree: `.gitignore`, `.agents/`, `.gitattributes`, `src/core/excel.ts`, `src/server/*`, `scripts/*`, `public/*.xlsx`, `supabase/*`) | Tồn tại sẵn hoặc được loại khỏi phạm vi task. | `docs/PLAN.md` §1, §4 & phạm vi từ caller |
