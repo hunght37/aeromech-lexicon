@@ -135,6 +135,8 @@ describe('Supabase config & mapper helpers', () => {
         accent: 'en-US',
         theme: 'dark',
         defaultStudyMode: 'reverse',
+        autoPlayAudio: true,
+        speechRate: 1.2,
       },
     };
 
@@ -199,6 +201,22 @@ describe('Supabase config & mapper helpers', () => {
     );
     expect(isAuthRequiredError(unauth)).toBe(true);
 
+    const missingDeck = mapSupabaseError(
+      { code: 'P0002', message: 'Target deck not found' },
+      'fallback',
+    );
+    expect(missingDeck).toBeInstanceOf(RepositoryError);
+    expect((missingDeck as RepositoryError).status).toBe(404);
+    expect(missingDeck.message).toBe('Không tìm thấy bộ thẻ đích.');
+
+    const invalidInput = mapSupabaseError(
+      { code: '22P02', message: 'invalid input syntax for type uuid' },
+      'fallback',
+    );
+    expect(invalidInput).toBeInstanceOf(RepositoryError);
+    expect((invalidInput as RepositoryError).status).toBe(400);
+    expect(invalidInput.message).toBe('Dữ liệu gửi lên không hợp lệ.');
+
     const unknown = mapSupabaseError(
       { code: 'XX000', message: 'internal postgres secret path /var/lib/pg' },
       'Không thể tải dữ liệu.',
@@ -236,5 +254,18 @@ describe('Supabase config & mapper helpers', () => {
     expect(mapPgCardRow({ id: 'card-2', deck_id: 'deck-1', card_type: 'invalid' }).cardType).toBe('basic');
     expect(mapPgSettingsRow({ default_study_mode: 'cloze' }).defaultStudyMode).toBe('standard');
     expect(mapPgSettingsRow({ default_study_mode: 'reverse' }).defaultStudyMode).toBe('reverse');
+  });
+
+  it('SUP-01: maps auto_play_audio and speech_rate safely in mapPgSettingsRow', () => {
+    expect(mapPgSettingsRow({}).autoPlayAudio).toBe(false);
+    expect(mapPgSettingsRow({}).speechRate).toBe(1);
+    expect(mapPgSettingsRow({ auto_play_audio: true, speech_rate: 0.8 }).autoPlayAudio).toBe(true);
+    expect(mapPgSettingsRow({ auto_play_audio: true, speech_rate: 0.8 }).speechRate).toBe(0.8);
+    expect(mapPgSettingsRow({ auto_play_audio: 1, speech_rate: '1.2' }).autoPlayAudio).toBe(true);
+    expect(mapPgSettingsRow({ auto_play_audio: 1, speech_rate: '1.2' }).speechRate).toBe(1.2);
+    expect(mapPgSettingsRow({ auto_play_audio: false, speech_rate: 1 }).autoPlayAudio).toBe(false);
+    expect(mapPgSettingsRow({ auto_play_audio: false, speech_rate: 1 }).speechRate).toBe(1);
+    expect(mapPgSettingsRow({ auto_play_audio: 'yes', speech_rate: 2.0 }).autoPlayAudio).toBe(false);
+    expect(mapPgSettingsRow({ auto_play_audio: 'yes', speech_rate: 2.0 }).speechRate).toBe(1);
   });
 });

@@ -916,3 +916,91 @@ Một lượt vá rất nhỏ (~10 dòng) trong `src/components/StudySession.tsx
 | `R2I-05` *(mới ghi nhận)* — `StudyInsights.tsx:64-105` phân đoạn rất nhỏ (vd: `1/500 = 0.2%`) hiển thị `0.41px–0.60px` không có `min-width` | P3 | Vạch phân cách đã được ẩn (`< 2u`) nên không che lấp đoạn nhỏ; số liệu chính xác luôn nằm ngay ở bảng chú thích bên dưới. Đặt `min-width` giả tạo sẽ làm sai lệch tỷ lệ trực quan của các nhóm lân cận. | Đánh đổi trực quan / độ chính xác tỷ lệ |
 | `R2I-06` *(mới ghi nhận)* — hành vi có sẵn khi gửi `{ deckId: 'deck-A', logId: 'log-in-deck-B' }` (lookup bỏ qua `deckId`, chỉ lọc `latestUndo` sau đó), `onBlur` vs `togglePinDay` trên mobile (giống `R2H-04`), và `FORECAST_LABEL_OFFSETS` cố định `{0,3,7,10,14}` | P3 | Các ca `deckId: 'all'` và `{}` đã khớp 100% giữa SQLite và Supabase RPC; `FORECAST_DAYS` cố định `14` trong ứng dụng. | Có sẵn / YAGNI |
 | `R2I-07` *(mới ghi nhận)* — ở tablet dọc `768px` (`< lg`), cột biểu đồ `StudyInsights` trải rộng `678px` (`1.883×`) khiến nhãn trục X `fontSize={10}` phóng to thành `18.8px` (lớn hơn `h2` `14px` và `h3` `12px`) | P3 | Không gây lỗi chức năng, tràn ngang hay va chạm; có thể cân nhắc `max-w-xl` hoặc chuyển lưới `md:` ở đợt tinh chỉnh bố cục tablet sau. | Ngoài phạm vi tối thiểu / UX polish tùy chọn |
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-27 (Giai đoạn 2B)
+
+- **Ngày thực hiện**: 2026-12-27 (kiểm chứng đối kháng độc lập toàn bộ **21 file thay đổi/tạo mới** của **Giai đoạn 2B** trong `git status --short`: 15 file `src/` sửa, 4 file `tests/` sửa, 2 file mới `src/app/api/cards/bulk/route.ts` và `supabase/migrations/20261227000000_add_speech_and_bulk_rpc.sql`, đối chiếu `AGENTS.md`, `docs/PLAN.md` và `docs/REVIEW_ROUND_1.md` mục `R1J-01`..`R1J-11`).
+- **Phán quyết (Verdict)**: **`CHANGES_REQUESTED`** *(**0 P0 · 0 P1 · 1 P2 · 2 P3 cần hành động** — sửa gọn `R2J-01`..`R2J-03` và chạy lại `npm run typecheck`, `npm test`, `npm run build` exit code `0` trước khi chuyển sang cổng `security-auditor`)*
+- **Thống kê phát hiện**: **Actionable**: `3` (`R2J-01` P2, `R2J-02` P3, `R2J-03` P3) | **Explicitly kept / deferred**: `10` (`S-14`, `R1J-06`..`R1J-11` kế thừa + `R2J-04`..`R2J-06` mới ghi nhận)
+
+> Không chỉnh sửa bất kỳ tệp nào trong `src/`, `tests/`, `supabase/`, `public/`, `package.json`, `AGENTS.md`, `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`, `CHANGELOG.md` hay `changes/`. Chỉ nối thêm mục này vào cuối `docs/REVIEW_ROUND_2.md` (giữ nguyên toàn bộ các mục trước đó).
+
+### 1. Kết quả lệnh kiểm chứng & probe độc lập (Windows PowerShell 5.1)
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| `git status --short` & `git diff --stat` | **PASS** | Đúng 21 file mã nguồn/test (`19` modified `src/`/`tests/` — `1684 insertions(+), 45 deletions(-)` kể cả `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md` — cộng `2` file mới: `src/app/api/cards/bulk/route.ts`, `supabase/migrations/20261227000000_add_speech_and_bulk_rpc.sql`). Không chạm `package.json`, `AGENTS.md`, `CHANGELOG.md`, `changes/`. |
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (`TYPECHECK_EXIT=0`)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`). |
+| `npm test` (`vitest run`) | **PASS (`TEST_EXIT=0`)** | **15/15 test files, 135/135 tests passed** (`1.03s`), gồm `validation.test.ts` (8), `repository.test.ts` (10), `supabase-helpers.test.ts` (6), `api-integration.test.ts` (8). |
+| `npm run build` (`next build`) | **PASS (`BUILD_EXIT=0`)** | Next.js `16.5.3` (Turbopack), compile `658ms`, TypeScript `1078ms`, route động `ƒ /api/cards/bulk` + đủ 25 routes + `ƒ Proxy (Middleware)`. |
+| Quét mẫu cấm, NFC & UTF-8 BOM (21 file Giai đoạn 2B) | **PASS** | **21/21** file `bom=false`, `nfc=true`; **`TOTAL_HITS=0`** cho `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `.innerHTML`, `.outerHTML`, `renderToString`, `eval(`, `new Function`, `window.confirm`, `localStorage`, `sessionStorage`, `target="_blank"`, `console.*`, inline `#hex` (loại trừ `tests/`), emoji. |
+| Kiểm tra CSS bundle Tailwind v4 (`.next/static/chunks/*.css`) | **PASS** | Đã xác nhận phát sinh đủ 23 class mới: `.w-44`, `.-m-1\.5`, `.h-8`, `.w-8`, `.w-10`, `.pt-3\.5`, `.bg-accent\/5`, `.border-accent\/30`, `.bg-subtle\/80`, `.accent-accent`, `.focus-visible\:outline-2`, `.focus-visible\:outline-ring`, `.focus-visible\:outline-offset-2`, `.w-40`, `.sm\:self-end`, `.min-h-10`, `.sm\:grid-cols-2`, `.lg\:grid-cols-5`, `.lg\:col-span-5`, `.border-line`, `.bg-surface`, `.bg-subtle\/40`. |
+| Probe SQLite 2A → 2B migration (`node:sqlite` `:memory:`) | **PASS** | Schema 2A (không chứa `cloze`) chạy 2 lệnh `ALTER TABLE settings ADD COLUMN` từ `src/server/db.ts:164-174` giữ nguyên dữ liệu cũ (`daily_new_limit=15`, `accent='en-US'`, `theme='dark'`, `default_study_mode='reverse'`), điền `auto_play_audio=0`, `speech_rate=1`, và **cả hai `CHECK` constraint** chặn `auto_play_audio=2` & `speech_rate=1.5` (`CHECK_OK: true true`). |
+| Đối chiếu SQL Migration `20261227000000_add_speech_and_bulk_rpc.sql` vs schema gốc (`20261224000000` + `20261225000000`) | **PASS** | • `restore_backup_tx`: `decks` **6:6**, `cards` **25:25** (0 `formula`/`example`/`notes`), `review_logs` **18:18**, `settings` **8:8**; cả `autoPlayAudio` & `speechRate` đều dùng `coalesce(nullif(..., ''), default)` tương thích ngược (`null` / `""` → `false` / `1`, `'NaN'` bị `CHECK` `23514` chặn).<br>• `bulk_cards_tx`: `SECURITY INVOKER`, `set search_path = ''`, 0 dynamic SQL, `auth.uid()` guard (`42501`); `p_action` `NULL`/lạ → `else` (`22P02`); `p_card_ids` `NULL`/`'{}'`/2D/`> 500`/toàn `NULL`/toàn khoảng trắng → `22P02`; `btrim` + `distinct` + `char_length 1..120`; `v_now := coalesce(p_now, floor(extract(epoch from clock_timestamp()) * 1000)::bigint)` an toàn cho `resetSrs` khi `p_now` là `NULL`; `moveToDeck` kiểm tra quyền sở hữu (`P0002` → `404`); `get diagnostics v_affected = row_count;` chạy ngay sau DML; `delete` cascade `review_logs`; `revoke`/`grant` đúng chữ ký cả 2 RPC. |
+| Đối chiếu parity SQLite (`repository.ts`) ↔ Supabase (`supabase-repository.ts`) | **PASS** | Cả 6 bulk actions (`setCardType`, `moveToDeck`, `suspend`, `unsuspend`, `resetSrs`, `delete`), `moveToDeck` rollback `404 'Không tìm thấy bộ thẻ đích.'`, `affectedCount`/`skippedCount` (tính theo số dòng khớp `WHERE id IN (...)`), bảo toàn `last_reviewed_at` (trừ `resetSrs` đặt `null`), `delete` cascade `review_logs`, và toàn bộ filter `listCards` (`deckId`, `state`, `cardType`, `suspended`, `leech`, `tag`, `search`) khớp 100%. |
+| Đối chiếu `StudySession.tsx` & `useSpeech.ts` (`autoPlayAudio` anti-spoiler) | **PASS** | • `useSpeech.ts:43-51`: `stop` có deps `[]` (ổn định tham chiếu 100%); `speak` (`:53-94`) có deps `[defaultAccent, defaultRate]`, kẹp tốc độ qua `normalizeSpeechRate`. `resetCardTransientState`, `handleRate`, `handleSuspendCurrentCard`, `handleUndo` chỉ phụ thuộc `speech.stop` (không làm `loadQueue` refetch khi đổi `accent`/`speechRate`).<br>• Đổi tab `Theo thẻ` ↔ `Đảo chiều` ↔ `Gõ từ` (cả click & `ArrowLeft`/`ArrowRight`/`Home`/`End`): `resetCardTransientState()` gọi `speech.stop()` và `setRevealed(false)`; `reverse`/`typed` khi `!revealed` có `isAllowedSide = false` (0 lộ đáp án).<br>• Đánh giá `Again` trên thẻ đơn: `handleRate` gọi `speech.stop()` ngay đầu, reset `lastAutoPlayedKeyRef.current = null` và `setRevealed(false)` batched cùng `setQueueState` — thẻ `standard` đọc lại đúng 1 lần khi quay lại; `reverse`/`typed` không lộ trước khi lật; khi rơi vào `pendingLearningCards`, `loadQueue(false)` lúc đến hạn cũng reset `lastAutoPlayedKeyRef.current = null`.<br>• `Edit` đổi `cardType` `'basic'` → `'typed'` khi `!revealed` (`isAllowedSide = false`) hoặc khi `revealed` (`StudySession.tsx:519-521` ép `setRevealed(false)`): không lộ đáp án.<br>• `CardFormModal.tsx:160-170`: gọi `onClose()` sau `await onSave(...)`, `DialogContent` không giữ exit animation kẹt `[role="dialog"]`; `editingCard` trong deps giúp effect chạy sạch sau khi modal đóng nếu thẻ cũ bị rời hàng đợi. |
+| Đối chiếu WCAG 2.1 contrast các bề mặt mới Giai đoạn 2B | **PASS** | • Bulk bar (`text-ink`/`text-muted`/`text-again` trên `bg-subtle/80` pha `canvas`): Sáng **`14.60 / 5.95 / 5.59:1`**, Tối **`13.93 / 5.95 / 8.04:1`**.<br>• Dòng đang chọn (`bg-accent/5` trên `surface` & kết hợp `bg-subtle/40` khi tạm ẩn): `ink`/`muted` Sáng **`15.51 / 6.32 / 5.93:1`**, Tối **`13.78 / 5.89 / 5.58:1`**.<br>• `SettingsModal` khung `Tự động phát âm` (`bg-subtle/40` trên `surface`): `ink` Sáng **`15.85:1`**, Tối **`14.27:1`**; `<Switch>` tắt `5.61–6.89:1`, bật `6.96–11.50:1` (SC 1.4.11 `≥ 3:1`).<br>• Checkbox `accent-accent` trên `surface`: Sáng **`11.50:1`**, Tối **`7.30:1`**. |
+
+### 2. Lens A — Xác minh 5 bản vá Round 1 (`R1J-01`..`R1J-05`)
+
+| Mã ID | Mức độ | Trạng thái | Bằng chứng độc lập |
+|-------|--------|------------|--------------------|
+| `R1J-01` | P2 | **VERIFIED FIXED** | `src/components/CardBrowser.tsx:504`: `<SelectTrigger className="h-8 w-44 text-xs">` (`176px`, trừ `px-3` + `gap-2` + chevron `16px` + viền `2px` còn `~126px` cho `"Nhập chính xác từ"` `~95–105px`). Class `.w-44` có trong CSS bundle. Trên `375px` (`343px` trong `<main px-4>`, `313px` trong bulk bar `px-3.5` + viền): nhóm `bulkCardType` + `Đổi loại` rộng `176 + 6 + ~76 ≈ 258px < 313px`; nhóm `bulkTargetDeckId` (`w-40`) + `Chuyển bộ` rộng `160 + 6 + ~88 ≈ 254px < 313px`. |
+| `R1J-02` | P2 | **VERIFIED FIXED** *(kèm `R2J-01`, `R2J-02`)* | `src/components/CardBrowser.tsx:623-637` (tiêu đề) và `:659-669` (từng dòng): bọc mỗi `<input type="checkbox">` trong `<label className="inline-flex h-8 w-8 -m-1.5 cursor-pointer items-center justify-center rounded-md">` (`32×32px ≥ 24×24px` WCAG 2.2 SC 2.5.8). Không xảy ra double-toggle (liên kết `<label>` ngầm chuẩn HTML, không có `onClick` trên `<label>` hay lệch `htmlFor`). Không chồng lấn chữ/nút kế cận (vùng mở rộng `6px` nằm trọn trong đệm `px-3` `12px`, cách nội dung cột `"Từ vựng"` `18px`; theo chiều dọc nằm trong `[4..36px]` của header `40px` và `[8..40px]` của dòng `≥ 60px`, không bị `overflow-x-auto` cắt). `<label>` không chứa text node nên `aria-label` trên `<input>` là tên truy cập chuẩn; tiêu đề đổi động sang `Chọn tối đa 500 thẻ đầu tiên đang hiển thị` khi `cards.length > MAX_BULK_CARD_IDS`. |
+| `R1J-03` | P3 | **VERIFIED FIXED** | `src/components/StudySession.tsx:545` (`handleSuspendCurrentCard`), `:591` (`handleRate`), `:623` (`handleUndo`): cả ba hàm đều gọi `speech.stop()` ngay sau điều kiện guard đầu hàm, khai báo `speech.stop` trong dependency array của `useCallback` (ổn định tham chiếu nhờ `[]` ở `useSpeech.ts:43-51`). |
+| `R1J-04` | P3 | **VERIFIED FIXED** | `supabase/migrations/20261227000000_add_speech_and_bulk_rpc.sql:88`: đổi thành `coalesce(nullif(p_settings->>'autoPlayAudio', '')::boolean, false)`, đối xứng hoàn toàn với dòng `89` (`coalesce(nullif(p_settings->>'speechRate', '')::double precision, 1)`). |
+| `R1J-05` | P3 | **VERIFIED FIXED** | • `tests/supabase-helpers.test.ts:204-218`: kiểm chứng `mapSupabaseError` với `P0002` (`404 'Không tìm thấy bộ thẻ đích.'`) và `22P02` (`400 'Dữ liệu gửi lên không hợp lệ.'`).<br>• `tests/validation.test.ts:202-215`: kiểm chứng biên `length === MAX_BULK_CARD_IDS (500)` hợp lệ, ID `'a'.repeat(121)`, `123`, và `null` bị từ chối.<br>• `tests/api-integration.test.ts:694-768`: đọc lại `GET /api/cards` kiểm chứng trạng thái thực tế sau `setCardType`, `suspend`, `unsuspend`, `moveToDeck`; test `moveToDeck` thiếu `targetDeckId` → `400`; test `POST /api/study/undo` trả `404` sau `resetSrs`. |
+
+### 3. Lens B — Phát hiện CẦN HÀNH ĐỘNG (phải sửa & kiểm chứng lại trước `security-auditor`)
+
+#### P0 / P1 (0)
+*Không phát hiện lỗi P0 hoặc P1.*
+
+#### P2 — Minor (1)
+
+##### `R2J-01` — `CardBrowser.tsx`: trạng thái `indeterminate` của checkbox tiêu đề bị mất (hiện bỏ chọn) sau khi `loadCards()` unmount/remount `<Table>` trong lúc vẫn đang chọn một phần thẻ
+- **Vị trí**: `src/components/CardBrowser.tsx:125-128` và `:612-626`.
+- **Tái hiện**:
+  1. Danh sách hiển thị `[c1, c2, c3]`. Tích chọn `c1` (`selectedIds = {c1}`, `someSelected = true`, `allSelectableSelected = false` → checkbox tiêu đề hiển thị gạch ngang `indeterminate`).
+  2. Bấm nút **Sửa** đơn lẻ trên `c1` rồi lưu (hoặc **Tạm ẩn** `c1`, **Đặt lại SRS** `c1`, **Xóa** `c2`, hoặc **Thêm thẻ mới**).
+  3. `loadCards()` chạy `setLoading(true)`, làm nhánh ternary ở `:612` **unmount `<Table>`** và hủy node `<input ref={selectAllRef} />` cũ.
+  4. Khi `loadCards()` xong (`setLoading(false)`), React mount một node `<input>` mới (mặc định DOM `indeterminate === false`).
+  5. Vì `someSelected` vẫn là `true` và `allSelectableSelected` vẫn là `false`, `useEffect` với deps `[someSelected, allSelectableSelected]` tại `:125-128` **không chạy lại**.
+  6. Kết quả: thanh thao tác hàng loạt ghi `"Đã chọn 1 thẻ"` với dòng `c1` vẫn đang tích, nhưng checkbox tiêu đề lại hiển thị **trống (bỏ chọn)** thay vì dấu gạch ngang `–`.
+- **Cách khắc phục đề xuất**: Thêm `loading` và `selectableCards` vào dependency array ở `src/components/CardBrowser.tsx:128`:
+  ```ts
+  useEffect(() => {
+    if (!selectAllRef.current) return;
+    selectAllRef.current.indeterminate = someSelected && !allSelectableSelected;
+  }, [someSelected, allSelectableSelected, loading, selectableCards]);
+  ```
+
+#### P3 — Actionable trong phạm vi Giai đoạn 2B (2)
+
+##### `R2J-02` — `CardBrowser.tsx`: `<label>` bọc checkbox bị vô hiệu hóa vẫn hiển thị `cursor-pointer`
+- **Vị trí**: `src/components/CardBrowser.tsx:623` và `:659`.
+- **Mô tả & tác động**: Thẻ `<input>` có `disabled:cursor-not-allowed`, nhưng vùng đệm `8px` của `<label>` bao quanh lại gắn cứng `cursor-pointer`. Khi `bulkBusy === true` hoặc `selectableCards.length === 0`, rê chuột vào viền vùng chạm vẫn hiện hình bàn tay bấm được thay vì `cursor-not-allowed`.
+- **Cách khắc phục đề xuất**: Dùng `cn()` để chuyển động class con trỏ theo đúng điều kiện `disabled` của `<input>` (`bulkBusy || selectableCards.length === 0` ở tiêu đề, `bulkBusy` ở từng dòng).
+
+##### `R2J-03` — `CardBrowser.tsx`: 4 nút thao tác đơn lẻ (`Sửa`, `Tạm ẩn`, `Đặt lại SRS`, `Xóa`) vẫn bấm được khi `bulkBusy === true`
+- **Vị trí**: `src/components/CardBrowser.tsx:731-775`.
+- **Mô tả & tác động**: Trong lúc một lệnh hàng loạt (`delete`, `moveToDeck`, `resetSrs`, `suspend`, ...) đang bay (đặc biệt trên mạng chậm/Supabase), toàn bộ checkbox và nút bulk đã bị khóa, nhưng 4 nút thao tác đơn lẻ trên từng dòng vẫn hoạt động. Người dùng có thể bấm `Xóa`/`Tạm ẩn`/`Đặt lại SRS` lên đúng các thẻ đang nằm trong batch `bulkCardAction`, dẫn tới thông báo lệch `skippedCount`, toast mâu thuẫn và race `loadCards()`.
+- **Cách khắc phục đề xuất**: Thêm `disabled={bulkBusy}` vào cả 4 `<Button>` thao tác đơn lẻ tại `src/components/CardBrowser.tsx:731-775`.
+
+### 4. Mục CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN (không chặn `security-auditor`)
+
+| Mã ID | Mức độ | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|--------|-------------------------|------------------|
+| `S-14` (Chỉnh màu swatch trong `StudyInsights`) | P3 | Chủ đích hoãn khỏi Giai đoạn 2B để tập trung vào thao tác thẻ hàng loạt và cài đặt phát âm. | Chỉ đạo trực tiếp của Project Owner (`docs/PLAN.md` §1, mục Giai đoạn 2B) |
+| `R1J-06` (`review_logs.deck_id` giữ bộ thẻ cũ sau `moveToDeck`) | P2 | Hành vi khóa ngoại có sẵn tương đương `updateCard({ deckId })`; giữ nguyên trong 2B để không lệch hành vi giữa sửa lẻ và chuyển hàng loạt. Nên tách task riêng nếu muốn `review_logs` đi theo thẻ. | Thiết kế schema hiện hữu (`20261224000000_init_aeromech_schema.sql:52`, `src/server/db.ts:73`) |
+| `R1J-07` (`src/hooks/useLexiconApi.ts:563-580`: nhánh `!isThemeChange` của `updateSettings` không đi qua `queue.runBarrier`) | P3 | Không có luồng UI nào gọi `updateSettings` thiếu `theme` (`SettingsModal` luôn gửi đủ 7 trường qua `queue.runBarrier`). | YAGNI / hợp đồng UI hiện hành (`SettingsModal.tsx:96-105`) |
+| `R1J-08` (`SettingsModal.tsx:68-78` reset state khi prop `settings` đổi lúc mở modal; bật `autoPlayAudio` khi đang ở `StudySession` chờ lượt kế mới đọc) | P3 | Giữ pattern hiện hữu và tránh phát âm thanh bất ngờ ngay khi đóng modal cài đặt. | Thiết kế anti-spam & pattern hiện hữu (`docs/PLAN.md` §5.5) |
+| `R1J-09` (`CardBrowser.tsx`: nút `Đặt lại SRS` đơn lẻ không mở `ConfirmDialog`) | P3 | Thao tác hàng loạt `resetSrs` và `delete` đều đã dùng `ConfirmDialog` (0 `window.confirm`); nút đơn lẻ giữ hành vi cũ ngoài phạm vi 2B. | Phạm vi `docs/PLAN.md` §5.3 |
+| `R1J-10` (`ToastHost.tsx:15` `z-[60]` trên `AlertDialog` `z-50` khi lỗi thao tác hàng loạt) | P3 | Toast vẫn đọc qua `aria-live` và tự tắt sau `4.8s` (hành vi phân tầng sẵn có). | Kiến trúc `ToastHost` / Radix `AlertDialog` hiện hữu |
+| `R1J-11` (Chưa có DOM unit test & chưa kiểm tra trình duyệt thực `MAN-2B`) | P3 | Vitest chạy `node` không cài `jsdom` để tối giản phụ thuộc; CLI review không chạy headless browser. Cần lướt nhanh trình duyệt thật `375px`/`1440px`, Sáng & Tối sau khi sửa `R2J-01`..`R2J-03`. | `AGENTS.md` §1 & giới hạn môi trường CLI |
+| `R2J-04` *(mới ghi nhận)* — `StudySession.tsx:391-421`: chuyển `Theo thẻ` → `Đảo chiều`/`Gõ từ` (chưa lật) → `Theo thẻ` (chưa lật) hoặc sửa `term` trên thẻ `standard` chưa lật giữ nguyên `lastAutoPlayedKeyRef` nên không tự đọc lại | P3 | Tránh spam âm thanh khi người dùng lướt nhanh qua lại giữa các tab hoặc sửa chính tả; nút loa và phím `A` vẫn đọc lại ngay tức thì. | Thiết kế anti-spam & ngoài phạm vi tối thiểu |
+| `R2J-05` *(mới ghi nhận)* — `tests/repository.test.ts` (`REP-08`) kiểm tra nhánh rebuild `cloze` cũ thay vì nhánh 2A → 2B `ALTER TABLE settings ADD COLUMN` trực tiếp (`src/server/db.ts:164-174`) | P3 | Nhánh 2A → 2B đã được kiểm chứng trực tiếp bằng `node:sqlite` `:memory:` probe (cả 2 cột mặc định và `CHECK` constraint đều pass); bổ sung test riêng là tùy chọn. | Ngoài phạm vi tối thiểu / không phải bug |
+| `R2J-06` *(mới ghi nhận)* — `CardBrowser.tsx:144-146, 375-469`: bộ lọc vẫn bấm được trong lúc `bulkBusy === true` nên đổi bộ lọc giữa request sẽ ẩn thanh bulk bar sớm | P3 | Không gây lỗi hay mất dữ liệu vì `selectedCardIds` đã được chụp khi bấm gửi và toast kết quả vẫn hiển thị bình thường; chỉ là tinh chỉnh UX nhỏ. | YAGNI / ngoài phạm vi tối thiểu |

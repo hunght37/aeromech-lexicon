@@ -21,10 +21,18 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
+import { Switch } from '@/components/ui/switch';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { getLocalDateKey } from '@/core/stats';
-import type { PronunciationAccent, StudyMode, StudySettings, ThemeMode } from '@/core/types';
+import type {
+  PronunciationAccent,
+  SpeechRate,
+  StudyMode,
+  StudySettings,
+  ThemeMode,
+} from '@/core/types';
 import { MAX_BACKUP_BYTES } from '@/core/types';
+import { normalizeSpeechRate } from '@/core/validation';
 import { triggerDownloadFromUrl } from '@/utils/download';
 
 interface SettingsModalProps {
@@ -51,6 +59,8 @@ export function SettingsModal({
   const [accent, setAccent] = useState<PronunciationAccent>(settings.accent);
   const [theme, setTheme] = useState<ThemeMode>(settings.theme);
   const [defaultStudyMode, setDefaultStudyMode] = useState<StudyMode>(settings.defaultStudyMode);
+  const [autoPlayAudio, setAutoPlayAudio] = useState<boolean>(settings.autoPlayAudio);
+  const [speechRate, setSpeechRate] = useState<SpeechRate>(settings.speechRate);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmSeedOpen, setConfirmSeedOpen] = useState(false);
@@ -63,6 +73,8 @@ export function SettingsModal({
     setAccent(settings.accent);
     setTheme(settings.theme);
     setDefaultStudyMode(settings.defaultStudyMode);
+    setAutoPlayAudio(settings.autoPlayAudio);
+    setSpeechRate(settings.speechRate);
     setError('');
   }, [open, settings]);
 
@@ -88,6 +100,8 @@ export function SettingsModal({
         accent,
         theme,
         defaultStudyMode,
+        autoPlayAudio,
+        speechRate,
       });
       onToast('Đã lưu cài đặt học tập.', 'success');
       onClose();
@@ -230,6 +244,36 @@ export function SettingsModal({
                     <SelectItem value="reverse">Đảo chiều</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="set-speech-rate">Tốc độ đọc</Label>
+                <Select
+                  value={String(speechRate)}
+                  onValueChange={(v) => setSpeechRate(normalizeSpeechRate(Number(v)))}
+                >
+                  <SelectTrigger id="set-speech-rate">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0.8">0.8×</SelectItem>
+                    <SelectItem value="1">1.0×</SelectItem>
+                    <SelectItem value="1.2">1.2×</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex min-h-10 items-center justify-between gap-3 rounded-xl border border-line bg-subtle/40 px-3 py-2 sm:self-end">
+                <Label htmlFor="set-auto-play" className="cursor-pointer">
+                  Tự động phát âm
+                </Label>
+                <Switch
+                  id="set-auto-play"
+                  checked={autoPlayAudio}
+                  onCheckedChange={setAutoPlayAudio}
+                />
               </div>
             </div>
 

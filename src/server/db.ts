@@ -82,7 +82,9 @@ CREATE TABLE IF NOT EXISTS settings (
   daily_review_limit INTEGER NOT NULL DEFAULT 200 CHECK (daily_review_limit BETWEEN 1 AND 2000),
   accent TEXT NOT NULL DEFAULT 'en-GB' CHECK (accent IN ('en-GB', 'en-US')),
   theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'system')),
-  default_study_mode TEXT NOT NULL DEFAULT 'standard' CHECK (default_study_mode IN ('standard', 'reverse'))
+  default_study_mode TEXT NOT NULL DEFAULT 'standard' CHECK (default_study_mode IN ('standard', 'reverse')),
+  auto_play_audio INTEGER NOT NULL DEFAULT 0 CHECK (auto_play_audio IN (0, 1)),
+  speech_rate REAL NOT NULL DEFAULT 1 CHECK (speech_rate IN (0.8, 1, 1.2))
 );
 
 INSERT OR IGNORE INTO settings (id) VALUES (1);
@@ -136,7 +138,9 @@ function migrateLegacySchema(db: DatabaseSync): void {
           daily_review_limit INTEGER NOT NULL DEFAULT 200 CHECK (daily_review_limit BETWEEN 1 AND 2000),
           accent TEXT NOT NULL DEFAULT 'en-GB' CHECK (accent IN ('en-GB', 'en-US')),
           theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'system')),
-          default_study_mode TEXT NOT NULL DEFAULT 'standard' CHECK (default_study_mode IN ('standard', 'reverse'))
+          default_study_mode TEXT NOT NULL DEFAULT 'standard' CHECK (default_study_mode IN ('standard', 'reverse')),
+          auto_play_audio INTEGER NOT NULL DEFAULT 0 CHECK (auto_play_audio IN (0, 1)),
+          speech_rate REAL NOT NULL DEFAULT 1 CHECK (speech_rate IN (0.8, 1, 1.2))
         );
         INSERT INTO settings_new (id, daily_new_limit, daily_review_limit, accent, theme, default_study_mode)
         SELECT
@@ -155,6 +159,18 @@ function migrateLegacySchema(db: DatabaseSync): void {
         INSERT OR IGNORE INTO settings (id) VALUES (1);
       `);
     });
+  }
+
+  const settingsCols = db.prepare('PRAGMA table_info(settings)').all() as Array<{ name?: unknown }>;
+  if (!settingsCols.some((col) => col.name === 'auto_play_audio')) {
+    db.exec(
+      'ALTER TABLE settings ADD COLUMN auto_play_audio INTEGER NOT NULL DEFAULT 0 CHECK (auto_play_audio IN (0, 1));',
+    );
+  }
+  if (!settingsCols.some((col) => col.name === 'speech_rate')) {
+    db.exec(
+      'ALTER TABLE settings ADD COLUMN speech_rate REAL NOT NULL DEFAULT 1 CHECK (speech_rate IN (0.8, 1, 1.2));',
+    );
   }
 }
 

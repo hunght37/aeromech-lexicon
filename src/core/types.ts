@@ -4,6 +4,7 @@ export type Rating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
 export type StudyMode = 'standard' | 'reverse';
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type PronunciationAccent = 'en-GB' | 'en-US';
+export type SpeechRate = 0.8 | 1 | 1.2;
 export type DuplicateStrategy = 'skip' | 'update' | 'keep';
 
 export type CardFieldKey =
@@ -86,6 +87,8 @@ export interface StudySettings {
   accent: PronunciationAccent;
   theme: ThemeMode;
   defaultStudyMode: StudyMode;
+  autoPlayAudio: boolean;
+  speechRate: SpeechRate;
 }
 
 export interface AppState {
@@ -277,14 +280,32 @@ export interface CardFilters {
   deckId?: string;
   search?: string;
   state?: CardState;
+  cardType?: CardType;
+  suspended?: boolean;
   leech?: boolean;
   tag?: string;
+}
+
+export type BulkCardAction =
+  | { action: 'setCardType'; cardIds: string[]; cardType: CardType }
+  | { action: 'moveToDeck'; cardIds: string[]; targetDeckId: string }
+  | { action: 'suspend'; cardIds: string[] }
+  | { action: 'unsuspend'; cardIds: string[] }
+  | { action: 'resetSrs'; cardIds: string[] }
+  | { action: 'delete'; cardIds: string[] };
+
+export interface BulkCardActionResult {
+  action: BulkCardAction['action'];
+  affectedCount: number;
+  skippedCount: number;
 }
 
 export const SCHEMA_VERSION = 1 as const;
 export const ALL_DECKS_ID = 'all' as const;
 export const LEECH_THRESHOLD = 8;
 export const THEME_COOKIE_NAME = 'lexicon_theme';
+export const VALID_SPEECH_RATES: readonly SpeechRate[] = [0.8, 1, 1.2];
+export const MAX_BULK_CARD_IDS = 500;
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 export const MAX_ROWS_PER_SHEET = 10_000;
 export const MAX_COLUMNS_PER_SHEET = 100;
@@ -301,6 +322,8 @@ export const DEFAULT_SETTINGS: StudySettings = {
   accent: 'en-GB',
   theme: 'light',
   defaultStudyMode: 'standard',
+  autoPlayAudio: false,
+  speechRate: 1,
 };
 
 export const CARD_TYPE_META: ReadonlyArray<{

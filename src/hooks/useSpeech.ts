@@ -1,16 +1,24 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type { PronunciationAccent } from '@/core/types';
+import type { PronunciationAccent, SpeechRate } from '@/core/types';
+import { normalizeSpeechRate } from '@/core/validation';
 
 export interface UseSpeechResult {
   supported: boolean;
   speaking: boolean;
-  speak: (text: string, accentOverride?: PronunciationAccent) => boolean;
+  speak: (
+    text: string,
+    accentOverride?: PronunciationAccent,
+    rateOverride?: SpeechRate,
+  ) => boolean;
   stop: () => void;
 }
 
-export function useSpeech(defaultAccent: PronunciationAccent): UseSpeechResult {
+export function useSpeech(
+  defaultAccent: PronunciationAccent,
+  defaultRate: SpeechRate = 1,
+): UseSpeechResult {
   const [supported, setSupported] = useState(false);
   const [speaking, setSpeaking] = useState(false);
 
@@ -43,7 +51,11 @@ export function useSpeech(defaultAccent: PronunciationAccent): UseSpeechResult {
   }, []);
 
   const speak = useCallback(
-    (text: string, accentOverride?: PronunciationAccent): boolean => {
+    (
+      text: string,
+      accentOverride?: PronunciationAccent,
+      rateOverride?: SpeechRate,
+    ): boolean => {
       const clean = text.trim();
       if (!clean || typeof window === 'undefined' || !('speechSynthesis' in window)) {
         return false;
@@ -56,7 +68,7 @@ export function useSpeech(defaultAccent: PronunciationAccent): UseSpeechResult {
         const utterance = new window.SpeechSynthesisUtterance(clean);
         const lang = accentOverride ?? defaultAccent;
         utterance.lang = lang;
-        utterance.rate = 0.92;
+        utterance.rate = normalizeSpeechRate(rateOverride ?? defaultRate);
 
         const voices = window.speechSynthesis.getVoices();
         const exact = voices.find((v) => v.lang.toLowerCase() === lang.toLowerCase());
@@ -78,7 +90,7 @@ export function useSpeech(defaultAccent: PronunciationAccent): UseSpeechResult {
         return false;
       }
     },
-    [defaultAccent],
+    [defaultAccent, defaultRate],
   );
 
   return { supported, speaking, speak, stop };

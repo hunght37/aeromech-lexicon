@@ -14,7 +14,7 @@ import type {
   ThemeMode,
 } from '@/core/types';
 import { DEFAULT_SETTINGS } from '@/core/types';
-import { VALID_CARD_TYPES } from '@/core/validation';
+import { normalizeSpeechRate, VALID_CARD_TYPES } from '@/core/validation';
 import { AuthRequiredError, RepositoryError } from './errors';
 
 export type SqlRow = Record<string, unknown>;
@@ -165,6 +165,8 @@ export function mapPgSettingsRow(row: SqlRow | null | undefined): StudySettings 
     accent: VALID_ACCENTS.has(accentRaw) ? (accentRaw as PronunciationAccent) : 'en-GB',
     theme: VALID_THEMES.has(themeRaw) ? (themeRaw as ThemeMode) : 'light',
     defaultStudyMode: VALID_MODES.has(modeRaw) ? (modeRaw as StudyMode) : 'standard',
+    autoPlayAudio: row['auto_play_audio'] === true || row['auto_play_audio'] === 1,
+    speechRate: normalizeSpeechRate(asNumber(row['speech_rate'], DEFAULT_SETTINGS.speechRate)),
   };
 }
 

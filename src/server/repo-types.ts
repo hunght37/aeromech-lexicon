@@ -1,6 +1,8 @@
 import type {
   AppState,
   BootstrapSnapshot,
+  BulkCardAction,
+  BulkCardActionResult,
   Card,
   CardContentInput,
   CardFilters,
@@ -54,6 +56,7 @@ export interface AsyncLexiconRepository {
   ): Promise<Card | null>;
   deleteCard(id: string): Promise<boolean>;
   resetCardProgress(id: string, now?: number): Promise<Card | null>;
+  bulkCardAction(action: BulkCardAction, now?: number): Promise<BulkCardActionResult>;
   getStudyQueue(
     now?: number,
     deckId?: string,

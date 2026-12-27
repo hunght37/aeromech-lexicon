@@ -26,6 +26,10 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
   - **Sửa & tạm ẩn ngay trong phiên học**: bấm nút **Sửa** (hoặc phím `E`) để chỉnh nội dung/chuyển bộ thẻ và nút **Tạm ẩn** để ẩn thẻ ngay khi đang học mà vẫn giữ nguyên tiến độ phiên và trạng thái hoàn tác.
   - **Gợi ý chế độ Gõ từ**: thêm nút **Gợi ý** (hoặc phím `H`) mở dần tối đa 3 ký tự an toàn Unicode/tiếng Việt mà không bao giờ lộ toàn bộ đáp án.
   - **Bảng phân tích ôn tập**: bổ sung biểu đồ SVG thuần hiển thị dự báo lượt ôn 14 ngày tới, tỷ lệ nhớ 30 ngày và phân bố 5 nhóm thẻ kèm số thẻ khó nhớ (hỗ trợ bàn phím và giao diện sáng/tối).
+- **Giai đoạn 2B — Thao tác thẻ hàng loạt & cài đặt phát âm (`2026-12-27`)** ([chi tiết](./changes/2026-12-27-giai-doan-2b-thao-tac-hang-loat-va-phat-am.md)):
+  - **Lọc nâng cao trong Kho thẻ**: thêm bộ lọc **Loại thẻ** và **Trạng thái ẩn** ngay trên thanh công cụ, kết hợp cùng bộ thẻ, trạng thái học, nhãn, thẻ khó nhớ và tìm kiếm.
+  - **Thao tác hàng loạt an toàn**: chọn nhiều thẻ (tối đa `500` thẻ/lượt) để đổi loại thẻ, chuyển bộ thẻ, tạm ẩn, hiện lại, đặt lại tiến độ SRS hoặc xóa trong cùng một thao tác; yêu cầu hộp xác nhận trước khi đặt lại SRS hoặc xóa.
+  - **Tự động phát âm & tốc độ đọc**: bổ sung tùy chọn **Tự động phát âm** và **Tốc độ đọc** (`0.8×`, `1.0×`, `1.2×`) trong **Cài đặt**; tự đọc mặt trước ở chế độ *Theo thẻ*, chỉ đọc sau khi lật/chấm ở *Đảo chiều* và *Gõ từ* để tránh lộ đáp án, và tự ngắt âm khi chuyển lượt. *(Lưu ý triển khai: áp dụng migration Supabase `20261227000000_add_speech_and_bulk_rpc.sql` trước khi phát hành mã 2B.)*
 
 ### Changed (Cải tiến & Quy trình)
 

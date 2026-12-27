@@ -19,6 +19,8 @@ import {
 import type {
   AppState,
   BootstrapSnapshot,
+  BulkCardAction,
+  BulkCardActionResult,
   Card,
   CardContentInput,
   CardFilters,
@@ -40,7 +42,7 @@ import type {
   UndoSummary,
 } from '@/core/types';
 import { DEFAULT_SETTINGS, LEECH_THRESHOLD, SCHEMA_VERSION } from '@/core/types';
-import { parseJsonSafe, VALID_CARD_TYPES } from '@/core/validation';
+import { normalizeSpeechRate, parseJsonSafe, VALID_CARD_TYPES } from '@/core/validation';
 import { getDefaultDbPath, openLexiconDatabase, runInTransaction } from './db';
 import { RepositoryError, isRepositoryError } from './errors';
 
@@ -183,6 +185,8 @@ function mapSettingsRow(row: SqlRow | undefined): StudySettings {
     accent: VALID_ACCENTS.has(accentRaw) ? (accentRaw as PronunciationAccent) : 'en-GB',
     theme: VALID_THEMES.has(themeRaw) ? (themeRaw as ThemeMode) : 'light',
     defaultStudyMode: VALID_MODES.has(modeRaw) ? (modeRaw as StudyMode) : 'standard',
+    autoPlayAudio: asNumber(row['auto_play_audio'], 0) === 1,
+    speechRate: normalizeSpeechRate(asNumber(row['speech_rate'], DEFAULT_SETTINGS.speechRate)),
   };
 }
 
@@ -212,6 +216,7 @@ export interface LexiconRepository {
   ): Card | null;
   deleteCard(id: string): boolean;
   resetCardProgress(id: string, now?: number): Card | null;
+  bulkCardAction(action: BulkCardAction, now?: number): BulkCardActionResult;
   getStudyQueue(
     now?: number,
     deckId?: string,
@@ -531,26 +536,31 @@ export function createLexiconRepository(
     },
 
     listCards(filters = {}) {
-      let rows: SqlRow[];
-      if (filters.deckId && filters.state) {
-        rows = db
-          .prepare(
-            'SELECT * FROM cards WHERE deck_id = ? AND state = ? ORDER BY updated_at DESC, id ASC',
-          )
-          .all(filters.deckId, filters.state) as SqlRow[];
-      } else if (filters.deckId) {
-        rows = db
-          .prepare('SELECT * FROM cards WHERE deck_id = ? ORDER BY updated_at DESC, id ASC')
-          .all(filters.deckId) as SqlRow[];
-      } else if (filters.state) {
-        rows = db
-          .prepare('SELECT * FROM cards WHERE state = ? ORDER BY updated_at DESC, id ASC')
-          .all(filters.state) as SqlRow[];
-      } else {
-        rows = db
-          .prepare('SELECT * FROM cards ORDER BY updated_at DESC, id ASC')
-          .all() as SqlRow[];
+      const conditions: string[] = [];
+      const params: Array<string | number> = [];
+
+      if (filters.deckId) {
+        conditions.push('deck_id = ?');
+        params.push(filters.deckId);
       }
+      if (filters.state) {
+        conditions.push('state = ?');
+        params.push(filters.state);
+      }
+      if (filters.cardType) {
+        conditions.push('card_type = ?');
+        params.push(filters.cardType);
+      }
+      if (filters.suspended !== undefined) {
+        conditions.push('suspended = ?');
+        params.push(filters.suspended ? 1 : 0);
+      }
+
+      const sql =
+        conditions.length > 0
+          ? `SELECT * FROM cards WHERE ${conditions.join(' AND ')} ORDER BY updated_at DESC, id ASC`
+          : 'SELECT * FROM cards ORDER BY updated_at DESC, id ASC';
+      const rows = db.prepare(sql).all(...params) as SqlRow[];
 
       const cards = rows.map(mapCardRow);
       const query = filters.search ? normalizeForCompare(filters.search) : '';
@@ -680,6 +690,94 @@ export function createLexiconRepository(
         srs: freshSrs,
         updatedAt: now,
       };
+    },
+
+    bulkCardAction(action, now = Date.now()) {
+      const CHUNK_SIZE = 100;
+      const uniqueIds = [...new Set(action.cardIds)];
+
+      return runInTransaction(db, () => {
+        if (action.action === 'moveToDeck' && !getDeck(action.targetDeckId)) {
+          throw new RepositoryError(404, 'Không tìm thấy bộ thẻ đích.');
+        }
+
+        let affectedCount = 0;
+        const freshSrs = action.action === 'resetSrs' ? createInitialSrsState(now) : null;
+
+        for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+          const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+          if (chunk.length === 0) continue;
+          const placeholders = chunk.map(() => '?').join(', ');
+
+          switch (action.action) {
+            case 'setCardType': {
+              const res = db
+                .prepare(`UPDATE cards SET card_type = ?, updated_at = ? WHERE id IN (${placeholders})`)
+                .run(action.cardType, now, ...chunk);
+              affectedCount += Number(res.changes);
+              break;
+            }
+            case 'moveToDeck': {
+              const res = db
+                .prepare(`UPDATE cards SET deck_id = ?, updated_at = ? WHERE id IN (${placeholders})`)
+                .run(action.targetDeckId, now, ...chunk);
+              affectedCount += Number(res.changes);
+              break;
+            }
+            case 'suspend': {
+              const res = db
+                .prepare(`UPDATE cards SET suspended = 1, updated_at = ? WHERE id IN (${placeholders})`)
+                .run(now, ...chunk);
+              affectedCount += Number(res.changes);
+              break;
+            }
+            case 'unsuspend': {
+              const res = db
+                .prepare(`UPDATE cards SET suspended = 0, updated_at = ? WHERE id IN (${placeholders})`)
+                .run(now, ...chunk);
+              affectedCount += Number(res.changes);
+              break;
+            }
+            case 'resetSrs': {
+              const srs = freshSrs!;
+              const res = db
+                .prepare(
+                  `UPDATE cards SET
+                    state = ?, ease_factor = ?, interval_days = ?, reps = ?,
+                    lapses = ?, step_index = ?, due_at = ?, last_reviewed_at = ?, updated_at = ?
+                  WHERE id IN (${placeholders})`,
+                )
+                .run(
+                  srs.state,
+                  srs.easeFactor,
+                  srs.intervalDays,
+                  srs.reps,
+                  srs.lapses,
+                  srs.stepIndex,
+                  srs.dueAt,
+                  srs.lastReviewedAt,
+                  now,
+                  ...chunk,
+                );
+              affectedCount += Number(res.changes);
+              break;
+            }
+            case 'delete': {
+              const res = db
+                .prepare(`DELETE FROM cards WHERE id IN (${placeholders})`)
+                .run(...chunk);
+              affectedCount += Number(res.changes);
+              break;
+            }
+          }
+        }
+
+        return {
+          action: action.action,
+          affectedCount,
+          skippedCount: Math.max(0, action.cardIds.length - affectedCount),
+        };
+      });
     },
 
     getStudyQueue(now = Date.now(), deckId, options) {
@@ -870,6 +968,8 @@ export function createLexiconRepository(
         accent: patch.accent ?? current.accent,
         theme: patch.theme ?? current.theme,
         defaultStudyMode: patch.defaultStudyMode ?? current.defaultStudyMode,
+        autoPlayAudio: patch.autoPlayAudio ?? current.autoPlayAudio,
+        speechRate: patch.speechRate ?? current.speechRate,
       };
       db.prepare(`
         UPDATE settings SET
@@ -877,7 +977,9 @@ export function createLexiconRepository(
           daily_review_limit = ?,
           accent = ?,
           theme = ?,
-          default_study_mode = ?
+          default_study_mode = ?,
+          auto_play_audio = ?,
+          speech_rate = ?
         WHERE id = 1
       `).run(
         next.dailyNewLimit,
@@ -885,6 +987,8 @@ export function createLexiconRepository(
         next.accent,
         next.theme,
         next.defaultStudyMode,
+        next.autoPlayAudio ? 1 : 0,
+        next.speechRate,
       );
       return next;
     },
@@ -1052,7 +1156,9 @@ export function createLexiconRepository(
             daily_review_limit = ?,
             accent = ?,
             theme = ?,
-            default_study_mode = ?
+            default_study_mode = ?,
+            auto_play_audio = ?,
+            speech_rate = ?
           WHERE id = 1
         `).run(
           state.settings.dailyNewLimit,
@@ -1060,6 +1166,8 @@ export function createLexiconRepository(
           state.settings.accent,
           state.settings.theme,
           state.settings.defaultStudyMode,
+          state.settings.autoPlayAudio ? 1 : 0,
+          state.settings.speechRate,
         );
 
         db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('seeded', '1')").run();

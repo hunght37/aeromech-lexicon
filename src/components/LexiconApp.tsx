@@ -168,6 +168,8 @@ export function LexiconApp({
                   allDecks={api.decks}
                   defaultMode={api.settings.defaultStudyMode}
                   accent={api.settings.accent}
+                  autoPlayAudio={api.settings.autoPlayAudio}
+                  speechRate={api.settings.speechRate}
                   fetchStudyQueue={api.fetchStudyQueue}
                   submitReview={api.submitReview}
                   undoLastReview={api.undoLastReview}
@@ -185,6 +187,7 @@ export function LexiconApp({
                   updateCard={api.updateCard}
                   deleteCard={api.deleteCard}
                   resetCard={api.resetCard}
+                  bulkCardAction={api.bulkCardAction}
                   onToast={api.pushToast}
                 />
               ) : activeView === 'import' ? (

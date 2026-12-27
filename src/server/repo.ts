@@ -77,6 +77,9 @@ function wrapSyncRepository(repo: LexiconRepository): AsyncLexiconRepository {
     async resetCardProgress(id, now) {
       return repo.resetCardProgress(id, now);
     },
+    async bulkCardAction(action, now) {
+      return repo.bulkCardAction(action, now);
+    },
     async getStudyQueue(now, deckId, options) {
       return repo.getStudyQueue(now, deckId, options);
     },

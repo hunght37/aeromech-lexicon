@@ -7,6 +7,7 @@ import { GET as getBackup } from '@/app/api/backup/route';
 import { POST as restoreBackup } from '@/app/api/backup/restore/route';
 import { GET as getBootstrap } from '@/app/api/bootstrap/route';
 import { GET as getCards, POST as postCard } from '@/app/api/cards/route';
+import { POST as postCardsBulk } from '@/app/api/cards/bulk/route';
 import { DELETE as deleteCard, PATCH as patchCard } from '@/app/api/cards/[id]/route';
 import { POST as resetCard } from '@/app/api/cards/[id]/reset/route';
 import { GET as getDecks, POST as postDeck } from '@/app/api/decks/route';
@@ -25,6 +26,7 @@ import { extractSheetTable, parseSpreadsheetBytes } from '@/core/excel';
 import type {
   AppState,
   BootstrapSnapshot,
+  BulkCardActionResult,
   Card,
   DeckWithStats,
   ImportCommitResult,
@@ -34,7 +36,7 @@ import type {
   StudySettings,
   UndoSummary,
 } from '@/core/types';
-import { MAX_JSON_BODY_BYTES, THEME_COOKIE_NAME } from '@/core/types';
+import { MAX_BULK_CARD_IDS, MAX_JSON_BODY_BYTES, THEME_COOKIE_NAME } from '@/core/types';
 import { createLexiconRepository, type LexiconRepository } from '@/server/repository';
 
 const BASE_URL = 'http://127.0.0.1:3000';
@@ -625,5 +627,171 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     const finalStats = (await (await getStats()).json()) as StatsSummary;
     expect(finalStats.insights?.distribution.suspendedCount).toBe(0);
     expect(finalStats.totalDue).toBe(boot.stats.totalDue);
+  });
+
+  it('API-I08: supports cardType/suspended filters, POST /api/cards/bulk across all 6 actions, and audio settings PATCH', async () => {
+    const boot = (await (await getBootstrap()).json()) as BootstrapSnapshot;
+    const deckA = boot.decks[0]!;
+    const deckB = boot.decks[1]!;
+
+    // Invalid cardType & suspended filter query params -> 400
+    expect((await getCards(new Request(`${BASE_URL}/api/cards?cardType=mcq`))).status).toBe(400);
+    expect((await getCards(new Request(`${BASE_URL}/api/cards?suspended=yes`))).status).toBe(400);
+
+    // Create 3 test cards
+    const c1 = ((await (await postCard(jsonRequest('POST', '/api/cards', { deckId: deckA.id, cardType: 'basic', term: 'bulk1', meaningVi: 'một' }))).json()) as { card: Card }).card;
+    const c2 = ((await (await postCard(jsonRequest('POST', '/api/cards', { deckId: deckA.id, cardType: 'typed', term: 'bulk2', meaningVi: 'hai', suspended: true }))).json()) as { card: Card }).card;
+    const c3 = ((await (await postCard(jsonRequest('POST', '/api/cards', { deckId: deckA.id, cardType: 'reverse', term: 'bulk3', meaningVi: 'ba' }))).json()) as { card: Card }).card;
+
+    const typedOnly = (await (await getCards(new Request(`${BASE_URL}/api/cards?deckId=${deckA.id}&cardType=typed&suspended=true`))).json()) as { cards: Card[]; total: number };
+    expect(typedOnly.cards.map((c) => c.id)).toEqual([c2.id]);
+
+    // Guards: CSRF 403, empty 400, >500 400, missing deck 404
+    expect(
+      (
+        await postCardsBulk(
+          jsonRequest('POST', '/api/cards/bulk', { action: 'suspend', cardIds: [c1.id] }, { origin: 'https://evil.example' }),
+        )
+      ).status,
+    ).toBe(403);
+    expect((await postCardsBulk(jsonRequest('POST', '/api/cards/bulk', { action: 'suspend', cardIds: [] }))).status).toBe(400);
+    expect(
+      (
+        await postCardsBulk(
+          jsonRequest('POST', '/api/cards/bulk', {
+            action: 'suspend',
+            cardIds: Array.from({ length: MAX_BULK_CARD_IDS + 1 }, () => c1.id),
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await postCardsBulk(
+          jsonRequest('POST', '/api/cards/bulk', {
+            action: 'moveToDeck',
+            cardIds: [c1.id],
+            targetDeckId: 'missing-deck',
+          }),
+        )
+      ).status,
+    ).toBe(404);
+
+    // 1. setCardType
+    const setTypeRes = await postCardsBulk(
+      jsonRequest('POST', '/api/cards/bulk', {
+        action: 'setCardType',
+        cardIds: [c1.id, c3.id, 'no-such-id'],
+        cardType: 'typed',
+      }),
+    );
+    expect(setTypeRes.status).toBe(200);
+    expect((await setTypeRes.json()) as BulkCardActionResult).toEqual({
+      action: 'setCardType',
+      affectedCount: 2,
+      skippedCount: 1,
+    });
+    const afterSetType = (await (
+      await getCards(new Request(`${BASE_URL}/api/cards?deckId=${deckA.id}`))
+    ).json()) as { cards: Card[] };
+    expect(afterSetType.cards.find((c) => c.id === c1.id)?.cardType).toBe('typed');
+    expect(afterSetType.cards.find((c) => c.id === c3.id)?.cardType).toBe('typed');
+
+    // 2. suspend & 3. unsuspend
+    expect(
+      (
+        (await (
+          await postCardsBulk(jsonRequest('POST', '/api/cards/bulk', { action: 'suspend', cardIds: [c1.id] }))
+        ).json()) as BulkCardActionResult
+      ).affectedCount,
+    ).toBe(1);
+    const afterSuspend = (await (
+      await getCards(new Request(`${BASE_URL}/api/cards?deckId=${deckA.id}`))
+    ).json()) as { cards: Card[] };
+    expect(afterSuspend.cards.find((c) => c.id === c1.id)?.suspended).toBe(true);
+
+    expect(
+      (
+        (await (
+          await postCardsBulk(jsonRequest('POST', '/api/cards/bulk', { action: 'unsuspend', cardIds: [c1.id, c2.id] }))
+        ).json()) as BulkCardActionResult
+      ).affectedCount,
+    ).toBe(2);
+    const afterUnsuspend = (await (
+      await getCards(new Request(`${BASE_URL}/api/cards?deckId=${deckA.id}`))
+    ).json()) as { cards: Card[] };
+    expect(afterUnsuspend.cards.find((c) => c.id === c1.id)?.suspended).toBe(false);
+    expect(afterUnsuspend.cards.find((c) => c.id === c2.id)?.suspended).toBe(false);
+
+    // 4. moveToDeck (missing targetDeckId -> 400, then valid move)
+    expect(
+      (
+        await postCardsBulk(
+          jsonRequest('POST', '/api/cards/bulk', {
+            action: 'moveToDeck',
+            cardIds: [c1.id],
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    const moveRes = await postCardsBulk(
+      jsonRequest('POST', '/api/cards/bulk', {
+        action: 'moveToDeck',
+        cardIds: [c1.id, c2.id],
+        targetDeckId: deckB.id,
+      }),
+    );
+    expect(moveRes.status).toBe(200);
+    expect(((await moveRes.json()) as BulkCardActionResult).affectedCount).toBe(2);
+    const deckAAfterMove = (await (
+      await getCards(new Request(`${BASE_URL}/api/cards?deckId=${deckA.id}`))
+    ).json()) as { cards: Card[] };
+    const deckBAfterMove = (await (
+      await getCards(new Request(`${BASE_URL}/api/cards?deckId=${deckB.id}`))
+    ).json()) as { cards: Card[] };
+    expect(deckAAfterMove.cards.some((c) => c.id === c1.id || c.id === c2.id)).toBe(false);
+    expect(deckBAfterMove.cards.find((c) => c.id === c1.id)?.deckId).toBe(deckB.id);
+    expect(deckBAfterMove.cards.find((c) => c.id === c2.id)?.deckId).toBe(deckB.id);
+
+    // 5. resetSrs (and verify undo does not resurrect reset card)
+    expect((await postReview(jsonRequest('POST', '/api/study/review', { cardId: c1.id, rating: 4 }))).status).toBe(200);
+    const resetRes = await postCardsBulk(
+      jsonRequest('POST', '/api/cards/bulk', { action: 'resetSrs', cardIds: [c1.id] }),
+    );
+    expect(resetRes.status).toBe(200);
+    expect(((await resetRes.json()) as BulkCardActionResult).affectedCount).toBe(1);
+    const afterReset = (await (
+      await getCards(new Request(`${BASE_URL}/api/cards?deckId=${deckB.id}`))
+    ).json()) as { cards: Card[] };
+    expect(afterReset.cards.find((c) => c.id === c1.id)?.srs.state).toBe('new');
+    expect((await postUndo(jsonRequest('POST', '/api/study/undo', {}))).status).toBe(404);
+
+    // 6. delete
+    const delRes = await postCardsBulk(
+      jsonRequest('POST', '/api/cards/bulk', { action: 'delete', cardIds: [c1.id, c2.id, c3.id] }),
+    );
+    expect(delRes.status).toBe(200);
+    expect(((await delRes.json()) as BulkCardActionResult).affectedCount).toBe(3);
+
+    const afterBoot = (await (await getBootstrap()).json()) as BootstrapSnapshot;
+    const afterStats = (await (await getStats()).json()) as StatsSummary;
+    expect(afterBoot.stats.totalCards).toBe(boot.stats.totalCards);
+    expect(afterStats.totalCards).toBe(boot.stats.totalCards);
+
+    // Audio settings PATCH validation & persistence
+    expect((await patchSettings(jsonRequest('PATCH', '/api/settings', { speechRate: 1.5 }))).status).toBe(400);
+    expect((await patchSettings(jsonRequest('PATCH', '/api/settings', { autoPlayAudio: 'yes' }))).status).toBe(400);
+    const audioPatchRes = await patchSettings(
+      jsonRequest('PATCH', '/api/settings', { autoPlayAudio: true, speechRate: 0.8 }),
+    );
+    expect(audioPatchRes.status).toBe(200);
+    const audioSaved = (await audioPatchRes.json()) as { settings: StudySettings };
+    expect(audioSaved.settings.autoPlayAudio).toBe(true);
+    expect(audioSaved.settings.speechRate).toBe(0.8);
+    expect(audioPatchRes.headers.get('set-cookie')).toBeNull();
+
+    const finalBoot = (await (await getBootstrap()).json()) as BootstrapSnapshot;
+    expect(finalBoot.settings.autoPlayAudio).toBe(true);
+    expect(finalBoot.settings.speechRate).toBe(0.8);
   });
 });

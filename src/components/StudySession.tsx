@@ -41,6 +41,7 @@ import type {
   DeckWithStats,
   PronunciationAccent,
   Rating,
+  SpeechRate,
   StudyMode,
   StudyQueueResult,
   UndoSummary,
@@ -53,6 +54,8 @@ interface StudySessionProps {
   allDecks: readonly DeckWithStats[];
   defaultMode: StudyMode;
   accent: PronunciationAccent;
+  autoPlayAudio: boolean;
+  speechRate: SpeechRate;
   fetchStudyQueue: (
     deckId?: string,
     includeFuture?: boolean,
@@ -219,6 +222,8 @@ export function StudySession({
   allDecks,
   defaultMode,
   accent,
+  autoPlayAudio,
+  speechRate,
   fetchStudyQueue,
   submitReview,
   undoLastReview,
@@ -252,15 +257,17 @@ export function StudySession({
   const modeTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const skipTypedAutofocusRef = useRef(false);
   const editInFlightRef = useRef(false);
-  const speech = useSpeech(accent);
+  const lastAutoPlayedKeyRef = useRef<string | null>(null);
+  const speech = useSpeech(accent, speechRate);
 
   const resetCardTransientState = useCallback(() => {
+    speech.stop();
     setRevealed(false);
     setTypedInput('');
     setTypedResult(null);
     setTypedHint('');
     setHintLevel(0);
-  }, []);
+  }, [speech.stop]);
 
   const loadQueue = useCallback(
     async (early: boolean = false) => {
@@ -268,6 +275,7 @@ export function StudySession({
       try {
         const result = await fetchStudyQueue(queueDeckParam, early);
         setQueueState(result);
+        lastAutoPlayedKeyRef.current = null;
         setNowTick(Date.now());
         resetCardTransientState();
       } catch (err) {
@@ -373,11 +381,44 @@ export function StudySession({
       onToast('Trình duyệt hiện tại không hỗ trợ phát âm Web Speech API.', 'info');
       return;
     }
-    const ok = speech.speak(currentCard.term, accent);
+    const ok = speech.speak(currentCard.term, accent, speechRate);
     if (!ok) {
       onToast('Không thể phát âm từ vựng này trên thiết bị hiện tại.', 'info');
     }
-  }, [currentCard, speech, accent, onToast]);
+  }, [currentCard, speech, accent, speechRate, onToast]);
+
+  // Spoiler-safe, fail-silent automatic pronunciation on card/answer reveal transitions.
+  useEffect(() => {
+    if (!autoPlayAudio || !speech.supported || loading || !currentCard || editingCard !== null) {
+      return;
+    }
+    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+      return;
+    }
+    const isAllowedSide =
+      (effectiveView === 'standard' && !revealed) ||
+      ((effectiveView === 'reverse' || effectiveView === 'typed') && revealed);
+    if (!isAllowedSide) {
+      return;
+    }
+    const transitionKey = `${currentCard.id}:${effectiveView}:${revealed ? 'back' : 'front'}`;
+    if (lastAutoPlayedKeyRef.current === transitionKey) {
+      return;
+    }
+    lastAutoPlayedKeyRef.current = transitionKey;
+    speech.speak(currentCard.term, accent, speechRate);
+  }, [
+    autoPlayAudio,
+    speech.supported,
+    speech.speak,
+    loading,
+    currentCard,
+    editingCard,
+    effectiveView,
+    revealed,
+    accent,
+    speechRate,
+  ]);
 
   const handleRequestHint = useCallback(() => {
     if (!currentCard || effectiveView !== 'typed' || revealed || !hintPreview) return;
@@ -413,6 +454,7 @@ export function StudySession({
           try {
             const refreshed = await fetchStudyQueue(queueDeckParam, includeFuture);
             setQueueState(refreshed);
+            lastAutoPlayedKeyRef.current = null;
             setNowTick(Date.now());
             resetCardTransientState();
           } catch (refreshErr) {
@@ -431,6 +473,7 @@ export function StudySession({
                 latestUndo: nextLatestUndo,
               };
             });
+            lastAutoPlayedKeyRef.current = null;
             resetCardTransientState();
             onToast(
               refreshErr instanceof Error
@@ -499,6 +542,7 @@ export function StudySession({
 
   const handleSuspendCurrentCard = useCallback(async () => {
     if (!currentCard || busy) return;
+    speech.stop();
     const suspendedTerm = currentCard.term;
     setBusy(true);
     let suspendedOk = false;
@@ -507,6 +551,7 @@ export function StudySession({
       suspendedOk = true;
       const refreshed = await fetchStudyQueue(queueDeckParam, includeFuture);
       setQueueState(refreshed);
+      lastAutoPlayedKeyRef.current = null;
       setNowTick(Date.now());
       resetCardTransientState();
       onToast(`Đã tạm ẩn "${suspendedTerm}". Có thể mở lại trong Kho thẻ.`, 'info');
@@ -514,6 +559,7 @@ export function StudySession({
       if (suspendedOk) {
         const suspendedId = currentCard.id;
         setQueueState((prev) => (prev ? removeCardFromQueueState(prev, suspendedId) : prev));
+        lastAutoPlayedKeyRef.current = null;
         resetCardTransientState();
         onToast(
           err instanceof Error
@@ -530,6 +576,7 @@ export function StudySession({
   }, [
     currentCard,
     busy,
+    speech.stop,
     updateCard,
     fetchStudyQueue,
     queueDeckParam,
@@ -541,12 +588,14 @@ export function StudySession({
   const handleRate = useCallback(
     async (rating: Rating) => {
       if (!currentCard || busy || !revealed) return;
+      speech.stop();
       setBusy(true);
       try {
         await submitReview(currentCard.id, rating);
         setSessionReviewedCount((c) => c + 1);
         const refreshed = await fetchStudyQueue(queueDeckParam, includeFuture);
         setQueueState(refreshed);
+        lastAutoPlayedKeyRef.current = null;
         setNowTick(Date.now());
         resetCardTransientState();
       } catch (err) {
@@ -559,6 +608,7 @@ export function StudySession({
       currentCard,
       busy,
       revealed,
+      speech.stop,
       submitReview,
       fetchStudyQueue,
       queueDeckParam,
@@ -570,12 +620,14 @@ export function StudySession({
 
   const handleUndo = useCallback(async () => {
     if (busy || !queueState?.latestUndo) return;
+    speech.stop();
     setBusy(true);
     try {
       const res = await undoLastReview(isAllDecks ? {} : { deckId: deck.id });
       setSessionReviewedCount((c) => Math.max(0, c - 1));
       const refreshed = await fetchStudyQueue(queueDeckParam, includeFuture);
       setQueueState(refreshed);
+      lastAutoPlayedKeyRef.current = null;
       setNowTick(Date.now());
       resetCardTransientState();
       onToast(`Đã hoàn tác thẻ "${res.restoredCard.term}".`, 'info');
@@ -587,6 +639,7 @@ export function StudySession({
   }, [
     busy,
     queueState?.latestUndo,
+    speech.stop,
     undoLastReview,
     isAllDecks,
     deck.id,

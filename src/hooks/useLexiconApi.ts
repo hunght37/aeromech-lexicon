@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createThemeSyncQueue, type ThemeSyncQueue } from '@/core/theme-queue';
 import type {
   BootstrapSnapshot,
+  BulkCardAction,
+  BulkCardActionResult,
   Card,
   CardContentInput,
   CardFilters,
@@ -74,6 +76,7 @@ export interface UseLexiconApiResult {
   ) => Promise<Card>;
   deleteCard: (id: string) => Promise<void>;
   resetCard: (id: string) => Promise<Card>;
+  bulkCardAction: (action: BulkCardAction) => Promise<BulkCardActionResult>;
   fetchStudyQueue: (
     deckId?: string,
     includeFuture?: boolean,
@@ -383,6 +386,8 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
       if (filters.deckId && filters.deckId !== 'all') params.set('deckId', filters.deckId);
       if (filters.search && filters.search.trim().length > 0) params.set('search', filters.search.trim());
       if (filters.state) params.set('state', filters.state);
+      if (filters.cardType) params.set('cardType', filters.cardType);
+      if (filters.suspended !== undefined) params.set('suspended', String(filters.suspended));
       if (filters.leech) params.set('leech', '1');
       if (filters.tag && filters.tag !== 'all') params.set('tag', filters.tag);
       const qs = params.toString();
@@ -450,6 +455,21 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
       const data = (await res.json()) as { card: Card };
       await refreshBootstrap();
       return data.card;
+    },
+    [refreshBootstrap],
+  );
+
+  const bulkCardAction = useCallback(
+    async (action: BulkCardAction): Promise<BulkCardActionResult> => {
+      const res = await fetch('/api/cards/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(action),
+      });
+      if (!res.ok) throw new Error(await readApiError(res, 'Không thể thực hiện thao tác hàng loạt.'));
+      const data = (await res.json()) as BulkCardActionResult;
+      await refreshBootstrap();
+      return data;
     },
     [refreshBootstrap],
   );
@@ -726,6 +746,7 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
     updateCard,
     deleteCard,
     resetCard,
+    bulkCardAction,
     fetchStudyQueue,
     submitReview,
     undoLastReview,

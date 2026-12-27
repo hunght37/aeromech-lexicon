@@ -247,6 +247,8 @@ describe('SQLite repository (:memory:)', () => {
         accent: 'en-US',
         theme: 'dark',
         defaultStudyMode: 'standard',
+        autoPlayAudio: false,
+        speechRate: 1,
       });
 
       const createdTyped = migratedRepo.createCard(
@@ -269,6 +271,12 @@ describe('SQLite repository (:memory:)', () => {
         expect(cols).not.toContain('notes');
         expect(() =>
           verifyDb.prepare("UPDATE settings SET default_study_mode = 'cloze' WHERE id = 1").run(),
+        ).toThrow();
+        expect(() =>
+          verifyDb.prepare('UPDATE settings SET speech_rate = 1.5 WHERE id = 1').run(),
+        ).toThrow();
+        expect(() =>
+          verifyDb.prepare('UPDATE settings SET auto_play_audio = 2 WHERE id = 1').run(),
         ).toThrow();
       } finally {
         verifyDb.close();
@@ -382,5 +390,128 @@ describe('SQLite repository (:memory:)', () => {
     expect(dist.masteredCount).toBe(decks.reduce((s, d) => s + d.stats.mastered, 0));
     expect(dist.suspendedCount).toBe(decks.reduce((s, d) => s + d.stats.suspended, 0));
     expect(dist.leechCount).toBe(decks.reduce((s, d) => s + d.stats.leechCount, 0));
+  });
+
+  it('REP-11: filters by cardType/suspended, runs chunked transactional bulk actions, preserves/invalidates undo, and backs up audio settings', () => {
+    const deckA = repo.createDeck({ name: 'Bulk A', description: '' }, baseNow);
+    const deckB = repo.createDeck({ name: 'Bulk B', description: '' }, baseNow);
+
+    // Create 115 cards to cross the 100-item SQLite chunk boundary.
+    const createdIds: string[] = [];
+    for (let i = 0; i < 115; i += 1) {
+      const card = repo.createCard(
+        {
+          deckId: deckA.id,
+          cardType: i % 3 === 0 ? 'typed' : i % 3 === 1 ? 'reverse' : 'basic',
+          term: `bulk-term-${i}`,
+          meaningVi: `nghĩa ${i}`,
+          suspended: i % 2 === 0,
+        },
+        baseNow + i,
+      );
+      createdIds.push(card.id);
+    }
+
+    // Combined filters: cardType + suspended + deckId + search
+    const filtered = repo.listCards({
+      deckId: deckA.id,
+      cardType: 'typed',
+      suspended: true,
+      search: 'bulk-term-0',
+    });
+    expect(filtered.map((c) => c.term)).toEqual(['bulk-term-0']);
+    const typedActive = repo.listCards({
+      deckId: deckA.id,
+      cardType: 'typed',
+      suspended: false,
+    });
+    expect(typedActive.every((c) => c.cardType === 'typed' && !c.suspended)).toBe(true);
+    expect(typedActive.length).toBeGreaterThan(0);
+
+    // Review card 0 so we can test Undo preservation & resetSrs invalidation.
+    const revRes = repo.submitReview(createdIds[0]!, 4, baseNow + 500);
+    expect(revRes).not.toBeNull();
+    const reviewedAt = revRes!.card.srs.lastReviewedAt;
+    expect(repo.getLatestUndo(deckA.id)?.cardId).toBe(createdIds[0]);
+
+    // Chunked suspend with duplicate ID across chunk boundary, missing ID, and SQLi literal.
+    const sqliId = "x' OR '1'='1";
+    const bulkSuspend = repo.bulkCardAction(
+      {
+        action: 'suspend',
+        cardIds: [...createdIds, createdIds[0]!, 'missing-id', sqliId],
+      },
+      baseNow + 600,
+    );
+    expect(bulkSuspend.affectedCount).toBe(115);
+    expect(bulkSuspend.skippedCount).toBe(3);
+    expect(repo.getCard(createdIds[0]!)?.srs.lastReviewedAt).toBe(reviewedAt);
+    expect(repo.getLatestUndo(deckA.id)?.cardId).toBe(createdIds[0]);
+
+    // Unsuspend preserves Undo too.
+    const bulkUnsuspend = repo.bulkCardAction(
+      { action: 'unsuspend', cardIds: [createdIds[0]!, createdIds[1]!] },
+      baseNow + 700,
+    );
+    expect(bulkUnsuspend).toEqual({ action: 'unsuspend', affectedCount: 2, skippedCount: 0 });
+    expect(repo.getCard(createdIds[0]!)?.suspended).toBe(false);
+    expect(repo.getCard(createdIds[0]!)?.srs.lastReviewedAt).toBe(reviewedAt);
+
+    // setCardType across chunk preserves Undo.
+    const bulkType = repo.bulkCardAction(
+      { action: 'setCardType', cardIds: createdIds, cardType: 'reverse' },
+      baseNow + 800,
+    );
+    expect(bulkType).toEqual({ action: 'setCardType', affectedCount: 115, skippedCount: 0 });
+    expect(repo.getCard(createdIds[114]!)?.cardType).toBe('reverse');
+    expect(repo.getCard(createdIds[0]!)?.srs.lastReviewedAt).toBe(reviewedAt);
+
+    // moveToDeck to missing deck throws 404 and leaves deckIds untouched.
+    expect(() =>
+      repo.bulkCardAction(
+        { action: 'moveToDeck', cardIds: [createdIds[0]!], targetDeckId: 'missing-deck' },
+        baseNow + 900,
+      ),
+    ).toThrow(/Không tìm thấy bộ thẻ đích/);
+    expect(repo.getCard(createdIds[0]!)?.deckId).toBe(deckA.id);
+
+    // moveToDeck to deckB preserves Undo (global undo still sees card 0).
+    const bulkMove = repo.bulkCardAction(
+      { action: 'moveToDeck', cardIds: createdIds, targetDeckId: deckB.id },
+      baseNow + 1000,
+    );
+    expect(bulkMove).toEqual({ action: 'moveToDeck', affectedCount: 115, skippedCount: 0 });
+    expect(repo.getCard(createdIds[0]!)?.deckId).toBe(deckB.id);
+    expect(repo.getLatestUndo()?.cardId).toBe(createdIds[0]);
+
+    // resetSrs resets SRS state and invalidates stale Undo.
+    const bulkReset = repo.bulkCardAction(
+      { action: 'resetSrs', cardIds: [createdIds[0]!] },
+      baseNow + 1100,
+    );
+    expect(bulkReset).toEqual({ action: 'resetSrs', affectedCount: 1, skippedCount: 0 });
+    expect(repo.getCard(createdIds[0]!)?.srs.state).toBe('new');
+    expect(repo.getCard(createdIds[0]!)?.srs.lastReviewedAt).toBeNull();
+    expect(repo.getLatestUndo()).toBeNull();
+    expect(repo.undoLastReview({ logId: revRes!.log.id }, baseNow + 1200)).toBeNull();
+
+    // Audio settings round-trip through updateSettings + export/restore backup.
+    const updatedSettings = repo.updateSettings({ autoPlayAudio: true, speechRate: 0.8 });
+    expect(updatedSettings.autoPlayAudio).toBe(true);
+    expect(updatedSettings.speechRate).toBe(0.8);
+    const snapshot = repo.exportFullState();
+    repo.updateSettings({ autoPlayAudio: false, speechRate: 1.2 });
+    repo.restoreFullState(snapshot);
+    expect(repo.getSettings().autoPlayAudio).toBe(true);
+    expect(repo.getSettings().speechRate).toBe(0.8);
+
+    // Delete cascades review_logs and removes all 115 cards across chunks.
+    const bulkDelete = repo.bulkCardAction(
+      { action: 'delete', cardIds: [...createdIds, 'nonexistent'] },
+      baseNow + 1300,
+    );
+    expect(bulkDelete).toEqual({ action: 'delete', affectedCount: 115, skippedCount: 1 });
+    expect(repo.listCardsByDeck(deckB.id)).toHaveLength(0);
+    expect(repo.exportFullState().reviewLogs.some((l) => l.cardId === createdIds[0])).toBe(false);
   });
 });

@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createSeedState } from '@/core/seed';
-import { MAX_BACKUP_BYTES } from '@/core/types';
+import { MAX_BACKUP_BYTES, MAX_BULK_CARD_IDS } from '@/core/types';
 import {
+  isSpeechRate,
+  normalizeSpeechRate,
   parseAndValidateBackup,
   parseJsonSafe,
   serializeBackup,
   validateAppState,
+  validateBulkCardAction,
   validateCardCreate,
   validateCardUpdate,
   validateDeckCreate,
@@ -186,5 +189,136 @@ describe('validation & prototype pollution guards', () => {
       },
     };
     expect(parseAndValidateBackup(JSON.stringify(unknownMode)).ok).toBe(false);
+  });
+
+  it('VAL-06: validates bulk card actions strictly, enforces pre-dedupe cap, and blocks pollution', () => {
+    expect(validateBulkCardAction({ action: 'suspend', cardIds: [] }).ok).toBe(false);
+
+    // Must reject > MAX_BULK_CARD_IDS BEFORE deduplicating identical IDs.
+    const dupOversized = Array.from({ length: MAX_BULK_CARD_IDS + 1 }, () => 'card-1');
+    expect(validateBulkCardAction({ action: 'suspend', cardIds: dupOversized }).ok).toBe(false);
+
+    // Exact MAX_BULK_CARD_IDS boundary is allowed.
+    const exactMax = Array.from({ length: MAX_BULK_CARD_IDS }, (_, idx) => `card-${idx}`);
+    const exactMaxRes = validateBulkCardAction({ action: 'suspend', cardIds: exactMax });
+    expect(exactMaxRes.ok).toBe(true);
+    if (exactMaxRes.ok) {
+      expect(exactMaxRes.value.cardIds).toHaveLength(MAX_BULK_CARD_IDS);
+    }
+
+    // Rejects forbidden/empty/oversized/non-string IDs and unknown actions.
+    expect(validateBulkCardAction({ action: 'suspend', cardIds: ['__proto__'] }).ok).toBe(false);
+    expect(validateBulkCardAction({ action: 'suspend', cardIds: ['constructor'] }).ok).toBe(false);
+    expect(validateBulkCardAction({ action: 'suspend', cardIds: ['   '] }).ok).toBe(false);
+    expect(validateBulkCardAction({ action: 'suspend', cardIds: ['a'.repeat(121)] }).ok).toBe(false);
+    expect(validateBulkCardAction({ action: 'suspend', cardIds: [123] }).ok).toBe(false);
+    expect(validateBulkCardAction({ action: 'suspend', cardIds: [null] }).ok).toBe(false);
+    expect(validateBulkCardAction({ action: 'explode', cardIds: ['c1'] }).ok).toBe(false);
+    expect(validateBulkCardAction({ action: 'suspend', cardIds: 'c1' }).ok).toBe(false);
+
+    // Prototype pollution key in object root rejected.
+    const parsedProto = parseJsonSafe('{"action":"suspend","cardIds":["c1"],"__proto__":{"x":1}}');
+    expect(parsedProto.ok).toBe(false);
+    const nestedProto = JSON.parse('{"action":"suspend","cardIds":["c1"],"extra":{"constructor":1}}') as unknown;
+    expect(validateBulkCardAction(nestedProto).ok).toBe(false);
+
+    // Deduplicates valid IDs preserving order when raw length <= 500.
+    const deduped = validateBulkCardAction({
+      action: 'unsuspend',
+      cardIds: ['c2', 'c1', 'c2', ' c3 ', 'c1'],
+    });
+    expect(deduped.ok).toBe(true);
+    if (deduped.ok) {
+      expect(deduped.value).toEqual({ action: 'unsuspend', cardIds: ['c2', 'c1', 'c3'] });
+    }
+
+    // setCardType requires valid cardType.
+    expect(validateBulkCardAction({ action: 'setCardType', cardIds: ['c1'] }).ok).toBe(false);
+    expect(validateBulkCardAction({ action: 'setCardType', cardIds: ['c1'], cardType: 'mcq' }).ok).toBe(false);
+    const setTypeOk = validateBulkCardAction({
+      action: 'setCardType',
+      cardIds: ['c1'],
+      cardType: 'typed',
+    });
+    expect(setTypeOk.ok).toBe(true);
+
+    // moveToDeck requires valid targetDeckId.
+    expect(validateBulkCardAction({ action: 'moveToDeck', cardIds: ['c1'] }).ok).toBe(false);
+    expect(validateBulkCardAction({ action: 'moveToDeck', cardIds: ['c1'], targetDeckId: '' }).ok).toBe(false);
+    expect(
+      validateBulkCardAction({ action: 'moveToDeck', cardIds: ['c1'], targetDeckId: 'prototype' }).ok,
+    ).toBe(false);
+    const moveOk = validateBulkCardAction({
+      action: 'moveToDeck',
+      cardIds: ['c1'],
+      targetDeckId: 'deck-2',
+    });
+    expect(moveOk.ok).toBe(true);
+
+    expect(validateBulkCardAction({ action: 'resetSrs', cardIds: ['c1'] }).ok).toBe(true);
+    expect(validateBulkCardAction({ action: 'delete', cardIds: ['c1'] }).ok).toBe(true);
+  });
+
+  it('VAL-07: validates autoPlayAudio and speechRate in settings patch and backups', () => {
+    expect(isSpeechRate(0.8)).toBe(true);
+    expect(isSpeechRate(1)).toBe(true);
+    expect(isSpeechRate(1.2)).toBe(true);
+    expect(isSpeechRate(1.5)).toBe(false);
+    expect(isSpeechRate('1')).toBe(false);
+    expect(normalizeSpeechRate(1.2)).toBe(1.2);
+    expect(normalizeSpeechRate(2)).toBe(1);
+    expect(normalizeSpeechRate(Number.NaN)).toBe(1);
+
+    expect(validateSettingsPatch({ autoPlayAudio: 'true' }).ok).toBe(false);
+    expect(validateSettingsPatch({ autoPlayAudio: 1 }).ok).toBe(false);
+    expect(validateSettingsPatch({ speechRate: 1.5 }).ok).toBe(false);
+    expect(validateSettingsPatch({ speechRate: 0 }).ok).toBe(false);
+    expect(validateSettingsPatch({ speechRate: Number.NaN }).ok).toBe(false);
+    expect(validateSettingsPatch({ speechRate: '1' }).ok).toBe(false);
+
+    const okPatch = validateSettingsPatch({ autoPlayAudio: true, speechRate: 1.2 });
+    expect(okPatch.ok).toBe(true);
+    if (okPatch.ok) {
+      expect(okPatch.value).toEqual({ autoPlayAudio: true, speechRate: 1.2 });
+    }
+
+    // Legacy backup omitting autoPlayAudio & speechRate defaults cleanly.
+    const seed = createSeedState(1_700_000_000_000);
+    const { autoPlayAudio: _a, speechRate: _r, ...legacySettings } = seed.settings;
+    void _a;
+    void _r;
+    const legacyBackup = { ...seed, settings: legacySettings };
+    const legacyRes = validateAppState(legacyBackup, { strict: true });
+    expect(legacyRes.ok).toBe(true);
+    if (legacyRes.ok) {
+      expect(legacyRes.value.state.settings.autoPlayAudio).toBe(false);
+      expect(legacyRes.value.state.settings.speechRate).toBe(1);
+    }
+
+    // Backup with valid audio settings preserves values.
+    const audioBackup = {
+      ...seed,
+      settings: { ...seed.settings, autoPlayAudio: true, speechRate: 1.2 },
+    };
+    const audioRes = validateAppState(audioBackup, { strict: true });
+    expect(audioRes.ok).toBe(true);
+    if (audioRes.ok) {
+      expect(audioRes.value.state.settings.autoPlayAudio).toBe(true);
+      expect(audioRes.value.state.settings.speechRate).toBe(1.2);
+    }
+
+    // Invalid audio settings rejected in strict mode, repaired in lenient mode.
+    const badBackup = {
+      ...seed,
+      settings: { ...seed.settings, autoPlayAudio: 'yes', speechRate: 1.5 },
+    };
+    expect(validateAppState(badBackup, { strict: true }).ok).toBe(false);
+    const repaired = validateAppState(badBackup, { strict: false });
+    expect(repaired.ok).toBe(true);
+    if (repaired.ok) {
+      expect(repaired.value.repairedCount).toBe(1);
+      expect(repaired.value.state.settings.autoPlayAudio).toBe(false);
+      expect(repaired.value.state.settings.speechRate).toBe(1);
+    }
   });
 });

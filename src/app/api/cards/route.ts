@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import type { CardFilters, CardState } from '@/core/types';
+import type { CardFilters, CardState, CardType } from '@/core/types';
 import { MAX_JSON_BODY_BYTES } from '@/core/types';
-import { validateCardCreate, validateId } from '@/core/validation';
+import { VALID_CARD_TYPES, validateCardCreate, validateId } from '@/core/validation';
 import { apiError, assertSameOrigin, readJsonBody, toErrorResponse } from '@/server/http';
 import { getActiveRepository } from '@/server/repo';
 
@@ -28,6 +28,25 @@ export async function GET(request: Request): Promise<NextResponse> {
         return apiError(400, 'Trạng thái lọc thẻ không hợp lệ.');
       }
       filters.state = stateParam as CardState;
+    }
+
+    const cardTypeParam = url.searchParams.get('cardType');
+    if (cardTypeParam && cardTypeParam !== 'all') {
+      if (!VALID_CARD_TYPES.has(cardTypeParam)) {
+        return apiError(400, 'Loại thẻ lọc không hợp lệ.');
+      }
+      filters.cardType = cardTypeParam as CardType;
+    }
+
+    const suspendedParam = url.searchParams.get('suspended');
+    if (suspendedParam && suspendedParam !== 'all') {
+      if (suspendedParam === 'true') {
+        filters.suspended = true;
+      } else if (suspendedParam === 'false') {
+        filters.suspended = false;
+      } else {
+        return apiError(400, 'Trạng thái ẩn lọc không hợp lệ.');
+      }
     }
 
     const searchParam = url.searchParams.get('search');

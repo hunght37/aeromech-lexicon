@@ -35,8 +35,10 @@ import {
 import { CardFormModal } from '@/components/CardFormModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { isLeech } from '@/core/srs';
-import { CARD_TYPE_META } from '@/core/types';
+import { CARD_TYPE_META, MAX_BULK_CARD_IDS } from '@/core/types';
 import type {
+  BulkCardAction,
+  BulkCardActionResult,
   Card,
   CardContentInput,
   CardFilters,
@@ -44,6 +46,7 @@ import type {
   CardType,
   DeckWithStats,
 } from '@/core/types';
+import { cn } from '@/lib/utils';
 
 interface CardBrowserProps {
   decks: readonly DeckWithStats[];
@@ -57,6 +60,7 @@ interface CardBrowserProps {
   ) => Promise<Card>;
   deleteCard: (id: string) => Promise<void>;
   resetCard: (id: string) => Promise<Card>;
+  bulkCardAction: (action: BulkCardAction) => Promise<BulkCardActionResult>;
   onToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
@@ -80,10 +84,13 @@ export function CardBrowser({
   updateCard,
   deleteCard,
   resetCard,
+  bulkCardAction,
   onToast,
 }: CardBrowserProps): React.JSX.Element {
   const [deckFilter, setDeckFilter] = useState(initialDeckId || 'all');
   const [stateFilter, setStateFilter] = useState('all');
+  const [cardTypeFilter, setCardTypeFilter] = useState<'all' | CardType>('all');
+  const [suspendedFilter, setSuspendedFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [tagFilter, setTagFilter] = useState('all');
   const [leechOnly, setLeechOnly] = useState(false);
   const [searchInput, setSearchInput] = useState('');
@@ -93,18 +100,51 @@ export function CardBrowser({
   const [editingCard, setEditingCard] = useState<Card | null>(null);
   const [deletingCard, setDeletingCard] = useState<Card | null>(null);
   const [busy, setBusy] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkCardType, setBulkCardType] = useState<CardType>('basic');
+  const [bulkTargetDeckId, setBulkTargetDeckId] = useState<string>(() => decks[0]?.id ?? '');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmBulkAction, setConfirmBulkAction] = useState<null | 'resetSrs' | 'delete'>(null);
 
   const reqIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
 
   const deckNamesById = useMemo(
     () => new Map<string, string>(decks.map((d) => [d.id, d.name])),
     [decks],
   );
 
+  const selectableCards = useMemo(() => cards.slice(0, MAX_BULK_CARD_IDS), [cards]);
+  const allSelectableSelected = useMemo(
+    () => selectableCards.length > 0 && selectableCards.every((c) => selectedIds.has(c.id)),
+    [selectableCards, selectedIds],
+  );
+  const someSelected = selectedIds.size > 0;
+  const headerDisabled = bulkBusy || selectableCards.length === 0;
+
+  useEffect(() => {
+    if (!selectAllRef.current) return;
+    selectAllRef.current.indeterminate = someSelected && !allSelectableSelected;
+  }, [someSelected, allSelectableSelected, loading, selectableCards]);
+
+  useEffect(() => {
+    if (decks.length === 0) {
+      setBulkTargetDeckId('');
+      return;
+    }
+    if (!decks.some((d) => d.id === bulkTargetDeckId)) {
+      setBulkTargetDeckId(decks[0]!.id);
+    }
+  }, [decks, bulkTargetDeckId]);
+
   useEffect(() => {
     setDeckFilter(initialDeckId || 'all');
   }, [initialDeckId]);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [deckFilter, stateFilter, cardTypeFilter, suspendedFilter, tagFilter, leechOnly, searchInput]);
 
   const loadCards = useCallback(async () => {
     abortRef.current?.abort();
@@ -117,6 +157,12 @@ export function CardBrowser({
       const filters: CardFilters = {
         ...(deckFilter !== 'all' ? { deckId: deckFilter } : {}),
         ...(stateFilter !== 'all' ? { state: stateFilter as CardState } : {}),
+        ...(cardTypeFilter !== 'all' ? { cardType: cardTypeFilter } : {}),
+        ...(suspendedFilter === 'active'
+          ? { suspended: false }
+          : suspendedFilter === 'suspended'
+            ? { suspended: true }
+            : {}),
         ...(tagFilter !== 'all' ? { tag: tagFilter } : {}),
         ...(leechOnly ? { leech: true } : {}),
         ...(searchInput.trim() ? { search: searchInput.trim() } : {}),
@@ -124,6 +170,17 @@ export function CardBrowser({
       const result = await fetchCards(filters, controller.signal);
       if (reqId !== reqIdRef.current) return;
       setCards(result);
+      setSelectedIds((prev) => {
+        if (prev.size === 0) return prev;
+        const validIds = new Set(result.map((c) => c.id));
+        let changed = false;
+        const next = new Set<string>();
+        for (const id of prev) {
+          if (validIds.has(id)) next.add(id);
+          else changed = true;
+        }
+        return changed ? next : prev;
+      });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (reqId !== reqIdRef.current) return;
@@ -133,7 +190,17 @@ export function CardBrowser({
         setLoading(false);
       }
     }
-  }, [deckFilter, stateFilter, tagFilter, leechOnly, searchInput, fetchCards, onToast]);
+  }, [
+    deckFilter,
+    stateFilter,
+    cardTypeFilter,
+    suspendedFilter,
+    tagFilter,
+    leechOnly,
+    searchInput,
+    fetchCards,
+    onToast,
+  ]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -186,9 +253,16 @@ export function CardBrowser({
     if (!deletingCard) return;
     setBusy(true);
     try {
+      const deletedId = deletingCard.id;
       const term = deletingCard.term;
-      await deleteCard(deletingCard.id);
+      await deleteCard(deletedId);
       setDeletingCard(null);
+      setSelectedIds((prev) => {
+        if (!prev.has(deletedId)) return prev;
+        const next = new Set(prev);
+        next.delete(deletedId);
+        return next;
+      });
       onToast(`Đã xóa thẻ "${term}".`, 'success');
       await loadCards();
     } catch (err) {
@@ -197,6 +271,83 @@ export function CardBrowser({
       setBusy(false);
     }
   }
+
+  function handleToggleSelectAll(): void {
+    if (allSelectableSelected) {
+      setSelectedIds(new Set());
+      return;
+    }
+    const next = new Set(selectableCards.map((c) => c.id));
+    setSelectedIds(next);
+    if (cards.length > MAX_BULK_CARD_IDS) {
+      onToast(
+        `Đã chọn ${MAX_BULK_CARD_IDS} thẻ đầu tiên (giới hạn tối đa mỗi lần thao tác).`,
+        'info',
+      );
+    }
+  }
+
+  function handleToggleSelectRow(cardId: string): void {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(cardId)) {
+        next.delete(cardId);
+      } else {
+        if (next.size >= MAX_BULK_CARD_IDS) {
+          onToast(`Mỗi lần thao tác chỉ chọn tối đa ${MAX_BULK_CARD_IDS} thẻ.`, 'info');
+          return prev;
+        }
+        next.add(cardId);
+      }
+      return next;
+    });
+  }
+
+  async function executeBulkAction(action: BulkCardAction): Promise<void> {
+    if (action.cardIds.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const result = await bulkCardAction(action);
+      const skipNote =
+        result.skippedCount > 0 ? ` (bỏ qua ${result.skippedCount} thẻ không khả dụng)` : '';
+      let summary = '';
+      switch (action.action) {
+        case 'setCardType':
+          summary = `Đã đổi loại ${result.affectedCount} thẻ${skipNote}.`;
+          break;
+        case 'moveToDeck': {
+          const targetName = deckNamesById.get(action.targetDeckId) ?? 'bộ thẻ đích';
+          summary = `Đã chuyển ${result.affectedCount} thẻ sang "${targetName}"${skipNote}.`;
+          break;
+        }
+        case 'suspend':
+          summary = `Đã tạm ẩn ${result.affectedCount} thẻ${skipNote}.`;
+          break;
+        case 'unsuspend':
+          summary = `Đã hiện lại ${result.affectedCount} thẻ${skipNote}.`;
+          break;
+        case 'resetSrs':
+          summary = `Đã đặt lại tiến độ ${result.affectedCount} thẻ${skipNote}.`;
+          break;
+        case 'delete':
+          summary = `Đã xóa ${result.affectedCount} thẻ${skipNote}.`;
+          break;
+      }
+      setConfirmBulkAction(null);
+      setSelectedIds(new Set());
+      onToast(summary, result.affectedCount > 0 ? 'success' : 'info');
+      await loadCards();
+    } catch (err) {
+      onToast(
+        err instanceof Error ? err.message : 'Không thể thực hiện thao tác hàng loạt.',
+        'error',
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  const selectedCardIds = useMemo(() => [...selectedIds], [selectedIds]);
 
   return (
     <div className="space-y-5">
@@ -222,7 +373,7 @@ export function CardBrowser({
       {/* Filters bar */}
       <UiCard>
         <CardContent className="p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="relative lg:col-span-2">
+          <div className="relative sm:col-span-2 lg:col-span-5">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
               aria-hidden="true"
@@ -263,6 +414,37 @@ export function CardBrowser({
             </SelectContent>
           </Select>
 
+          <Select
+            value={cardTypeFilter}
+            onValueChange={(v) => setCardTypeFilter(v as 'all' | CardType)}
+          >
+            <SelectTrigger aria-label="Lọc theo loại thẻ">
+              <SelectValue placeholder="Mọi loại thẻ" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Mọi loại thẻ</SelectItem>
+              {CARD_TYPE_META.map((meta) => (
+                <SelectItem key={meta.value} value={meta.value}>
+                  {meta.labelVi}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={suspendedFilter}
+            onValueChange={(v) => setSuspendedFilter(v as 'all' | 'active' | 'suspended')}
+          >
+            <SelectTrigger aria-label="Lọc theo trạng thái ẩn">
+              <SelectValue placeholder="Tất cả (hiện & ẩn)" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Tất cả (hiện &amp; ẩn)</SelectItem>
+              <SelectItem value="active">Đang hoạt động</SelectItem>
+              <SelectItem value="suspended">Đang tạm ẩn</SelectItem>
+            </SelectContent>
+          </Select>
+
           <Select value={tagFilter} onValueChange={setTagFilter}>
             <SelectTrigger aria-label="Lọc theo chủ đề">
               <SelectValue placeholder="Mọi chủ đề" />
@@ -294,6 +476,138 @@ export function CardBrowser({
         </CardContent>
       </UiCard>
 
+      {/* Bulk action bar */}
+      {selectedIds.size > 0 ? (
+        <div
+          role="region"
+          aria-label="Thao tác hàng loạt"
+          className="flex flex-wrap items-center gap-2 rounded-2xl border border-accent/30 bg-subtle/80 px-3.5 py-2.5"
+        >
+          <span className="text-xs font-medium text-ink tabular-nums">
+            Đã chọn <span className="font-mono font-semibold">{selectedIds.size}</span> thẻ
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={bulkBusy}
+            onClick={() => setSelectedIds(new Set())}
+          >
+            Bỏ chọn
+          </Button>
+
+          <div className="flex items-center gap-1.5">
+            <Select
+              value={bulkCardType}
+              onValueChange={(v) => setBulkCardType(v as CardType)}
+              disabled={bulkBusy}
+            >
+              <SelectTrigger className="h-8 w-44 text-xs" aria-label="Chọn loại thẻ hàng loạt">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CARD_TYPE_META.map((meta) => (
+                  <SelectItem key={meta.value} value={meta.value}>
+                    {meta.labelVi}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={bulkBusy}
+              onClick={() =>
+                void executeBulkAction({
+                  action: 'setCardType',
+                  cardIds: selectedCardIds,
+                  cardType: bulkCardType,
+                })
+              }
+            >
+              Đổi loại
+            </Button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <Select
+              value={bulkTargetDeckId}
+              onValueChange={setBulkTargetDeckId}
+              disabled={bulkBusy || decks.length === 0}
+            >
+              <SelectTrigger className="h-8 w-40 text-xs" aria-label="Chọn bộ thẻ đích">
+                <SelectValue placeholder="Chọn bộ thẻ" />
+              </SelectTrigger>
+              <SelectContent>
+                {decks.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={bulkBusy || decks.length === 0 || !bulkTargetDeckId}
+              onClick={() =>
+                void executeBulkAction({
+                  action: 'moveToDeck',
+                  cardIds: selectedCardIds,
+                  targetDeckId: bulkTargetDeckId,
+                })
+              }
+            >
+              Chuyển bộ
+            </Button>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={bulkBusy}
+            onClick={() =>
+              void executeBulkAction({ action: 'suspend', cardIds: selectedCardIds })
+            }
+          >
+            Tạm ẩn
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={bulkBusy}
+            onClick={() =>
+              void executeBulkAction({ action: 'unsuspend', cardIds: selectedCardIds })
+            }
+          >
+            Hiện lại
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={bulkBusy}
+            onClick={() => setConfirmBulkAction('resetSrs')}
+          >
+            Đặt lại SRS
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={bulkBusy}
+            className="text-again hover:bg-again-soft hover:text-again"
+            onClick={() => setConfirmBulkAction('delete')}
+          >
+            Xóa
+          </Button>
+        </div>
+      ) : null}
+
       {/* Cards table */}
       <UiCard className="overflow-hidden">
         {loading ? (
@@ -306,6 +620,28 @@ export function CardBrowser({
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10">
+                  <label
+                    className={cn(
+                      'inline-flex h-8 w-8 -m-1.5 items-center justify-center rounded-md',
+                      headerDisabled ? 'cursor-not-allowed' : 'cursor-pointer',
+                    )}
+                  >
+                    <input
+                      ref={selectAllRef}
+                      type="checkbox"
+                      checked={allSelectableSelected}
+                      disabled={headerDisabled}
+                      onChange={handleToggleSelectAll}
+                      aria-label={
+                        cards.length > MAX_BULK_CARD_IDS
+                          ? `Chọn tối đa ${MAX_BULK_CARD_IDS} thẻ đầu tiên đang hiển thị`
+                          : 'Chọn tất cả thẻ đang hiển thị'
+                      }
+                      className="h-4 w-4 rounded border-line accent-accent cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+                  </label>
+                </TableHead>
                 <TableHead>Từ vựng</TableHead>
                 <TableHead>Nghĩa tiếng Việt</TableHead>
                 <TableHead>Bộ thẻ</TableHead>
@@ -316,8 +652,32 @@ export function CardBrowser({
             <TableBody>
               {cards.map((card) => {
                 const st = STATE_LABEL[card.srs.state];
+                const isSelected = selectedIds.has(card.id);
                 return (
-                  <TableRow key={card.id} className={card.suspended ? 'bg-subtle/40' : undefined}>
+                  <TableRow
+                    key={card.id}
+                    className={cn(
+                      card.suspended && 'bg-subtle/40',
+                      isSelected && 'bg-accent/5',
+                    )}
+                  >
+                    <TableCell className="w-10 pt-3.5">
+                      <label
+                        className={cn(
+                          'inline-flex h-8 w-8 -m-1.5 items-center justify-center rounded-md',
+                          bulkBusy ? 'cursor-not-allowed' : 'cursor-pointer',
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          disabled={bulkBusy}
+                          onChange={() => handleToggleSelectRow(card.id)}
+                          aria-label={`Chọn thẻ ${card.term}`}
+                          className="h-4 w-4 rounded border-line accent-accent cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        />
+                      </label>
+                    </TableCell>
                     <TableCell className="min-w-[180px]">
                       <div
                         className={
@@ -379,6 +739,7 @@ export function CardBrowser({
                         <Button
                           variant="ghost"
                           size="icon-sm"
+                          disabled={bulkBusy}
                           aria-label={`Sửa thẻ ${card.term}`}
                           title="Chỉnh sửa"
                           onClick={() => {
@@ -391,6 +752,7 @@ export function CardBrowser({
                         <Button
                           variant="ghost"
                           size="icon-sm"
+                          disabled={bulkBusy}
                           aria-label={
                             card.suspended ? `Hiện lại thẻ ${card.term}` : `Tạm ẩn thẻ ${card.term}`
                           }
@@ -406,6 +768,7 @@ export function CardBrowser({
                         <Button
                           variant="ghost"
                           size="icon-sm"
+                          disabled={bulkBusy}
                           aria-label={`Đặt lại tiến độ thẻ ${card.term}`}
                           title="Đặt lại SRS"
                           onClick={() => void handleResetProgress(card)}
@@ -415,6 +778,7 @@ export function CardBrowser({
                         <Button
                           variant="ghost"
                           size="icon-sm"
+                          disabled={bulkBusy}
                           aria-label={`Xóa thẻ ${card.term}`}
                           title="Xóa thẻ"
                           className="hover:text-again"
@@ -454,6 +818,31 @@ export function CardBrowser({
         busy={busy}
         onCancel={() => setDeletingCard(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <ConfirmDialog
+        open={confirmBulkAction === 'resetSrs'}
+        title={`Đặt lại tiến độ SRS cho ${selectedIds.size} thẻ?`}
+        description="Các thẻ đã chọn sẽ trở về trạng thái Thẻ mới (chưa học). Lịch sử ôn tập tổng quan vẫn được giữ lại."
+        confirmLabel="Đặt lại SRS"
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulkAction(null)}
+        onConfirm={() =>
+          void executeBulkAction({ action: 'resetSrs', cardIds: selectedCardIds })
+        }
+      />
+
+      <ConfirmDialog
+        open={confirmBulkAction === 'delete'}
+        title={`Xóa ${selectedIds.size} thẻ đã chọn?`}
+        description="Toàn bộ các thẻ đang chọn và lịch sử ôn tập liên quan sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác."
+        confirmLabel="Xóa các thẻ"
+        destructive
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulkAction(null)}
+        onConfirm={() =>
+          void executeBulkAction({ action: 'delete', cardIds: selectedCardIds })
+        }
       />
     </div>
   );

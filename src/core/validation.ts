@@ -2,6 +2,7 @@ import { splitTagsInput } from './text';
 import { clampEaseFactor, clampIntervalDays, MAX_INTERVAL_DAYS } from './srs';
 import type {
   AppState,
+  BulkCardAction,
   Card,
   CardContentInput,
   CardFieldKey,
@@ -12,6 +13,7 @@ import type {
   Rating,
   ReviewLog,
   ReviewLogSnapshot,
+  SpeechRate,
   StudyMode,
   StudySettings,
   ThemeMode,
@@ -20,10 +22,12 @@ import {
   CARD_FIELD_META,
   DEFAULT_SETTINGS,
   MAX_BACKUP_BYTES,
+  MAX_BULK_CARD_IDS,
   MAX_CELL_LENGTH,
   MAX_TAGS_PER_CARD,
   MAX_TAG_LENGTH,
   SCHEMA_VERSION,
+  VALID_SPEECH_RATES,
 } from './types';
 
 export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
@@ -45,9 +49,26 @@ export const VALID_CARD_TYPES: ReadonlySet<string> = new Set([
 ]);
 const VALID_RATINGS: ReadonlySet<number> = new Set([1, 2, 3, 4]);
 const VALID_ACCENTS: ReadonlySet<string> = new Set(['en-GB', 'en-US']);
+export const VALID_SPEECH_RATES_SET: ReadonlySet<number> = new Set(VALID_SPEECH_RATES);
 const VALID_THEMES: ReadonlySet<string> = new Set(['light', 'dark', 'system']);
 const VALID_MODES: ReadonlySet<string> = new Set(['standard', 'reverse']);
+const VALID_BULK_ACTIONS: ReadonlySet<string> = new Set([
+  'setCardType',
+  'moveToDeck',
+  'suspend',
+  'unsuspend',
+  'resetSrs',
+  'delete',
+]);
 const VALID_FIELD_KEYS: ReadonlySet<string> = new Set(CARD_FIELD_META.map((f) => f.key));
+
+export function isSpeechRate(value: unknown): value is SpeechRate {
+  return typeof value === 'number' && Number.isFinite(value) && VALID_SPEECH_RATES_SET.has(value);
+}
+
+export function normalizeSpeechRate(value: unknown): SpeechRate {
+  return isSpeechRate(value) ? value : DEFAULT_SETTINGS.speechRate;
+}
 
 export const MAX_DECK_NAME_LENGTH = 120;
 export const MAX_DECK_DESC_LENGTH = 500;
@@ -425,11 +446,87 @@ export function validateSettingsPatch(raw: unknown): ValidationResult<Partial<St
     patch.defaultStudyMode = raw['defaultStudyMode'] as StudyMode;
     hasChange = true;
   }
+  if ('autoPlayAudio' in raw && raw['autoPlayAudio'] !== undefined) {
+    if (typeof raw['autoPlayAudio'] !== 'boolean') {
+      return { ok: false, error: 'Cài đặt tự động phát âm phải là giá trị đúng/sai.' };
+    }
+    patch.autoPlayAudio = raw['autoPlayAudio'];
+    hasChange = true;
+  }
+  if ('speechRate' in raw && raw['speechRate'] !== undefined) {
+    if (!isSpeechRate(raw['speechRate'])) {
+      return { ok: false, error: 'Tốc độ đọc chỉ hỗ trợ 0.8×, 1.0× hoặc 1.2×.' };
+    }
+    patch.speechRate = raw['speechRate'];
+    hasChange = true;
+  }
 
   if (!hasChange) {
     return { ok: false, error: 'Không có cài đặt nào để cập nhật.' };
   }
   return { ok: true, value: patch };
+}
+
+export function validateBulkCardAction(raw: unknown): ValidationResult<BulkCardAction> {
+  if (!isPlainObject(raw) || hasDangerousObjectKey(raw)) {
+    return { ok: false, error: 'Yêu cầu thao tác hàng loạt không hợp lệ.' };
+  }
+  const action = raw['action'];
+  if (typeof action !== 'string' || !VALID_BULK_ACTIONS.has(action)) {
+    return { ok: false, error: 'Hành động hàng loạt không hợp lệ.' };
+  }
+  const rawCardIds = raw['cardIds'];
+  if (!Array.isArray(rawCardIds)) {
+    return { ok: false, error: 'Danh sách mã thẻ phải là một mảng.' };
+  }
+  if (rawCardIds.length === 0) {
+    return { ok: false, error: 'Vui lòng chọn ít nhất một thẻ.' };
+  }
+  if (rawCardIds.length > MAX_BULK_CARD_IDS) {
+    return {
+      ok: false,
+      error: `Mỗi lần thao tác chỉ hỗ trợ tối đa ${MAX_BULK_CARD_IDS} thẻ.`,
+    };
+  }
+
+  const seen = new Set<string>();
+  const cardIds: string[] = [];
+  for (const item of rawCardIds) {
+    const idRes = validateId(item, 'Mã thẻ');
+    if (!idRes.ok) return idRes;
+    if (!seen.has(idRes.value)) {
+      seen.add(idRes.value);
+      cardIds.push(idRes.value);
+    }
+  }
+
+  if (action === 'setCardType') {
+    const cardType = raw['cardType'];
+    if (typeof cardType !== 'string' || !VALID_CARD_TYPES.has(cardType)) {
+      return { ok: false, error: 'Loại thẻ không hợp lệ.' };
+    }
+    return {
+      ok: true,
+      value: { action: 'setCardType', cardIds, cardType: cardType as CardType },
+    };
+  }
+
+  if (action === 'moveToDeck') {
+    const targetRes = validateId(raw['targetDeckId'], 'Mã bộ thẻ đích');
+    if (!targetRes.ok) return targetRes;
+    return {
+      ok: true,
+      value: { action: 'moveToDeck', cardIds, targetDeckId: targetRes.value },
+    };
+  }
+
+  return {
+    ok: true,
+    value: {
+      action: action as 'suspend' | 'unsuspend' | 'resetSrs' | 'delete',
+      cardIds,
+    },
+  };
 }
 
 export function validateReviewRequest(

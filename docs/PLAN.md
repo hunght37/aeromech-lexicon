@@ -1309,3 +1309,292 @@ export function computeStudyInsights(
 
 
 
+
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-27 (Giai đoạn 2B: Thao tác thẻ hàng loạt & cài đặt phát âm)
+
+### 1. Bối cảnh, Phạm vi & Ràng buộc
+
+- **Mục tiêu Giai đoạn 2B** (bám sát yêu cầu người dùng & `AGENTS.md`, giữ gọn YAGNI, **0 package mới**):
+  1. **Lọc & thao tác thẻ hàng loạt** trong `CardBrowser` + mở rộng `GET /api/cards` (`cardType`, `suspended`) + endpoint giao dịch `POST /api/cards/bulk` (hỗ trợ cả SQLite và Supabase qua RPC `public.bulk_cards_tx`).
+  2. **Cài đặt phát âm** (`autoPlayAudio: boolean`, `speechRate: 0.8 | 1 | 1.2`) với migration bổ sung an toàn (additive) cho SQLite & Supabase, tích hợp `useSpeech`, `SettingsModal`, và tự động phát âm chống lộ đáp án (anti-spoiler) trong `StudySession`.
+- **Chủ đích hoãn / ngoài phạm vi**:
+  - **`S-14`** (chỉnh màu swatch trong `StudyInsights`): **hoãn / ngoài phạm vi Giai đoạn 2B** — *lý do*: giữ 2B tập trung tối đa vào bulk actions và audio settings; *nguồn quyết định*: chỉ đạo trực tiếp của Project Owner.
+- **Không cài thêm dependency**: Dùng `<input type="checkbox">` thuần (styled bằng Tailwind + `accent-accent`), `ConfirmDialog` (Radix `AlertDialog` sẵn có), `Switch` và `Select` shadcn sẵn có.
+- **Quy ước tương thích ngược**: Không phá dữ liệu cũ ở SQLite, Supabase hay backup JSON v1 (`autoPlayAudio` mặc định `false`, `speechRate` mặc định `1`).
+
+---
+
+### 2. Kiểu dữ liệu & Kiểm tra Runtime (`src/core/`)
+
+#### 2.1 `src/core/types.ts`
+```ts
+export type SpeechRate = 0.8 | 1 | 1.2;
+
+export const VALID_SPEECH_RATES: readonly SpeechRate[] = [0.8, 1, 1.2];
+export const MAX_BULK_CARD_IDS = 500;
+
+export interface StudySettings {
+  dailyNewLimit: number;
+  dailyReviewLimit: number;
+  accent: PronunciationAccent;
+  theme: ThemeMode;
+  defaultStudyMode: StudyMode;
+  autoPlayAudio: boolean;
+  speechRate: SpeechRate;
+}
+
+export const DEFAULT_SETTINGS: StudySettings = {
+  dailyNewLimit: 20,
+  dailyReviewLimit: 200,
+  accent: 'en-GB',
+  theme: 'light',
+  defaultStudyMode: 'standard',
+  autoPlayAudio: false,
+  speechRate: 1,
+};
+
+export interface CardFilters {
+  deckId?: string;
+  search?: string;
+  state?: CardState;
+  cardType?: CardType;
+  suspended?: boolean;
+  leech?: boolean;
+  tag?: string;
+}
+
+export type BulkCardAction =
+  | { action: 'setCardType'; cardIds: string[]; cardType: CardType }
+  | { action: 'moveToDeck'; cardIds: string[]; targetDeckId: string }
+  | { action: 'suspend'; cardIds: string[] }
+  | { action: 'unsuspend'; cardIds: string[] }
+  | { action: 'resetSrs'; cardIds: string[] }
+  | { action: 'delete'; cardIds: string[] };
+
+export interface BulkCardActionResult {
+  action: BulkCardAction['action'];
+  affectedCount: number;
+  skippedCount: number;
+}
+```
+- `MAX_JSON_BODY_BYTES = 64 * 1024` giữ nguyên (500 ID UUID ≈ 22 KB, tối đa 500 ID 120 ký tự ASCII ≈ 61.7 KB — vừa khít giới hạn DoS hiện hữu, không cần mở rộng cap).
+
+#### 2.2 `src/core/validation.ts`
+- Import `MAX_BULK_CARD_IDS`, `VALID_SPEECH_RATES`, `type BulkCardAction`, `type SpeechRate` từ `./types`.
+- Export `VALID_SPEECH_RATES_SET: ReadonlySet<number> = new Set(VALID_SPEECH_RATES)` và 2 helper dùng chung (cho `repository.ts`, `supabase-mappers.ts`, `useSpeech.ts`, `SettingsModal.tsx`):
+  ```ts
+  export function isSpeechRate(value: unknown): value is SpeechRate;
+  export function normalizeSpeechRate(value: unknown): SpeechRate; // fallback 1
+  ```
+- Mở rộng `validateSettingsPatch(raw)`:
+  - `autoPlayAudio`: nếu có mặt và `!== undefined`, bắt buộc `typeof === 'boolean'` (lỗi: `'Cài đặt tự động phát âm phải là giá trị đúng/sai.'`).
+  - `speechRate`: nếu có mặt và `!== undefined`, bắt buộc `isSpeechRate(n)` (`typeof === 'number' && Number.isFinite(n) && [0.8, 1, 1.2].includes(n)`) (lỗi: `'Tốc độ đọc chỉ hỗ trợ 0.8×, 1.0× hoặc 1.2×.'`).
+  - Backup v1 thiếu `autoPlayAudio`/`speechRate` tự điền `false`/`1` qua `{ ...DEFAULT_SETTINGS, ...sPatch.value }` trong `validateAppState`; nếu chứa giá trị sai thì `strict: true` từ chối `400`, `strict: false` tăng `repairedCount` và rơi về `DEFAULT_SETTINGS`.
+- Thêm `validateBulkCardAction(raw: unknown): ValidationResult<BulkCardAction>`:
+  - Chặn `!isPlainObject(raw) || hasDangerousObjectKey(raw)`.
+  - Kiểm tra `action` thuộc `new Set(['setCardType', 'moveToDeck', 'suspend', 'unsuspend', 'resetSrs', 'delete'])`.
+  - Kiểm tra `raw['cardIds']` là mảng; **kiểm tra `length === 0` và `length > MAX_BULK_CARD_IDS` trước khi dedupe** (chặn DoS mảng 100.000 ID trùng nhau).
+  - Duyệt từng phần tử qua `validateId(item, 'Mã thẻ')` (chặn rỗng, `> 120` ký tự, `__proto__`, `constructor`, `prototype`), sau đó dedupe giữ thứ tự bằng `Set<string>`.
+  - Kiểm tra trường đi kèm theo hành động:
+    - `'setCardType'`: bắt buộc `typeof raw['cardType'] === 'string' && VALID_CARD_TYPES.has(raw['cardType'])`.
+    - `'moveToDeck'`: bắt buộc `validateId(raw['targetDeckId'], 'Mã bộ thẻ đích')`.
+    - `'suspend' | 'unsuspend' | 'resetSrs' | 'delete'`: không yêu cầu trường phụ.
+
+---
+
+### 3. Hợp đồng API (`src/app/api/`)
+
+| Endpoint | Thay đổi / Hợp đồng | Bảo mật & Mã lỗi |
+|----------|---------------------|------------------|
+| `GET /api/cards` | Bổ sung query params:<br>• `cardType`: `'all'` (bỏ qua) hoặc `'basic' \| 'reverse' \| 'typed'`<br>• `suspended`: `'all'` (bỏ qua) hoặc `'true' \| 'false'` | Giá trị lạ trả `400` tiếng Việt (`'Loại thẻ lọc không hợp lệ.'`, `'Trạng thái ẩn lọc không hợp lệ.'`). Giữ nguyên `deckId`, `state`, `search`, `leech`, `tag`. |
+| `POST /api/cards/bulk` | Tạo mới (`export const runtime = 'nodejs'`, `dynamic = 'force-dynamic'`).<br>Body JSON: `BulkCardAction` (tối đa `MAX_BULK_CARD_IDS = 500` phần tử trước dedupe).<br>Response `200`: `{ action, affectedCount, skippedCount }`. | Thứ tự guard: `assertSameOrigin` (`403`) → `readJsonBody(request, MAX_JSON_BODY_BYTES)` (`413`/`400`) → `validateBulkCardAction` (`400`) → `repo.bulkCardAction(action, Date.now())` → `toErrorResponse` (`401`/`404`/`400`/`500`). |
+| `PATCH /api/settings` | Tự hỗ trợ thêm `{ autoPlayAudio?: boolean, speechRate?: 0.8 \| 1 \| 1.2 }` qua `validateSettingsPatch`. | Không đổi logic `setThemeCookie` (chỉ set khi `theme !== undefined`). |
+
+**Quy ước nhất quán `affectedCount` & `skippedCount` (SQLite = Supabase)**:
+- `affectedCount`: số thẻ thực tế thuộc quyền sở hữu khớp `WHERE id IN (...)` được cập nhật/đặt lại/xóa (kể cả khi `suspend` một thẻ vốn đã ẩn hoặc `moveToDeck` tới bộ hiện tại — giống nhau ở cả SQLite `changes` lẫn Postgres `ROW_COUNT`).
+- `skippedCount = Math.max(0, action.cardIds.length - affectedCount)` (không tiết lộ ID không tồn tại hay thuộc người dùng khác).
+- `moveToDeck` kiểm tra bộ thẻ đích tồn tại (và thuộc user trên Supabase): nếu không thấy → rollback giao dịch & trả **`404` `'Không tìm thấy bộ thẻ đích.'`**.
+- Các thao tác `setCardType`, `moveToDeck`, `suspend`, `unsuspend` **không chạm `last_reviewed_at`** → bảo toàn khả năng hoàn tác (Undo) lượt ôn gần nhất.
+- `resetSrs` đặt lại đúng chuẩn `createInitialSrsState(now)` (gồm `last_reviewed_at = NULL` để chặn Undo cũ ghi đè lên thẻ vừa reset; không xóa `review_logs` lịch sử để giữ heatmap/streak).
+- `delete` xóa thẻ trong giao dịch; `review_logs` tự xóa theo FK `ON DELETE CASCADE`.
+
+---
+
+### 4. Lớp Lưu trữ: SQLite & Supabase (`src/server/`, `supabase/`)
+
+#### 4.1 `src/server/repo-types.ts` & `src/server/repo.ts`
+- Thêm vào `AsyncLexiconRepository` (và forward trong `wrapSyncRepository`):
+  ```ts
+  bulkCardAction(action: BulkCardAction, now?: number): Promise<BulkCardActionResult>;
+  ```
+- Đồng thời thêm `bulkCardAction(action: BulkCardAction, now?: number): BulkCardActionResult;` vào `LexiconRepository` (`src/server/repository.ts`).
+
+#### 4.2 SQLite (`src/server/db.ts`, `src/server/repository.ts`)
+- **`SCHEMA_SQL` (`settings`)**: thêm 2 cột:
+  ```sql
+  auto_play_audio INTEGER NOT NULL DEFAULT 0 CHECK (auto_play_audio IN (0, 1)),
+  speech_rate REAL NOT NULL DEFAULT 1 CHECK (speech_rate IN (0.8, 1, 1.2))
+  ```
+- **`migrateLegacySchema(db)`**:
+  - Trong nhánh rebuild bảng `settings` chứa `'cloze'`: tạo `settings_new` kèm đủ 2 cột mới (dùng `DEFAULT 0` và `DEFAULT 1`).
+  - Kiểm tra `PRAGMA table_info(settings)`: bổ sung idempotent nếu thiếu bằng `ALTER TABLE settings ADD COLUMN auto_play_audio INTEGER NOT NULL DEFAULT 0 CHECK (auto_play_audio IN (0, 1));` và `ALTER TABLE settings ADD COLUMN speech_rate REAL NOT NULL DEFAULT 1 CHECK (speech_rate IN (0.8, 1, 1.2));` (chuỗi SQL cứng, không có dữ liệu đầu vào).
+- **`listCards(filters)`**: dựng mệnh đề `WHERE` từ các điều kiện cứng (literal) + mảng tham số `params` (`deck_id = ?`, `state = ?`, `card_type = ?`, `suspended = ?`), 100% tham số `?`. Giữ hậu lọc `leech`, `tag`, `search` theo NFC `normalizeForCompare`.
+- **`mapSettingsRow`, `updateSettings`, `restoreFullState`**: đọc/ghi `auto_play_audio` (`0 | 1`) và `speech_rate` (qua `normalizeSpeechRate`).
+- **`bulkCardAction(action, now = Date.now())`**:
+  - Chạy toàn bộ trong **1 giao dịch** `runInTransaction(db, ...)` (`BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`).
+  - `moveToDeck`: kiểm tra `getDeck(action.targetDeckId)`, thiếu thì `throw new RepositoryError(404, 'Không tìm thấy bộ thẻ đích.')`.
+  - Chia lô `CHUNK_SIZE = 100` (an toàn dưới trần bind variable của SQLite); dựng placeholder **chỉ bằng** `chunk.map(() => '?').join(', ')` (0 nội suy giá trị người dùng), cộng dồn `Number(res.changes)` vào `affectedCount`.
+
+#### 4.3 Supabase Migration & Repository
+- Tạo file migration **additive**: `supabase/migrations/20261227000000_add_speech_and_bulk_rpc.sql`:
+  1. `alter table public.settings` thêm `auto_play_audio boolean not null default false` và `speech_rate double precision not null default 1 check (speech_rate in (0.8, 1, 1.2))` (`add column if not exists`).
+  2. Cập nhật `public.restore_backup_tx(jsonb, jsonb, jsonb, jsonb)` dựa trên định nghĩa mới nhất từ `20261225000000_drop_formula_example_notes_cloze.sql` (không có cột đã xóa `formula`/`example`/`notes`), dùng default tương thích ngược:
+     - `coalesce((p_settings->>'autoPlayAudio')::boolean, false)`
+     - `coalesce(nullif(p_settings->>'speechRate', '')::double precision, 1)`
+     *(giữ `security invoker`, `set search_path = ''`, kiểm tra `auth.uid()` `42501`).*
+  3. Tạo RPC nguyên tử **`public.bulk_cards_tx`** (`security invoker`, `set search_path = ''`, 0 dynamic SQL):
+     - Chữ ký: `(p_action text, p_card_ids text[], p_card_type text default null, p_target_deck_id text default null, p_now bigint default null) returns integer`.
+     - Guard:
+       - `v_uid := (select auth.uid());` nếu `null` → `raise exception 'Authentication required' using errcode = '42501';`.
+       - Kiểm tra `p_card_ids` khác `null`, `array_ndims(p_card_ids) = 1`, `1 <= array_length(p_card_ids, 1) <= 500`; dedupe vào `v_ids` (loại `null`/rỗng/`> 120` ký tự); nếu rỗng → `22P02`.
+       - `v_now := coalesce(p_now, floor(extract(epoch from clock_timestamp()) * 1000)::bigint);`.
+     - Nhánh cố định theo `p_action`:
+       - `'setCardType'`: kiểm tra `p_card_type in ('basic', 'reverse', 'typed')` → `update public.cards set card_type = p_card_type, updated_at = v_now where user_id = v_uid and id = any(v_ids);`.
+       - `'moveToDeck'`: kiểm tra `exists (select 1 from public.decks where id = p_target_deck_id and user_id = v_uid)`, không có → `raise exception 'Target deck not found' using errcode = 'P0002';` (khớp `mapSupabaseError` → `404`), rồi `update ... set deck_id = p_target_deck_id, updated_at = v_now`.
+       - `'suspend'` / `'unsuspend'`: `update ... set suspended = true/false, updated_at = v_now`.
+       - `'resetSrs'`: `update ... set state='new', ease_factor=2.5, interval_days=0, reps=0, lapses=0, step_index=0, due_at=v_now, last_reviewed_at=null, updated_at=v_now`.
+       - `'delete'`: `delete from public.cards where user_id = v_uid and id = any(v_ids);`.
+       - `else`: `raise exception 'Invalid bulk action' using errcode = '22P02';`.
+     - Trả `v_affected` lấy từ `get diagnostics v_affected = row_count;`.
+  4. `revoke execute on function public.restore_backup_tx(jsonb, jsonb, jsonb, jsonb), public.bulk_cards_tx(text, text[], text, text, bigint) from public, anon;` và `grant execute ... to authenticated;`.
+- **`src/server/supabase-mappers.ts`**: `mapPgSettingsRow` đọc `auto_play_audio` (`=== true || === 1`) và `speech_rate` qua `normalizeSpeechRate`.
+- **`src/server/supabase-repository.ts`**:
+  - `listCards`: bổ sung `.eq('card_type', filters.cardType)` và `.eq('suspended', filters.suspended)`.
+  - `updateSettings`: lưu thêm `auto_play_audio` và `speech_rate`.
+  - `bulkCardAction(action, now = Date.now())`: gọi `supabase.rpc('bulk_cards_tx', { p_action, p_card_ids, p_card_type, p_target_deck_id, p_now: now })`, lỗi qua `mapSupabaseError`, trả `{ action: action.action, affectedCount, skippedCount: Math.max(0, action.cardIds.length - affectedCount) }`.
+
+#### 4.4 Thứ tự Triển khai Production (Zero-Downtime Additive Deploy)
+1. **Áp migration `supabase/migrations/20261227000000_add_speech_and_bulk_rpc.sql` TRƯỚC** khi push mã nguồn 2B (hoàn toàn tương thích ngược với bản 2A đang chạy: `DEFAULT false`/`1` cho ghi cũ, `SELECT *` bỏ qua cột mới, `restore_backup_tx` có `coalesce` mặc định, `bulk_cards_tx` chưa được gọi).
+2. Hoàn tất toàn bộ cổng tuần tự (`reviewer-1` → sửa → `reviewer-2` → sửa → `security-auditor` → sửa → `changelog-writer`).
+3. **Push mã nguồn 2B** và xác nhận deploy `READY`.
+
+---
+
+### 5. Hooks & Giao diện (`src/hooks/`, `src/components/`)
+
+#### 5.1 `src/hooks/useSpeech.ts`
+- Mở rộng chữ ký (tương thích ngược):
+  - `useSpeech(defaultAccent: PronunciationAccent, defaultRate: SpeechRate = 1): UseSpeechResult`
+  - `speak: (text: string, accentOverride?: PronunciationAccent, rateOverride?: SpeechRate) => boolean`
+- Dùng `utterance.rate = normalizeSpeechRate(rateOverride ?? defaultRate);` (thay số cứng `0.92`). Đưa `defaultRate` vào dependency của `useCallback`.
+
+#### 5.2 `src/hooks/useLexiconApi.ts`
+- `fetchCards`: gắn thêm query param `cardType` (nếu có) và `suspended` (`String(filters.suspended)` nếu `!== undefined`).
+- Thêm `bulkCardAction(action: BulkCardAction): Promise<BulkCardActionResult>`: gọi `POST /api/cards/bulk`, xử lý lỗi qua `readApiError`, sau đó `await refreshBootstrap()`.
+- `updateSettings` hiện tại đã xử lý tốt cả patch chỉ chứa audio lẫn patch hỗn hợp cùng `theme` qua `queue.runBarrier(...)`.
+
+#### 5.3 `src/components/CardBrowser.tsx`
+- Prop mới: `bulkCardAction: (action: BulkCardAction) => Promise<BulkCardActionResult>;`.
+- Bộ lọc mới (giữ responsive `375px–1440px`, không tràn ngang):
+  - **`Loại thẻ`** (`cardTypeFilter`: `'all' | CardType`, `aria-label="Lọc theo loại thẻ"`, nhãn từ `CARD_TYPE_META`).
+  - **`Trạng thái ẩn`** (`suspendedFilter`: `'all' | 'active' | 'suspended'`, `aria-label="Lọc theo trạng thái ẩn"`, map `'active' → false`, `'suspended' → true`).
+- Checkbox chọn hàng & chọn tất cả:
+  - Native `<input type="checkbox">` styled Tailwind (`h-4 w-4 rounded border-line accent-accent cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2`).
+  - Checkbox tiêu đề: `aria-label="Chọn tất cả thẻ đang hiển thị"`, hỗ trợ trạng thái `indeterminate` qua ref; nếu kết quả lọc `> MAX_BULK_CARD_IDS (500)` thì chỉ chọn 500 thẻ đầu và toast thông báo gọn.
+  - Checkbox từng dòng: `aria-label={\`Chọn thẻ \${card.term}\`}`; tô nền nhẹ dòng đang chọn.
+- **Tự xóa lựa chọn (`selectedIds`)**:
+  - Xóa sạch khi bất kỳ bộ lọc nào thay đổi (`deckFilter`, `stateFilter`, `cardTypeFilter`, `suspendedFilter`, `tagFilter`, `leechOnly`, `searchInput`) — đặt ngay trong effect theo dõi filter để tránh dính ID cũ khi debounce.
+  - Xóa sạch sau khi thao tác hàng loạt hoàn tất (và loại bỏ ID vừa xóa ở xóa đơn nếu có).
+- **Thanh thao tác hàng loạt gọn** (chỉ hiện khi `selectedIds.size > 0`, `role="region"`, `aria-label="Thao tác hàng loạt"`, `flex-wrap` cho mobile `375px`, khóa disabled khi `bulkBusy`):
+  - Hiển thị `Đã chọn N thẻ` (`tabular-nums`) + nút `Bỏ chọn`.
+  - Chọn `bulkCardType` + nút `Đổi loại` *(dùng nút xác nhận riêng thay vì bắn mutation ngay khi di phím mũi tên trong Select)*.
+  - Chọn `bulkTargetDeckId` + nút `Chuyển bộ` *(ẩn/disable khi `decks.length === 0`)*.
+  - Nút `Tạm ẩn` (`suspend`), `Hiện lại` (`unsuspend`).
+  - Nút `Đặt lại SRS` (`resetSrs`) → mở **`ConfirmDialog`** (`AlertDialog`, không destructive).
+  - Nút `Xóa` (`delete`) → mở **`ConfirmDialog`** (`AlertDialog`, `destructive: true`). **Cấm tuyệt đối `window.confirm`.**
+  - Sau khi xong: toast rõ số thẻ (`affectedCount`, kèm `skippedCount` nếu `> 0`), xóa `selectedIds`, `await loadCards()`.
+
+#### 5.4 `src/components/SettingsModal.tsx`
+- State & sync khi mở dialog: `autoPlayAudio` (`boolean`) và `speechRate` (`SpeechRate`), gửi kèm trong `onSaveSettings(...)`.
+- Thêm 1 hàng gọn responsive (`grid gap-3 sm:grid-cols-2` dưới hàng 3 `Select`):
+  - **`Tốc độ đọc`** (`Select`, `id="set-speech-rate"`): `0.8×` (`'0.8'`), `1.0×` (`'1'`), `1.2×` (`'1.2'`).
+  - **`Tự động phát âm`** (`Switch`, `id="set-auto-play"`, `Label htmlFor="set-auto-play"`, khung `rounded-xl border border-line bg-subtle/40 px-3 py-2` đồng bộ `CardFormModal`).
+
+#### 5.5 `src/components/StudySession.tsx` & `src/components/LexiconApp.tsx`
+- `LexiconApp.tsx`:
+  - Truyền `bulkCardAction={api.bulkCardAction}` vào `<CardBrowser />`.
+  - Truyền `autoPlayAudio={api.settings.autoPlayAudio}` và `speechRate={api.settings.speechRate}` vào `<StudySession />`.
+- `StudySession.tsx`:
+  - Nhận props `autoPlayAudio: boolean` và `speechRate: SpeechRate`; gọi `useSpeech(accent, speechRate)`.
+  - Thêm `const lastAutoPlayedKeyRef = useRef<string | null>(null);`.
+  - Gọi `speech.stop()` bên trong `resetCardTransientState()` để âm thanh thẻ cũ không tràn sang thẻ mới.
+  - Reset `lastAutoPlayedKeyRef.current = null` ngay **sau khi** cập nhật `queueState` mới trong `loadQueue`, `handleRate`, `handleUndo`, `handleSuspendCurrentCard`, và `handleSaveEditedCard` (khi `removedFromQueue === true`). **Không** reset khi chỉ re-render, refresh bootstrap nền hay đóng modal sửa cùng một thẻ.
+  - Logic tự động phát âm (`useEffect` riêng, fail-silent — **không toast spam**):
+    - Điều kiện chạy: `autoPlayAudio && speech.supported && !loading && currentCard !== null && editingCard === null && !document.querySelector('[role="dialog"], [role="alertdialog"]')`.
+    - Kiểm tra chiều chống lộ đáp án (anti-spoiler):
+      - `effectiveView === 'standard' && !revealed` → phát âm khi vào thẻ (**không** phát lại lúc lật đáp án).
+      - `(effectiveView === 'reverse' || effectiveView === 'typed') && revealed` → phát âm ngay khi lật/kiểm tra đáp án (**cấm** phát trước khi lật!).
+    - Khóa chống phát lặp: `transitionKey = \`\${currentCard.id}:\${effectiveView}:\${revealed ? 'back' : 'front'}\``; chỉ gán `lastAutoPlayedKeyRef.current = transitionKey` **sau khi** đã xác nhận `speech.supported === true` (tránh nuốt mất lượt phát đầu khi `useSpeech` vừa mount với `supported = false`) rồi gọi `speech.speak(currentCard.term, accent, speechRate)`.
+  - Trường hợp đánh giá `Again` trên thẻ duy nhất còn lại: do `handleRate` reset `lastAutoPlayedKeyRef.current = null` sau khi nạp lại hàng đợi, thẻ quay lại vẫn tự động phát âm đúng 1 lần.
+  - Phát âm thủ công (nút loa / phím `A`) không bị ảnh hưởng bởi `lastAutoPlayedKeyRef` và giữ nguyên toast báo nếu trình duyệt không hỗ trợ.
+
+---
+
+### 6. Danh mục File & Kiểm kê
+
+| Trạng thái | File | Nội dung thay đổi |
+|------------|------|-------------------|
+| Tạo mới | `supabase/migrations/20261227000000_add_speech_and_bulk_rpc.sql` | Additive columns `auto_play_audio`/`speech_rate`, cập nhật `restore_backup_tx`, tạo `public.bulk_cards_tx` (`SECURITY INVOKER`) |
+| Tạo mới | `src/app/api/cards/bulk/route.ts` | Endpoint giao dịch `POST /api/cards/bulk` |
+| Sửa | `src/core/types.ts` | `SpeechRate`, `VALID_SPEECH_RATES`, `MAX_BULK_CARD_IDS`, `BulkCardAction*`, `CardFilters`, `StudySettings`, `DEFAULT_SETTINGS` |
+| Sửa | `src/core/validation.ts` | `isSpeechRate`, `normalizeSpeechRate`, mở rộng `validateSettingsPatch`, thêm `validateBulkCardAction` |
+| Sửa | `src/server/db.ts` | Thêm cột audio vào `SCHEMA_SQL` và `migrateLegacySchema()` |
+| Sửa | `src/server/repo-types.ts` | Thêm `bulkCardAction` vào `AsyncLexiconRepository` |
+| Sửa | `src/server/repo.ts` | Forward `bulkCardAction` trong `wrapSyncRepository` |
+| Sửa | `src/server/repository.ts` | `listCards` filter `cardType`/`suspended` (`?` params), `mapSettingsRow`/`updateSettings`/`restoreFullState`, `bulkCardAction` chunked tx |
+| Sửa | `src/server/supabase-mappers.ts` | `mapPgSettingsRow` đọc `auto_play_audio` & `speech_rate` |
+| Sửa | `src/server/supabase-repository.ts` | `listCards` filter `card_type`/`suspended`, `updateSettings` audio, `bulkCardAction` gọi RPC `bulk_cards_tx` |
+| Sửa | `src/app/api/cards/route.ts` | Parse & kiểm tra chặt query params `cardType` & `suspended` (`'true' \| 'false'`) |
+| Sửa | `src/hooks/useSpeech.ts` | Nhận `defaultRate` & `rateOverride` qua `normalizeSpeechRate` |
+| Sửa | `src/hooks/useLexiconApi.ts` | Mở rộng `fetchCards`, thêm `bulkCardAction` |
+| Sửa | `src/components/CardBrowser.tsx` | Filter `Loại thẻ` & `Trạng thái ẩn`, checkbox, thanh bulk action + `ConfirmDialog` |
+| Sửa | `src/components/SettingsModal.tsx` | `Switch` **Tự động phát âm** & `Select` **Tốc độ đọc** (`0.8×`, `1.0×`, `1.2×`) |
+| Sửa | `src/components/StudySession.tsx` | Tự động phát âm anti-spoiler & anti-duplicate, `speech.stop()` khi đổi lượt |
+| Sửa | `src/components/LexiconApp.tsx` | Nối `bulkCardAction` vào `CardBrowser`, `autoPlayAudio`/`speechRate` vào `StudySession` |
+| Sửa | `tests/validation.test.ts` | Thêm `VAL-06`, `VAL-07` |
+| Sửa | `tests/repository.test.ts` | Cập nhật `REP-08`, thêm `REP-11` |
+| Sửa | `tests/api-integration.test.ts` | Thêm `API-I08` |
+| Sửa | `tests/supabase-helpers.test.ts` | Cập nhật literal `StudySettings`, test `mapPgSettingsRow` cho audio |
+
+*(Tổng: 2 file tạo mới, 15 file mã nguồn chỉnh sửa, 4 file test chỉnh sửa; 0 package mới.)*
+
+---
+
+### 7. Trường hợp Biên Trọng yếu & Ma trận Kiểm thử (Pinned Tests)
+
+| ID | File test | Trường hợp biên / Rủi ro | Kỳ vọng chính xác |
+|----|-----------|--------------------------|-------------------|
+| `VAL-06` | `tests/validation.test.ts` | `validateBulkCardAction`: mảng rỗng, `> 500` phần tử toàn ID trùng nhau, ID `__proto__`/`constructor`/`""`, trùng ID hợp lệ, thiếu/sai `cardType` ở `setCardType`, thiếu `targetDeckId` ở `moveToDeck`, prototype pollution key | Chặn 100% đầu vào xấu kèm lỗi tiếng Việt; dedupe giữ nguyên thứ tự đối với mảng hợp lệ (`<= 500` trước dedupe) |
+| `VAL-07` | `tests/validation.test.ts` | `validateSettingsPatch` & `validateAppState` cho `autoPlayAudio`/`speechRate`: `'true'` (chuỗi), `1.5`, `0`, `NaN`, `'1'`, legacy backup thiếu 2 trường, backup có `autoPlayAudio: true, speechRate: 1.2` | Từ chối kiểu/giá trị ngoài `[0.8, 1, 1.2]` và non-boolean; backup thiếu 2 trường tự mặc định `false`/`1`; backup có giá trị hợp lệ giữ nguyên |
+| `REP-08` | `tests/repository.test.ts` | Migration SQLite legacy thiếu cả `card_type`, `auto_play_audio`, `speech_rate` & còn `cloze` | Nâng cấp thành công, `getSettings()` trả kèm `autoPlayAudio: false, speechRate: 1`; ràng buộc `CHECK` chặn `speech_rate = 1.5` |
+| `REP-11` | `tests/repository.test.ts` | `listCards` (`cardType` + `suspended` kết hợp `deckId`/`state`/`search`) & `bulkCardAction` (cả 6 hành động, **> 100 ID để kiểm tra chunking**, ID trùng & ID không tồn tại & literal SQLi `"x' OR '1'='1"`, rollback `moveToDeck` tới deck không tồn tại, giữ nguyên `last_reviewed_at`/Undo khi `suspend`/`moveToDeck`/`setCardType`, chặn Undo cũ sau `resetSrs`, `delete` cascade `review_logs`, lưu/restore backup `autoPlayAudio` & `speechRate`) | Khớp chính xác `affectedCount`/`skippedCount`; rollback nguyên vẹn khi `targetDeckId` thiếu (`404`); Undo còn sống sau `suspend`/`setCardType`/`moveToDeck`, bị vô hiệu sau `resetSrs`; không bị SQLi |
+| `API-I08` | `tests/api-integration.test.ts` | `GET /api/cards?cardType=&suspended=` (kèm `400` khi giá trị lạ), `POST /api/cards/bulk` (cả 6 hành động, CSRF `Origin` lạ → `403`, `[]` / `501` ID → `400`, `moveToDeck` thiếu deck → `404`), `PATCH /api/settings` lưu `autoPlayAudio: true, speechRate: 0.8` và chặn `speechRate: 1.5` / `autoPlayAudio: 'yes'` (`400`) | Đúng status code, response schema `{ action, affectedCount, skippedCount }`, phản ánh đúng sau `GET /api/bootstrap` & `GET /api/stats` |
+| `SUP-01` | `tests/supabase-helpers.test.ts` | `mapPgSettingsRow` đọc `auto_play_audio` (`true`/`false`/`1`/thiếu) và `speech_rate` (`0.8`/`1`/`1.2`/`'1.2'`/invalid `2.0`/thiếu) | Map đúng kiểu JS; giá trị thiếu/sai rơi về `autoPlayAudio: false`, `speechRate: 1` |
+| `MAN-2B` | Kiểm chứng tay / UI | `CardBrowser` (`375px` & `1440px`, Sáng/Tối), `SettingsModal`, `StudySession` auto-play | • Lọc `Loại thẻ`/`Trạng thái ẩn` + checkbox + chọn tất cả xóa khi đổi filter & sau bulk action.<br>• `Đặt lại SRS` & `Xóa` hiện `ConfirmDialog` (0 `window.confirm`).<br>• `autoPlayAudio=true`: `standard` đọc mặt trước 1 lần (không đọc lại lúc lật/đóng edit modal/refresh nền); `reverse` & `typed` **tuyệt đối không đọc trước khi lật**, đọc đúng 1 lần ngay sau lật/kiểm tra; `Again` trên thẻ duy nhất đọc lại ở lượt mới; trình duyệt không hỗ trợ `speechSynthesis` im lặng không spam toast. |
+
+---
+
+### 8. Các bước triển khai tuần tự cho `coder`
+
+1. Cập nhật `src/core/types.ts` và `src/core/validation.ts` (`SpeechRate`, `BulkCardAction`, `CardFilters`, `isSpeechRate`, `normalizeSpeechRate`, `validateSettingsPatch`, `validateBulkCardAction`).
+2. Tạo `supabase/migrations/20261227000000_add_speech_and_bulk_rpc.sql` (chỉ tạo file; Project Owner/deploy step sẽ chạy migration lên production **trước** khi push mã nguồn 2B).
+3. Cập nhật `src/server/db.ts`, `src/server/repo-types.ts`, `src/server/repo.ts`, `src/server/repository.ts`, `src/server/supabase-mappers.ts`, `src/server/supabase-repository.ts`.
+4. Cập nhật `src/app/api/cards/route.ts` và tạo `src/app/api/cards/bulk/route.ts`.
+5. Cập nhật `src/hooks/useSpeech.ts` và `src/hooks/useLexiconApi.ts`.
+6. Cập nhật `src/components/CardBrowser.tsx`, `src/components/SettingsModal.tsx`, `src/components/StudySession.tsx`, và `src/components/LexiconApp.tsx`.
+7. Cập nhật các bài test `VAL-06..07`, `REP-08`, `REP-11`, `API-I08`, `SUP-01`.
+8. Chạy `npm run typecheck`, `npm test`, `npm run build` — cả 3 phải trả về exit code `0`. Quét kiểm tra không có `window.confirm`, `dangerouslySetInnerHTML`, `innerHTML`, `any`, `@ts-ignore`, hoặc nội suy SQL.
+9. Đi đúng chuỗi cổng bắt buộc trong `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer` (ghi `changes/2026-12-27-<slug>.md`, cập nhật `changes/README.md` và `CHANGELOG.md`).

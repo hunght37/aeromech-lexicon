@@ -504,6 +504,12 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
           if (filters.state) {
             query = query.eq('state', filters.state);
           }
+          if (filters.cardType) {
+            query = query.eq('card_type', filters.cardType);
+          }
+          if (filters.suspended !== undefined) {
+            query = query.eq('suspended', filters.suspended);
+          }
           if (filters.leech) {
             query = query.gte('lapses', LEECH_THRESHOLD);
           }
@@ -675,6 +681,27 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
       return data ? mapPgCardRow(data as SqlRow) : null;
     },
 
+    async bulkCardAction(action, now = Date.now()) {
+      const { supabase } = await requireAuth();
+      const { data, error } = await supabase.rpc('bulk_cards_tx', {
+        p_action: action.action,
+        p_card_ids: action.cardIds,
+        p_card_type: action.action === 'setCardType' ? action.cardType : null,
+        p_target_deck_id: action.action === 'moveToDeck' ? action.targetDeckId : null,
+        p_now: now,
+      });
+      if (error) {
+        throw mapSupabaseError(error, 'Không thể thực hiện thao tác hàng loạt.');
+      }
+      const affectedCount =
+        typeof data === 'number' && Number.isFinite(data) ? Math.max(0, Math.floor(data)) : 0;
+      return {
+        action: action.action,
+        affectedCount,
+        skippedCount: Math.max(0, action.cardIds.length - affectedCount),
+      };
+    },
+
     async getStudyQueue(now = Date.now(), deckId, options) {
       if (deckId) {
         const deck = await getDeck(deckId);
@@ -794,6 +821,8 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
         accent: patch.accent ?? current.accent,
         theme: patch.theme ?? current.theme,
         defaultStudyMode: patch.defaultStudyMode ?? current.defaultStudyMode,
+        autoPlayAudio: patch.autoPlayAudio ?? current.autoPlayAudio,
+        speechRate: patch.speechRate ?? current.speechRate,
       };
       const { data, error } = await supabase
         .from('settings')
@@ -805,6 +834,8 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
             accent: next.accent,
             theme: next.theme,
             default_study_mode: next.defaultStudyMode,
+            auto_play_audio: next.autoPlayAudio,
+            speech_rate: next.speechRate,
           },
           { onConflict: 'user_id' },
         )
