@@ -682,3 +682,119 @@ Một lượt vá rất nhỏ (~10 dòng) trong `src/components/StudySession.tsx
 | `R2G-03` *(mới ghi nhận, ghi chú)* — 3 lệnh `ALTER TABLE cards DROP COLUMN` trong `migrateLegacySchema()` (`src/server/db.ts:121–125`) chạy ngoài `runInTransaction` | P3 | Đã kiểm chứng thành công trên SQLite `3.54.1` (`WAL`, `foreign_keys = ON`, có `review_logs`, partial legacy schema). Không có index/FK/CHECK nào phụ thuộc 3 cột này; mỗi lần mở lại DB sẽ kiểm tra lại `PRAGMA table_info(cards)` (idempotent) và `catch` đóng handle SQLite sạch. | Độ phức tạp tối thiểu / YAGNI |
 
 *(Nhắc nhở triển khai từ `AGENTS.md` §7: sau khi `security-auditor` và `changelog-writer` khép kín, **push code & chờ Vercel production `READY` trước** rồi mới chạy `supabase/migrations/20261225000000_drop_formula_example_notes_cloze.sql` trên Supabase Postgres.)*
+
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-27 (Gói A: sửa lỗi tồn đọng & hoàn thiện UI)
+
+- **Ngày thực hiện**: 2026-12-27 (kiểm chứng đối kháng độc lập toàn bộ 11 file modified trong `git diff -- AGENTS.md src/ tests/` sau khi sửa `R1H-01`..`R1H-05`)
+- **Phạm vi**: `AGENTS.md`, `src/app/globals.css`, `src/components/CardFormModal.tsx`, `src/components/DeckDashboard.tsx`, `src/components/ReviewHeatmap.tsx`, `src/components/StudySession.tsx`, `src/components/ui/switch.tsx`, `src/core/excel.ts`, `src/core/typed-answer.ts`, `tests/excel.test.ts`, `tests/typed-answer.test.ts` — đối chiếu với `AGENTS.md`, `docs/PLAN.md` (`## Kế Hoạch Bổ Sung — 2026-12-27`), và `docs/REVIEW_ROUND_1.md` (`R1H-01..R1H-13`).
+- **Phán quyết (Verdict)**: **`CHANGES_REQUESTED`** *(**0 P0 · 0 P1 · 1 P2 · 2 P3 cần hành động** — sửa gọn `R2H-01`..`R2H-03` và chạy lại `npm run typecheck`, `npm test`, `npm run build` exit code `0` trước khi chuyển sang cổng `security-auditor`)*
+- **Thống kê phát hiện**: **Actionable**: `3` (`R2H-01` P2, `R2H-02` P3, `R2H-03` P3) | **Explicitly kept / deferred**: `10` mục (`R1H-06..R1H-13` kế thừa + `R2H-04`, `R2H-05` ghi nhận mới)
+
+> Không chỉnh sửa bất kỳ tệp nào trong `src/`, `tests/`, `public/`, `package.json`, `AGENTS.md`, `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`, `CHANGELOG.md` hay `changes/`. Chỉ nối thêm mục này vào cuối `docs/REVIEW_ROUND_2.md` (giữ nguyên toàn bộ nội dung trước đó).
+
+### 1. Kết quả lệnh kiểm chứng & probe độc lập
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| `git status --short` & `git diff --stat -- AGENTS.md src/ tests/` | **PASS** | Đúng 11 file modified (`363 insertions(+), 81 deletions(-)`); không chạm `src/server/*`, `supabase/*`, `src/app/api/*`, `scripts/*`, `public/*.xlsx`, `CHANGELOG.md`, `changes/`. |
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (`TYPECHECK_EXIT=0`)** | 0 lỗi TypeScript (`strict: true`). |
+| `npm test` (`vitest run`) | **PASS (`TEST_EXIT=0`)** | **15/15 test files, 120/120 tests passed** (`1.28s`), gồm `excel.test.ts` (13), `typed-answer.test.ts` (10). |
+| `npm run build` (`next build`) | **PASS (`BUILD_EXIT=0`)** | Next.js `16.5.3` (Turbopack) compiled `841ms`, TypeScript `1767ms`, 25 route `ƒ (Dynamic)` + `ƒ Proxy (Middleware)`. |
+| Tailwind v4 CSS bundle (`.next/static/chunks/1svzlu-ahtzia.css`, `68.628` bytes) | **PASS** | Phát sinh đầy đủ `.px-0\.5`, `.pt-0\.5`, `.pb-1`, `.min-h-\[1rem\]`, `.gap-1\.5`, `.sm\:gap-2`, `.px-2`, `.sm\:px-3`, `.border-muted`, `.bg-muted`, `data-[state=checked]:bg-surface`, `data-[state=checked]:border-accent`, `data-[state=checked]:bg-accent`, `.flex-1`, `.justify-center`, `.whitespace-nowrap`, `--heat-1:#86dca7`, `--heat-future-border:#5f758a`, `outline:2px solid var(--focus-ring)`, `outline-offset:2px`. |
+| Quét NFC, BOM, mẫu cấm & emoji (11 file) | **PASS** | Cả **11/11** file đều `NFC=true`, `BOM=false`, **0** hit cho `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `.innerHTML`, `.outerHTML`, `eval(`, `new Function`, `window.confirm`, `localStorage`, `sessionStorage`, `console.*`. Emoji duy nhất nằm trong dữ liệu test `tests/typed-answer.test.ts` (`👨‍🚀`, `👨`). |
+| `AGENTS.md` & sự vắng mặt `import-store.ts` | **PASS** | `git diff -- AGENTS.md` chỉ xóa `, \`import-store.ts\`` ở dòng `26`; `Test-Path 'src/server/import-store.ts'` = `False`. Cả hai block `BEGIN:nextjs-agent-rules` và `BEGIN:nextjs-agent-upgrade` **khớp byte-for-byte với `HEAD`**. |
+| 2 file `.xlsx` mẫu (`public/`) | **PASS** | `mau-tu-vung-co-khi-hang-khong.xlsx` (`32.123` bytes): 2 sheet (`16` + `11` dòng × `9` cột = 25 mục dữ liệu); `mau-nhap-the-huong-dan.xlsx` (`15.687` bytes): 2 sheet (`30 × 4`, `4 × 9`). Parse sạch với `cellFormula: false, cellHTML: false, cellStyles: false, raw: false`. |
+| Probe `src/core/excel.ts` (`R2G-01`, 22 ca + ReDoS) | **PASS** | Đã kiểm chứng qua `esbuild` CJS in-memory: `'Đồng nghĩa'`, `'Trái nghĩa'`, `'Từ đồng nghĩa'`, `'Từ trái nghĩa'`, `'Đồng-nghĩa'`, `'Trái/nghĩa'`, `'Đồng  nghĩa'`, `'Dong nghia'`, `'Không đồng nghĩa'`, `'Synonyms'` + `'Đồng nghĩa'` lặp, NFD tiếng Việt, `'Meaning (EN)'`, `'Definition (EN)'`, `'Nghĩa đen'`, `'Nghĩa (chính)'` đều ánh xạ đúng (không lọt sang `meaningVi`). ReDoS probe (`'dong '.repeat(50000) + 'nghia' + ' tieng'.repeat(50000)`): **`8.06ms`**. |
+| Probe `src/core/typed-answer.ts` (`R2C-03`, 26 ca) | **Phát hiện `R2H-01`** | Greek final sigma (`'ΟΣ'`/`'ος'`, `'ΟΣ x'`/`'ος y'`, `'ος'`/`'οσ'`, `'Σ'`/`'ς'`, `'σ'`/`'ς'`, `'ς\u0301'`/`'σ\u0301'`, `'ΣΟΣ'`/`'σος'`, `'ςα'`/`'σα'`, `'σ\u0301 x'`/`'ς\u0301 y'`), `'İx'`/`'i\u0307y'`, `'lift\u200Bforce'`, `'lift\u200B force'`, `'\u200B  lift \u200B'`, `'\u00AD\u200B\u200E\u200F\uFEFFlift\uFEFF'`, `'   \u200B   '`, và cụm emoji ZWJ (`'👨‍🚀'`, `'👩‍🔬'`) đều đúng. **Phát hiện lỗi thứ tự chuẩn hóa** với `'a\u200B\u0301'` vs `'á'`, `'e\u200B\u0302\u0301'` vs `'ế'`, `'a\u0323\u200B\u0302'` vs `'ậ'` (xem **`R2H-01`**). |
+| WCAG 2.1 Contrast & CVD (Machado 2009) độc lập | **PASS** | Chi tiết bảng mục §4 bên dưới: `--heat-1: #86dca7` đơn điệu giảm & đối xứng `1.32:1` / `1.32:1`; Dark `--heat-future-border: #5f758a` đạt `3.45:1` (`CVD 3.39–3.54:1`); `<Switch>` tắt đạt `5.61–6.89:1`, bật đạt `6.96–11.50:1` (tất cả `> 3:1` theo WCAG 1.4.11). |
+| Hình học SVG `ReviewHeatmap` & `DeckDashboard` Row 2 | **PASS (kèm `R2H-02`)** | `svgWidth = 241`, `svgHeight = 132` (`12` tuần); `29 × 132` (`0` tuần). Outline `4px` nằm gọn trong `viewBox` cả 4 góc (`top: 1..23`, `bottom: 109..131`, `left: 20`, `right: 240`). `375px` (`297px` khả dụng) dư `56px`; `320px` (`242px`) dư `1px`. **Phát hiện chồng lấn `0.25px` giữa vòng `isToday` và viền `focus-visible`** (xem **`R2H-02`**). Row 2 `DeckDashboard` ở `375px` (`343px` khả dụng): chrome `~130px` (gồm `4px` viền 2 nút outline) + chữ `~182–199px` ≈ **`312–329px`** (**dư `~14–31px`**). |
+| `CardFormModal.tsx:291` | **PASS** | Placeholder `#card-pos` rút gọn thành `"n., abbr., law"` (`14` ký tự), hiển thị trọn trong ô cột hẹp ở `375px`. |
+
+---
+
+### 2. Lens A — Xác minh 5 bản vá Round 1 (`R1H-01`..`R1H-05`)
+
+| Mã ID | Mức độ | Trạng thái | Bằng chứng độc lập |
+|-------|--------|------------|--------------------|
+| `R1H-01` | P2 | **VERIFIED FIXED** *(kèm phát hiện mới `R2H-02`)* | `src/components/ReviewHeatmap.tsx:52-54, 116`: tăng `padTop = padRight = padBottom = 5` (`viewBox` `241 × 132`) và đổi `overflow-x-auto pb-1 p-0.5` → `overflow-x-auto px-0.5 pt-0.5 pb-1`. Outline `4px` của cả 4 góc nằm hoàn toàn bên trong `viewBox` (`x ∈ [20, 240]`, `y ∈ [1, 131]`), cách `DAY_LABELS` `~7–9px`. *(Phát hiện riêng việc vòng `isToday` chồng `0.25px` lên viền `focus-visible` tại **`R2H-02`**.)* |
+| `R1H-02` | P2 | **VERIFIED FIXED** | `src/components/ReviewHeatmap.tsx:83-87, 253-262`: đã gỡ `aria-live="polite" aria-atomic="true"` khỏi `<p>` caption hiển thị và tách `<span className="sr-only" aria-live="polite" aria-atomic="true">{pinAnnouncement}</span>` chỉ cập nhật trong `togglePinDay()`. Kiểm tra bỏ ghim / ghim lại cùng 1 ngày: `pinAnnouncement` đổi luân phiên `'Đã bỏ ghim ngày.'` ↔ `'Đã ghim ${formatDayLabel(day)}'` nên trình đọc màn hình luôn phát thông báo mới; điều hướng phím mũi tên và hover không còn đọc lặp 2 lần hay spam live region. |
+| `R1H-03` | P2 | **PARTIALLY FIXED** *(xem `R2H-03`)* | `src/components/StudySession.tsx:201, 263-274, 495, 524`: `skipTypedAutofocusRef` đã chặn việc cướp focus vào `<Input>` khi duyệt vòng tròn 3 tab bằng `ArrowLeft`/`ArrowRight`/`Home`/`End` trong các luồng thông thường, và xóa cờ trước kiểm tra `[role="dialog"], [role="alertdialog"]`. **Còn khe hở nhỏ**: gán `skipTypedAutofocusRef.current = true` vô điều kiện kể cả khi chuyển sang chế độ khác `'typed'` và không xóa cờ khi `revealed` chuyển `true` trước khi `rAF` kịp chạy (xem **`R2H-03`**). |
+| `R1H-04` | P3 | **VERIFIED FIXED** | `src/components/ReviewHeatmap.tsx:178-185`: cả `onPointerEnter` lẫn `onPointerLeave` đều chặn `if (e.pointerType !== 'mouse') return;`, ngăn kẹt `hoveredIdx` trên thiết bị cảm ứng/bút. *(Ghi nhận thêm hành vi `onFocus` khi chạm trên mobile ở `R2H-04`.)* |
+| `R1H-05` | P3 | **VERIFIED FIXED** | `src/components/DeckDashboard.tsx:222-250`: hàng 2 dùng `gap-1.5 sm:gap-2` và 3 nút dùng `flex-1 justify-center gap-1.5 whitespace-nowrap px-2 sm:flex-none sm:gap-2 sm:px-3` (đã xác nhận class tồn tại trong CSS bundle và `cn()`/`tailwind-merge` ghi đè `px-3`/`gap-2` mặc định của `Button`). Biên dự phòng ở `375px` tăng lên `~14–31px`, vẫn tự wrap an toàn ở `320px`, 2 hàng gọn ở `640px`, 1 hàng ở `1024px–1440px`. |
+
+---
+
+### 3. Lens B — Phát hiện CẦN HÀNH ĐỘNG (phải sửa & kiểm chứng lại trước `security-auditor`)
+
+#### P0 / P1 (0)
+*Không phát hiện lỗi P0 hoặc P1.*
+
+#### P2 — Minor (1)
+
+##### `R2H-01` — `normalizeTypedAnswer()` gọi `.normalize('NFC')` *trước* `.replace(INVISIBLE_FORMAT_RE, '')` làm hỏng ghép dấu tổ hợp khi có ký tự ẩn chen giữa
+- **Vị trí**: `src/core/typed-answer.ts:32-38` (bổ sung test tại `tests/typed-answer.test.ts`).
+- **Bằng chứng tái hiện (Node probe)**:
+  - `checkTypedAnswer('a\u200B\u0301', 'á')` → `isExact: false`, `submitted: 'a\u0301'`, `diff: [{ text: 'a\u0301', status: 'wrong' }, { text: 'á', status: 'missing' }]`
+  - `normalize('e\u200B\u0302\u0301')` (chữ `ế` bị chèn `\u200B` khi copy PDF): trước sửa = `'e\u0302\u0301'` (`!== 'ế'`); sau sửa = `'ế'` (`=== 'ế'`).
+  - `normalize('a\u0323\u200B\u0302')` (chữ `ậ` bị chèn `\u200B`): trước sửa = `'ạ\u0302'` (`!== 'ậ'`); sau sửa = `'ậ'` (`=== 'ậ'`).
+- **Tác động**: Khi `\u200B`/`\u00AD`/`\u200E`/`\u200F`/`\uFEFF` nằm giữa ký tự gốc và dấu tổ hợp, `.normalize('NFC')` không thể ghép dấu; sau đó ký tự ẩn bị xóa đi nhưng chuỗi không được ghép lại, dẫn tới chấm sai và hiển thị hai ký tự giống hệt nhau trên màn hình (`wrong` + `missing`).
+- **Cách khắc phục**: Đổi thứ tự trong `normalizeTypedAnswer()` thành `.replace(INVISIBLE_FORMAT_RE, '').normalize('NFC').trim().replace(/\s+/g, ' ')` và bổ sung assertion `'a\u200B\u0301'` vs `'á'`, `'e\u200B\u0302\u0301'` vs `'ế'` vào `TYPED-10` trong `tests/typed-answer.test.ts`.
+
+#### P3 — Actionable trong phạm vi Gói A (2)
+
+##### `R2H-02` — `ReviewHeatmap`: vòng `isToday` chồng lấn `0.25px` lên viền `focus-visible` trên ô mặc định của Tab stop
+- **Vị trí**: `src/components/ReviewHeatmap.tsx:52-54, 177, 231-244` (tương tác với `src/app/globals.css:151-154`).
+- **Bằng chứng hình học & tương phản**:
+  - Vòng `isToday` (`x={x - 1.5}`, `y={y - 1.5}`, `width={17}`, `height={17}`, `strokeWidth={1.5}`) chiếm vùng **`[+0.75px, +2.25px]`** ngoài biên ô `<rect>`.
+  - `*:focus-visible` toàn cục (`outline: 2px solid var(--focus-ring); outline-offset: 2px;`) chiếm vùng **`[+2.00px, +4.00px]`** ngoài biên hộp `<rect>` (một số trình duyệt bao theo stroke box nên ô `level 0` bắt đầu từ `+2.375px`, sát `0.125px`).
+  - Hai vòng chồng/dính vào nhau với độ tương phản thấp giữa hai màu viền: **Light `1.47:1`** (`#1e3a5f` vs `#1a1d21`), **Dark `2.06:1`** (`#7fb3d5` vs `#f1f5f9`). Vì ô `isToday` là **Tab stop mặc định** (`defaultFocusIdx`), đây là trạng thái người dùng bàn phím thấy đầu tiên khi nhấn `Tab` vào heatmap.
+- **Cách khắc phục**: Thêm `focus-visible:outline-offset-[3px]` lên `<rect>` (`@layer utilities` ghi đè `@layer base`, tạo khe hở sạch `0.75px` giữa vòng `isToday` `[0.75..2.25]` và viền focus `[3.00..5.00]`; hoặc chỉ áp dụng trên ô `day.isToday && !day.isFuture`), đồng thời tăng `padTop`/`padRight`/`padBottom` từ `5` lên `6` (`svgWidth = 242`, `svgHeight = 134` — vẫn chừa `1px` dự phòng trong `viewBox` và khớp gọn ở `320px`/`375px`).
+
+##### `R2H-03` — `StudySession`: `skipTypedAutofocusRef` được gán `true` cả khi chuyển sang chế độ không phải `'typed'` và có thể tồn đọng qua `revealed` → `Again` trên cùng 1 thẻ
+- **Vị trí**: `src/components/StudySession.tsx:263-274, 524`.
+- **Tái hiện**:
+  1. Ở `onKeyDown` (`:524`), `skipTypedAutofocusRef.current = true` chạy vô điều kiện kể cả khi `target` dẫn tới `'reverse'` hoặc `'standard'` (ví dụ trên thẻ `basic` chuyển `card → reverse`). Vì effect autofocus (`:268`) thoát sớm khi `effectiveView !== 'typed'`, cờ bị kẹt `true` cho đến khi đổi `currentCardId` hoặc click tab.
+  2. Trên cùng một thẻ `typed` duy nhất trong hàng đợi: nhấn `ArrowRight` / `ArrowLeft` để chuyển tới view `'typed'` (`skipTypedAutofocusRef = true`, xếp hàng `rAF #1`), rồi `revealed` chuyển `false → true` trước khi `rAF #1` kịp chạy (ví dụ thao tác nhanh / main thread chậm / frame bị cancel khi cleanup). Cleanup hủy `rAF #1` nhưng **không** xóa cờ. Khi người học đánh giá `Again`, `currentCardId` không đổi (effect `:263` không chạy lại), `revealed` chuyển `true → false`, và `rAF #2` nuốt mất lần autofocus mong muốn vào ô `<Input>`.
+- **Cách khắc phục**:
+  1. Trong `onKeyDown` (`:524`), tính `const nextView: EffectiveView = target.id === 'card' ? cardOwnView : target.id;` và chỉ gán `skipTypedAutofocusRef.current = nextView === 'typed';`.
+  2. Xóa cờ khi `revealed` chuyển `true` (hoặc đặt `skipTypedAutofocusRef.current = false;` trong `handleRate` và `handleUndo` / cleanup của effect khi `revealed === true`).
+
+---
+
+### 4. Bảng kiểm chứng độc lập WCAG 2.1 Contrast & CVD (Gói A)
+
+*(Tính trực tiếp từ `src/app/globals.css`, có pha alpha trên nền cha thực tế `bg-subtle/40` trên `bg-surface` và ma trận Machado 2009 mức `1.0` trong linear sRGB.)*
+
+| Cặp màu / Phần tử | Light | Dark | Ngưỡng | Trạng thái |
+|-------------------|-------|------|--------|------------|
+| `--heat-1` (`#86dca7`) vs `surface` (`#ffffff`) | `1.64:1` (`L=0.5904`) | — | Đơn điệu & bật rõ | **PASS** |
+| Light `heat-0` (`#ebe6dc`) → `heat-1` (`#86dca7`) | `1.32:1` (CVD: `p=1.24 / d=1.38 / t=1.33`) | — | Cân đối `0→1` | **PASS** |
+| Light `heat-1` (`#86dca7`) → `heat-2` (`#48c77a`) | `1.32:1` (CVD: `p=1.29 / d=1.34 / t=1.32`) | — | Đối xứng `1:1` với `0→1` | **PASS** |
+| Light `heat-1` vs `heat-today-ring` (`#1a1d21`) | `10.32:1` | — | Rất cao | **PASS** |
+| `heat-future-border` vs `surface` | `3.03:1` (CVD: `p=3.08 / d=3.00 / t=3.04`) | `3.45:1` (CVD: `p=3.54 / d=3.39 / t=3.46`) | WCAG 1.4.11 `≥ 3:1` | **PASS** |
+| `<Switch>` tắt: `border-muted` vs `surface` / `subtle/40` / `subtle` | `6.89 / 6.45 / 5.85:1` | `6.42 / 6.12 / 5.61:1` | WCAG 1.4.11 `≥ 3:1` | **PASS** |
+| `<Switch>` tắt: `thumb(bg-muted)` vs `track(bg-subtle)` | `5.85:1` | `5.61:1` | WCAG 1.4.11 `≥ 3:1` | **PASS** |
+| `<Switch>` bật: `track(bg-accent)` vs `thumb(bg-surface)` / `subtle/40` | `11.50 / 10.76:1` | `7.30 / 6.96:1` | WCAG 1.4.11 `≥ 3:1` | **PASS** |
+| `<Switch>` focus ring vs `subtle/40` | `10.76:1` | `6.96:1` | WCAG 1.4.11 `≥ 3:1` | **PASS** |
+| `focus-ring` vs `heat-today-ring` (`R2H-02`) | `1.47:1` *(chồng `0.25px`)* | `2.06:1` *(chồng `0.25px`)* | Tách biệt rõ 2 vòng | **ACTION (`R2H-02`)** |
+
+---
+
+### 5. Mục CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN (không chặn `security-auditor`)
+
+| Mã ID | Mức độ | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|--------|-------------------------|------------------|
+| `R1H-06` (`ReviewHeatmap.tsx:72`: `useState(defaultFocusIdx)` chỉ chạy lúc mount) | P3 | SSR bootstrap luôn nạp sẵn `days` khi mount; `safeTabStopIdx` đã clamp an toàn tránh `tabIndex` âm hoặc lỗi runtime. | Ngoài phạm vi / YAGNI (`docs/REVIEW_ROUND_1.md` §3) |
+| `R1H-07` (`src/core/excel.ts:479-495`: header ghép kiểu `'meaning / synonym'` → `'synonyms'`, `'meaningVi'` camelCase → `null`, bỏ dấu tiếng Việt `'Dòng nghĩa'`/`'Trại nghĩa'`) | P3 | Đánh đổi chủ đích để sửa dứt điểm `R2G-01` (người dùng vẫn đổi tay ở `ImportWizard`); hạn chế sẵn có với camelCase/bỏ dấu không phải regression Gói A. | Quyết định thiết kế tại `docs/PLAN.md` §2.1 |
+| `R1H-08` (`src/core/typed-answer.ts:30`: giữ `\u200C`, `\u200D`, chưa strip `\u2060` / bidi isolates `\u202A-\u202C`, `'ß'` vs `'ss'` giữ strict) | P3 | Chọn tập tối thiểu `[\u00AD\u200B\u200E\u200F\uFEFF]` để bảo vệ emoji ZWJ (`👨‍🚀`, `👩‍🔬`) và giữ hợp đồng grapheme strict. *(Riêng lỗi thứ tự `NFC` đã tách thành `R2H-01`.)* | Quyết định thiết kế tại `docs/PLAN.md` §2.4 |
+| `R1H-09` (`StudySession.tsx:766-770`: nhánh `caseDiffers` giữ `Dạng chuẩn: {typedResult.expected}`) | P3 | Chủ đích giữ nguyên; Gói A chỉ xóa dòng `Đáp án:` lặp trong nhánh **gõ sai** (`!typedResult.isExact`). | Ngoài phạm vi Gói A (`docs/PLAN.md` §1) |
+| `R1H-10` (`StudySession.tsx:480-485`: mode `tablist` chưa có `aria-controls` / `role="tabpanel"`) | P3 | Đã có roving `tabIndex`, mũi tên trái/phải/`Home`/`End`, `aria-selected`, và guard IME. | Ngoài phạm vi (`docs/PLAN.md` §2.3) |
+| `R1H-11` (`StudySession.tsx:70-72` & `CardBrowser.tsx:70-72` lặp `Map` 3 dòng `CARD_TYPE_SHORT_LABEL`) | P3 | Tách export chỉ cho 3 dòng là không cần thiết trong Gói A. | `docs/PLAN.md` §2.3 / YAGNI |
+| `R1H-12` (ternary cuối `StudySession.tsx:635`, `rx={4}` vòng `isToday`, chưa có DOM unit test `ReviewHeatmap`) | P3 | Union `EffectiveView` đã ép chặt bởi TypeScript & DB mapper; Vitest chạy môi trường `node` giữ tối giản phụ thuộc (`AGENTS.md` §1). | `docs/PLAN.md` §2.3 & `AGENTS.md` §1 |
+| `R1H-13` (kiểm thử trực quan trình duyệt thật `MAN-01..04`: `1× DPR`, `320/375/640/1440px`, Sáng/Tối) | P3 | Môi trường review CLI không chạy headless browser; cần mở trình duyệt kiểm tra nhanh sau khi sửa `R2H-01`..`R2H-03`. | Giới hạn môi trường CLI |
+| `R2H-04` *(mới ghi nhận)* — trên thiết bị cảm ứng, chạm lần 2 để bỏ ghim ngày trong `ReviewHeatmap` vẫn có thể giữ caption trực quan nếu trình duyệt mobile kích hoạt `onFocus` cho `<rect tabIndex>` | P3 | `R1H-04` đã gỡ kẹt hover (`pointerType === 'mouse'`); khi chạm bỏ ghim, `aria-pressed` đổi về `false` và `sr-only` `pinAnnouncement` phát `"Đã bỏ ghim ngày."`. Caption tự về mặc định khi chạm ra ngoài (`onBlur`), tránh phải phức tạp hóa máy trạng thái focus bàn phím (`Space`/`Enter`). | YAGNI / ngoài phạm vi sửa tối thiểu |
+| `R2H-05` *(mới ghi nhận)* — lệch làm tròn nhỏ trong `docs/PLAN.md` §2.5 (`deuter 3.42` vs `3.39` với ma trận Machado 2009) & `XLS-11d` chưa kèm trường hợp cột lặp `'Từ trái nghĩa'` | P3 | Cả hai giá trị đều vượt xa `3.0:1` (`3.39:1` / `3.42:1`); lookbehind `trai ` đã được kiểm chứng đối kháng trực tiếp bằng Node probe (đúng 100%). | Thuần tài liệu / tùy chọn bổ sung test |

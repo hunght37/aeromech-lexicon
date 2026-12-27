@@ -10,7 +10,7 @@ const Switch = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SwitchPrimitive.Root
     className={cn(
-      'peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-line bg-subtle transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-accent data-[state=checked]:bg-accent',
+      'peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-muted bg-subtle transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-accent data-[state=checked]:bg-accent',
       className,
     )}
     {...props}
@@ -18,7 +18,7 @@ const Switch = React.forwardRef<
   >
     <SwitchPrimitive.Thumb
       className={cn(
-        'pointer-events-none block h-4 w-4 rounded-full bg-surface shadow-xs transition-transform data-[state=checked]:translate-x-[17px] data-[state=unchecked]:translate-x-0.5',
+        'pointer-events-none block h-4 w-4 rounded-full bg-muted shadow-xs transition-transform data-[state=checked]:translate-x-[17px] data-[state=checked]:bg-surface data-[state=unchecked]:translate-x-0.5',
       )}
     />
   </SwitchPrimitive.Root>

@@ -27,8 +27,14 @@ function splitGraphemes(value: string): string[] {
   return Array.from(graphemeSegmenter.segment(value), (seg) => seg.segment);
 }
 
+const INVISIBLE_FORMAT_RE = /[\u00AD\u200B\u200E\u200F\uFEFF]/g;
+
 export function normalizeTypedAnswer(value: string): string {
-  return value.normalize('NFC').trim().replace(/\s+/g, ' ');
+  return value
+    .replace(INVISIBLE_FORMAT_RE, '')
+    .normalize('NFC')
+    .trim()
+    .replace(/\s+/g, ' ');
 }
 
 function appendPart(parts: TypedDiffPart[], text: string, status: TypedDiffStatus): void {
@@ -41,8 +47,12 @@ function appendPart(parts: TypedDiffPart[], text: string, status: TypedDiffStatu
   parts.push({ text, status });
 }
 
+function foldForCompare(value: string): string {
+  return value.toLowerCase().replace(/ς/g, 'σ');
+}
+
 function charsEqualIgnoreCase(a: string, b: string): boolean {
-  return a === b || a.toLowerCase() === b.toLowerCase();
+  return a === b || foldForCompare(a) === foldForCompare(b);
 }
 
 function appendMismatchHunk(parts: TypedDiffPart[], subText: string, expText: string): void {
@@ -134,7 +144,7 @@ function computeMiddleDiff(subMid: readonly string[], expMid: readonly string[])
 export function checkTypedAnswer(submitted: string, expected: string): TypedAnswerResult {
   const normSub = normalizeTypedAnswer(submitted);
   const normExp = normalizeTypedAnswer(expected);
-  const isExact = normSub.toLowerCase() === normExp.toLowerCase();
+  const isExact = foldForCompare(normSub) === foldForCompare(normExp);
   const caseDiffers = isExact && normSub !== normExp;
 
   if (isExact) {

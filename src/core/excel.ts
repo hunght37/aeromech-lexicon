@@ -477,9 +477,17 @@ const HEADER_RULES: ReadonlyArray<{ field: CardFieldKey; patterns: ReadonlyArray
     ],
   },
   {
+    field: 'synonyms',
+    patterns: [/\bsynonym/, /\bdong\s+nghia\b/, /^syn$/],
+  },
+  {
+    field: 'antonyms',
+    patterns: [/\bantonym/, /\btrai\s+nghia\b/, /^ant$/],
+  },
+  {
     field: 'meaningVi',
     patterns: [
-      /\bnghia(\s+tieng\s+viet|\s+vn|\s+vi)?\b/,
+      /(?<!\bdong )(?<!\btrai )\bnghia(\s+tieng\s+viet|\s+vn|\s+vi)?\b/,
       /\bmeaning(?!\s+(?:en|eng|english)\b)(\s+vi|\s+vn)?\b/,
       /\btranslation\b/,
       /\bvietnamese\b/,
@@ -540,14 +548,6 @@ const HEADER_RULES: ReadonlyArray<{ field: CardFieldKey; patterns: ReadonlyArray
       /\brelated\s+terms?\b/,
       /\bket\s+hop\s+tu\b/,
     ],
-  },
-  {
-    field: 'synonyms',
-    patterns: [/\bsynonym/, /\bdong\s+nghia\b/, /^syn$/],
-  },
-  {
-    field: 'antonyms',
-    patterns: [/\bantonym/, /\btrai\s+nghia\b/, /^ant$/],
   },
   {
     field: 'tags',

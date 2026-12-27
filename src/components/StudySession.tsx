@@ -24,7 +24,7 @@ import { MathText } from '@/components/MathText';
 import { splitListField } from '@/core/text';
 import { isLeech, previewIntervals } from '@/core/srs';
 import { checkTypedAnswer, type TypedAnswerResult, type TypedDiffStatus } from '@/core/typed-answer';
-import { MAX_CELL_LENGTH } from '@/core/types';
+import { CARD_TYPE_META, MAX_CELL_LENGTH } from '@/core/types';
 import type {
   Card,
   CardType,
@@ -66,6 +66,10 @@ const MODE_OPTIONS: ReadonlyArray<{ id: StudyOverride; label: string }> = [
   { id: 'reverse', label: 'Đảo chiều' },
   { id: 'typed', label: 'Gõ từ' },
 ];
+
+const CARD_TYPE_SHORT_LABEL = new Map<CardType, string>(
+  CARD_TYPE_META.map((meta) => [meta.value, meta.shortLabelVi]),
+);
 
 const DIFF_CLASS: Record<TypedDiffStatus, string> = {
   match: 'text-good',
@@ -193,6 +197,8 @@ export function StudySession({
   const [includeFuture, setIncludeFuture] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const typedInputRef = useRef<HTMLInputElement | null>(null);
+  const modeTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const skipTypedAutofocusRef = useRef(false);
   const speech = useSpeech(accent);
 
   const resetCardTransientState = useCallback(() => {
@@ -255,8 +261,20 @@ export function StudySession({
   }, [currentCardId, effectiveView]);
 
   useEffect(() => {
-    if (!currentCardId || effectiveView !== 'typed' || revealed) return;
+    skipTypedAutofocusRef.current = false;
+  }, [currentCardId]);
+
+  useEffect(() => {
+    if (revealed) {
+      skipTypedAutofocusRef.current = false;
+      return;
+    }
+    if (!currentCardId || effectiveView !== 'typed') return;
     const raf = window.requestAnimationFrame(() => {
+      if (skipTypedAutofocusRef.current) {
+        skipTypedAutofocusRef.current = false;
+        return;
+      }
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       typedInputRef.current?.focus({ preventScroll: true });
     });
@@ -465,17 +483,53 @@ export function StudySession({
             aria-label="Chế độ học"
             className="inline-flex items-center rounded-xl border border-line bg-subtle p-1"
           >
-            {MODE_OPTIONS.map((opt) => {
+            {MODE_OPTIONS.map((opt, idx) => {
               const active = override === opt.id;
               return (
                 <button
                   key={opt.id}
+                  ref={(el) => {
+                    modeTabRefs.current[idx] = el;
+                  }}
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  tabIndex={active ? 0 : -1}
                   onClick={() => {
+                    skipTypedAutofocusRef.current = false;
                     setOverride(opt.id);
                     resetCardTransientState();
+                  }}
+                  onKeyDown={(e) => {
+                    if (
+                      e.ctrlKey ||
+                      e.metaKey ||
+                      e.altKey ||
+                      e.nativeEvent.isComposing ||
+                      e.keyCode === 229
+                    ) {
+                      return;
+                    }
+                    let nextIdx: number | null = null;
+                    if (e.key === 'ArrowLeft') {
+                      nextIdx = (idx - 1 + MODE_OPTIONS.length) % MODE_OPTIONS.length;
+                    } else if (e.key === 'ArrowRight') {
+                      nextIdx = (idx + 1) % MODE_OPTIONS.length;
+                    } else if (e.key === 'Home') {
+                      nextIdx = 0;
+                    } else if (e.key === 'End') {
+                      nextIdx = MODE_OPTIONS.length - 1;
+                    }
+                    if (nextIdx === null) return;
+                    e.preventDefault();
+                    if (nextIdx === idx) return;
+                    const target = MODE_OPTIONS[nextIdx];
+                    if (!target) return;
+                    const nextView: EffectiveView = target.id === 'card' ? cardOwnView : target.id;
+                    skipTypedAutofocusRef.current = nextView === 'typed';
+                    setOverride(target.id);
+                    resetCardTransientState();
+                    modeTabRefs.current[nextIdx]?.focus();
                   }}
                   className={cn(
                     'relative rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
@@ -564,12 +618,12 @@ export function StudySession({
                   {override === 'card' && currentCard.cardType === 'reverse' ? (
                     <Badge variant="secondary">
                       <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
-                      <span>Ngược</span>
+                      <span>{CARD_TYPE_SHORT_LABEL.get('reverse')}</span>
                     </Badge>
                   ) : override === 'card' && currentCard.cardType === 'typed' ? (
                     <Badge variant="easy">
                       <Keyboard className="h-3 w-3" aria-hidden="true" />
-                      <span>Gõ từ</span>
+                      <span>{CARD_TYPE_SHORT_LABEL.get('typed')}</span>
                     </Badge>
                   ) : null}
                   {currentCard.pos ? <Badge variant="secondary">{currentCard.pos}</Badge> : null}
@@ -752,12 +806,6 @@ export function StudySession({
                                   ) : null}
                                 </span>
                               ))}
-                            </p>
-                            <p className="break-words font-mono text-xs text-muted">
-                              <span className="font-sans font-medium">Đáp án: </span>
-                              <span className="font-serif text-sm font-semibold text-ink">
-                                {typedResult.expected}
-                              </span>
                             </p>
                           </div>
                         </div>

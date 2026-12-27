@@ -356,4 +356,34 @@ describe('excel import/export', () => {
     expect('example' in inserted).toBe(false);
     expect('notes' in inserted).toBe(false);
   });
+
+  it('XLS-11a: maps Đồng nghĩa ahead of Nghĩa tiếng Việt', () => {
+    expect(autoMapColumns(['Thuật ngữ', 'Đồng nghĩa', 'Nghĩa tiếng Việt'])).toEqual([
+      'term',
+      'synonyms',
+      'meaningVi',
+    ]);
+  });
+
+  it('XLS-11b: maps Trái nghĩa ahead of Nghĩa tiếng Việt', () => {
+    expect(autoMapColumns(['Thuật ngữ', 'Trái nghĩa', 'Nghĩa tiếng Việt'])).toEqual([
+      'term',
+      'antonyms',
+      'meaningVi',
+    ]);
+  });
+
+  it('XLS-11c: does not mis-map Đồng nghĩa or Trái nghĩa to meaningVi when no meaning column exists', () => {
+    expect(autoMapColumns(['Thuật ngữ', 'Đồng nghĩa', 'Trái nghĩa'])).toEqual([
+      'term',
+      'synonyms',
+      'antonyms',
+    ]);
+  });
+
+  it('XLS-11d: does not leak duplicate synonym/antonym columns into meaningVi', () => {
+    expect(
+      autoMapColumns(['Thuật ngữ', 'Đồng nghĩa', 'Từ đồng nghĩa', 'Trái nghĩa', 'Nghĩa tiếng Việt']),
+    ).toEqual(['term', 'synonyms', null, 'antonyms', 'meaningVi']);
+  });
 });

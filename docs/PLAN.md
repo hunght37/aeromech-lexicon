@@ -817,3 +817,221 @@ Thuần TypeScript, không import React/DOM/`next/*`/`node:sqlite`:
    - **Chỉ sau khi Vercel `READY`**, áp dụng `supabase/migrations/20261225000000_drop_formula_example_notes_cloze.sql` lên Supabase project `ifypvicnnqgduehafjkc`.
    - Kiểm chứng production: `list_tables` xác nhận `public.cards` không còn `formula`/`example`/`notes` và `public.settings` có `CHECK (default_study_mode IN ('standard', 'reverse'))`; `get_advisors` sạch (0 cảnh báo mới); smoke test HTTP live (`/api/health`, CRUD thẻ, import/export `.xlsx`, đổi settings, backup restore).
 
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-27 (Gói A: sửa lỗi tồn đọng & hoàn thiện UI)
+
+### 1. Phạm vi & Quyết định Kiến trúc
+
+Giải quyết trọn gói các phát hiện tồn đọng thuộc **Gói A** (**không thay đổi DB / SQLite / Supabase migration**, **không thêm dependency mới**, **không đổi hợp đồng API**):
+
+| Nhóm | Mã ID | File chạm tới |
+|------|-------|---------------|
+| Auto-map Excel tiếng Việt | `R2G-01` | `src/core/excel.ts`, `tests/excel.test.ts` |
+| Tương phản `<Switch>` tắt (WCAG 1.4.11) | `R2E-01` | `src/components/ui/switch.tsx` |
+| A11y tablist, đồng bộ nhãn & bỏ lặp từ `StudySession` | `R2C-05`, `R2-08`, `R2G-02` | `src/components/StudySession.tsx` |
+| Ký tự ẩn & Greek final sigma trong chấm điểm gõ từ | `R2C-03` | `src/core/typed-answer.ts`, `tests/typed-answer.test.ts` |
+| Màu Heatmap Light, viền `isFuture` `1× DPR`, ARIA & caption chi tiết ngày, `${weeksCount} tuần` | `R2F-01`, `R2F-02`, `R2F-03` | `src/app/globals.css`, `src/components/ReviewHeatmap.tsx` |
+| Dọn tài liệu cũ, toolbar di động & placeholder `375px` | `R1G-04`, `R2C-05`, `R2D-03(2)` | `AGENTS.md`, `src/components/DeckDashboard.tsx`, `src/components/CardFormModal.tsx` |
+
+> **Ngoài phạm vi (không đụng)**: `src/server/*`, `supabase/*`, `src/app/api/*`, `scripts/*`, `public/*.xlsx`, `CHANGELOG.md`, `changes/`, và 2 block Next.js tự sinh trong `AGENTS.md`. Không đụng nhánh `caseDiffers` của `StudySession` (chỉ bỏ `currentCard.term` lặp khi **gõ sai**).
+
+---
+
+### 2. Đặc tả Kỹ thuật Chi tiết
+
+#### 2.1 `R2G-01` — Sửa thứ tự & điều kiện loại trừ `HEADER_RULES` (`src/core/excel.ts:480–550`)
+- **Nguyên nhân**: `meaningVi` (`:480`) chạy trước `synonyms` (`:545`) và `antonyms` (`:549`). Pattern `/\bnghia(\s+tieng\s+viet|\s+vn|\s+vi)?\b/` khớp nhầm `'dong nghia'` / `'trai nghia'`. Ngoài ra, nếu file có **2** cột đồng nghĩa (`'Đồng nghĩa'`, `'Từ đồng nghĩa'`), khi `synonyms` đã được gán ở cột 1 thì cột 2 sẽ lọt xuống `meaningVi` nếu không loại trừ tiền tố `dong ` / `trai `.
+- **Thay đổi**:
+  1. Di chuyển 2 rule `synonyms` và `antonyms` lên **ngay trước `meaningVi`** (sau `definitionEn`).
+  2. Đổi pattern đầu tiên của `meaningVi` thành:
+     ```ts
+     /(?<!\bdong )(?<!\btrai )\bnghia(\s+tieng\s+viet|\s+vn|\s+vi)?\b/
+     ```
+     *(Chú thích: `normalizeHeader()` luôn gộp mọi chuỗi không phải `[a-z0-9]` về đúng 1 dấu cách `' '` và chuyển `đ/Đ → d`, nên lookbehind cố định độ dài O(1) — an toàn ReDoS, hỗ trợ sẵn trên Node 22.13+ server-side. Với `'Nghĩa tiếng Việt'` / `'Nghĩa'` / `'Nghĩa (VI)'` vẫn khớp bình thường; `'Đồng nghĩa'` / `'Trái nghĩa'` / `'Từ đồng nghĩa'` / `'Từ trái nghĩa'` kể cả cột lặp sẽ không bao giờ ánh xạ nhầm vào `meaningVi`.)*
+- **Giữ nguyên**: `sanitizeSpreadsheetCell`, toàn bộ giới hạn ZIP/file/row/col/cell, và logic `autoMapColumns`.
+
+#### 2.2 `R2E-01` — Tương phản `<Switch>` khi tắt đạt `≥ 3:1` (`src/components/ui/switch.tsx`)
+- **Nền thực tế đang dùng**: Cả hai điểm gắn `<Switch>` (`CardFormModal.tsx:384`, `ImportWizard.tsx:408`) nằm trên `bg-subtle/40` phủ trên `bg-surface` (`#f9f7f4` sáng / `#1b242e` tối).
+- **Thiết kế chọn** *(không thêm token CSS mới, phân biệt thị giác tắt/bật rõ rệt hơn track xám đặc trên nền tối)*:
+  - `SwitchPrimitive.Root` (`:13`): đổi `border-line bg-subtle` → `border-muted bg-subtle` (giữ `data-[state=checked]:border-accent data-[state=checked]:bg-accent`).
+  - `SwitchPrimitive.Thumb` (`:20`): đổi `bg-surface` → `bg-muted data-[state=checked]:bg-surface` (tắt = viên thuốc rỗng viền đậm + chấm xám; bật = viên thuốc đặc `accent` + chấm nền sáng/tối). Giữ nguyên kích thước và `translate-x-*`.
+- **Kiểm chứng toán học WCAG 2.1 / 1.4.11 (`≥ 3:1`)** — tính trực tiếp từ token `src/app/globals.css`:
+
+| Trạng thái / Cặp màu | Light (`surface #ffffff`, `subtle/40 #f9f7f4`, `subtle #f0ece3`) | Dark (`surface #182028`, `subtle/40 #1b242e`, `subtle #202b36`) | Đạt `≥ 3:1` |
+|----------------------|------------------------------------------------------------------|-----------------------------------------------------------------|-------------|
+| Cũ: `border-line` vs `subtle/40` / thumb vs track | `1.23:1` / `1.18:1` | `1.20:1` / `1.14:1` | FAIL |
+| **Mới (tắt)**: `border-muted` vs `surface` | **`6.89:1`** | **`6.42:1`** | **PASS** |
+| **Mới (tắt)**: `border-muted` vs `subtle/40` | **`6.45:1`** | **`6.12:1`** | **PASS** |
+| **Mới (tắt)**: `border-muted` vs `subtle` | **`5.85:1`** | **`5.61:1`** | **PASS** |
+| **Mới (tắt)**: `thumb (bg-muted)` vs `track (bg-subtle)` | **`5.85:1`** | **`5.61:1`** | **PASS** |
+| **Mới (bật)**: `track (bg-accent)` vs `thumb (bg-surface)` | **`11.50:1`** | **`7.30:1`** | **PASS** |
+| **Mới (bật)**: `track (bg-accent)` vs `subtle/40` | **`10.76:1`** | **`6.96:1`** | **PASS** |
+
+#### 2.3 `R2C-05`, `R2-08`, `R2G-02` — Hoàn thiện `StudySession.tsx`
+1. **Roving `tabindex` + phím mũi tên trên mode `tablist` (`:464–493`)**:
+   - Khai báo `const modeTabRefs = useRef<Array<HTMLButtonElement | null>>([]);`.
+   - Gắn `ref={(el) => { modeTabRefs.current[idx] = el; }}`, `tabIndex={active ? 0 : -1}`, và `onKeyDown` xử lý:
+     - `ArrowLeft` / `ArrowRight`: di chuyển vòng tròn `(idx - 1 + len) % len` / `(idx + 1) % len`.
+     - `Home`: `0`; `End`: `MODE_OPTIONS.length - 1`.
+     - Bỏ qua khi `e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.keyCode === 229`.
+     - Khi khớp: `e.preventDefault()`, gọi `setOverride(target.id)`, `resetCardTransientState()`, và `modeTabRefs.current[nextIdx]?.focus()`.
+2. **Tái sử dụng `CARD_TYPE_META` (`:26`, `:564–574`)**:
+   - Import thêm giá trị `CARD_TYPE_META` từ `@/core/types`.
+   - Khai báo map giống `src/components/CardBrowser.tsx:71`:
+     ```ts
+     const CARD_TYPE_SHORT_LABEL = new Map<CardType, string>(
+       CARD_TYPE_META.map((meta) => [meta.value, meta.shortLabelVi]),
+     );
+     ```
+   - Thay chuỗi cứng `'Ngược'` (`:567`) → `{CARD_TYPE_SHORT_LABEL.get('reverse')}` và `'Gõ từ'` (`:572`) → `{CARD_TYPE_SHORT_LABEL.get('typed')}`.
+   - *(Đính chính thực tế: chuỗi `'Tiêu chuẩn'` không còn tồn tại trong `StudySession.tsx` sau đợt gỡ Cloze; `'Gõ từ'` tại `MODE_OPTIONS:67` là nhãn tab chế độ học riêng, giữ nguyên.)*
+   - *(Ghi chú `R2G-02`: nhánh ternary cuối tại `:635` giữ nguyên vì union `EffectiveView = 'standard' | 'reverse' | 'typed'` đã được kiểm tra đầy đủ bởi TypeScript và coercion tại 2 DB mapper.)*
+3. **Bỏ lặp `currentCard.term` khi gõ sai (`:756–761`)**:
+   - Trong nhánh `!typedResult.isExact` của banner `typed`, **xóa** block `<p>` dòng `Đáp án: {typedResult.expected}` (`:756–761`, giữ `Bạn nhập:` và `Đối chiếu:` bên trong `role="status"`).
+   - **Giữ nguyên** tiêu đề serif `currentCard.term` + `currentCard.ipa` (`:770–778`) ngay bên dưới banner để cả 3 trạng thái reveal của `typed` (`exact`, `wrong`, `Hiện đáp án`) có cùng bố cục cố định, không nhảy layout và vẫn giữ `currentCard.ipa` ghép ngay dưới thuật ngữ.
+
+#### 2.4 `R2C-03` — Chuẩn hóa ký tự ẩn & Greek final sigma (`src/core/typed-answer.ts`)
+- **Quy tắc ký tự ẩn (an toàn cho emoji ZWJ)**:
+  - Chỉ loại bỏ tập tối thiểu gồm các ký tự định dạng/copy-paste PDF vô hình: **`INVISIBLE_FORMAT_RE = /[\u00AD\u200B\u200E\u200F\uFEFF]/g`** (soft hyphen, zero-width space, LRM, RLM, BOM).
+  - **CỐ Ý GIỮ LẠI** `\u200D` (ZWJ — bảo toàn cụm emoji như `👨‍🚀`, `👩‍🔬`) và `\u200C` (ZWNJ — ký tự nối hợp lệ).
+  - Thực hiện `.replace(INVISIBLE_FORMAT_RE, '')` **trước** `.trim().replace(/\s+/g, ' ')` trong `normalizeTypedAnswer()`:
+    ```ts
+    const INVISIBLE_FORMAT_RE = /[\u00AD\u200B\u200E\u200F\uFEFF]/g;
+
+    export function normalizeTypedAnswer(value: string): string {
+      return value
+        .normalize('NFC')
+        .replace(INVISIBLE_FORMAT_RE, '')
+        .trim()
+        .replace(/\s+/g, ' ');
+    }
+    ```
+  - Lưu ý hành vi: `'lift\u200Bforce'` chuẩn hóa thành `'liftforce'` → đối chiếu với `'lift force'` hiện rõ thiếu dấu cách `' '` (`missing`) thay vì ô đỏ trống vô hình `'\u200B'`; `'lift\u200B force'` và `'ae\u00ADro\u00ADdynamic'` khớp `'lift force'` / `'aerodynamic'` (`isExact: true`).
+- **Quy tắc Greek final sigma (`ς → σ`) đồng nhất giữa `isExact` và diff**:
+  ```ts
+  function foldForCompare(value: string): string {
+    return value.toLowerCase().replace(/ς/g, 'σ');
+  }
+
+  function charsEqualIgnoreCase(a: string, b: string): boolean {
+    return a === b || foldForCompare(a) === foldForCompare(b);
+  }
+  ```
+  - Trong `checkTypedAnswer()`: `const isExact = foldForCompare(normSub) === foldForCompare(normExp);` và `const caseDiffers = isExact && normSub !== normExp;`.
+  - Độ phức tạp regex: O(n), không có backtracking/ReDoS.
+
+#### 2.5 `R2F-01`, `R2F-02`, `R2F-03` — Tinh chỉnh màu, pixel alignment & trợ năng Heatmap (`src/app/globals.css`, `src/components/ReviewHeatmap.tsx`)
+
+##### A. Token màu cập nhật trong `src/app/globals.css`
+- Dòng `84` (`:root`): `--heat-1: #9fe4b8;` → **`--heat-1: #86dca7;`**
+- Dòng `123` (`.dark`): `--heat-future-border: #586c81;` → **`--heat-future-border: #5f758a;`**
+- Giữ nguyên toàn bộ các token `--heat-*` còn lại (kể cả Light `--heat-future-border: #9c9385`).
+
+**Bảng kiểm chứng toán học (Light Mode `--heat-1: #86dca7`, nền `surface #ffffff`, `heat-0 #ebe6dc`, `heat-0-border #d5cec1`, `heat-2 #48c77a`, `heat-today-ring #1a1d21`)**:
+
+| Chỉ số | Cũ (`#9fe4b8`) | Mới (`#86dca7`) | Ghi chú |
+|--------|----------------|-----------------|---------|
+| Relative luminance `L` | `0.6632` | **`0.5904`** | Đơn điệu giảm nghiêm ngặt: `1.0000 > 0.7942 > 0.5904 > 0.4363 > 0.2049 > 0.0733` |
+| `ΔL` (`0→1` / `1→2`) | `-0.1310` / `-0.2269` | **`-0.2038` / `-0.1542`** | Cân đối hơn hẳn |
+| `CR` vs `surface` | `1.47:1` | **`1.64:1`** | Bật rõ trên mặt thẻ trắng |
+| `CR` (`0→1` / `1→2`) | `1.18:1` / `1.47:1` | **`1.32:1` / `1.32:1`** | Cân bằng đối xứng tuyệt đối 1:1 |
+| `CR` vs `heat-0-border` (`#d5cec1`) | `1.06:1` | `1.05:1` | CVD: protan `1.02`, deuter **`1.10`** (tăng từ `1.03`), tritan `1.06` *(bù bằng viền chỉ vẽ ở bậc `0`)* |
+| `CR` vs `heat-today-ring` (`#1a1d21`) | `11.49:1` | **`10.32:1`** | Rất cao |
+| `ΔE76` (`0→1` / `1→2`) | `32.5` / `28.8` | **`40.7` / `20.3`** | Bước `0→1` bật mạnh hơn |
+| `ΔE2000` (`0→1` / `1→2`) | `21.9` / `12.5` | **`23.8` / `8.7`** | `1→2` vẫn vượt xa ngưỡng phân biệt `JND ≈ 2.3` (`3.8×`) |
+| CVD `0→1` (protan / deuter / tritan, Machado 2009) | `1.13` / `1.22` / `1.18` | **`1.24` / `1.38` / `1.33`** | Cải thiện đều cả 3 loại CVD |
+| CVD `1→2` (protan / deuter / tritan, Machado 2009) | `1.42` / `1.50` / `1.47` | **`1.30` / `1.33` / `1.31`** | Đồng đều trên cả 3 loại CVD |
+
+**Bảng kiểm chứng `isFuture` dashed border (`1× DPR` alignment & Dark Mode `#5f758a`)**:
+
+| Giao diện / Token | `L` | `CR` vs `surface` (nominal & `+0.5px` `1× DPR`) | `CR` cũ ở `1× DPR` (50% AA) | Protan / Deuter / Tritan (Machado 2009) |
+|-------------------|----:|-----------------------------------------------:|----------------------------:|-----------------------------------------|
+| Dark `#5f758a` (cũ `#586c81`) | `0.1699` | **`3.45:1`** (cũ `3.04:1`) | `1.84:1` → **`3.45:1`** | **`3.54` / `3.42` / `3.46`** (tất cả `> 3:1`!) |
+| Light `#9c9385` (giữ nguyên) | `0.2963` | **`3.03:1`** | `1.65:1` → **`3.03:1`** | **`3.08` / `3.00` / `3.05`** (đạt `≥ 3:1`) |
+
+##### B. Cập nhật `src/components/ReviewHeatmap.tsx`
+1. **Căn nửa pixel cho ô `isFuture`**:
+   - Với `day.isFuture === true`: `x={x + 0.5}`, `y={y + 0.5}`, `width={cellSize - 1}` (`13`), `height={cellSize - 1}` (`13`), `rx={2.5}`, `ry={2.5}`, `strokeWidth={1}`, `strokeDasharray="2 2"`. Biên ngoài vẫn đúng `[x, x + 14] × [y, y + 14]` và bán kính góc ngoài `3.0px`, khớp tuyệt đối với ô thường.
+2. **Định dạng số & nhãn tuần động (`R2F-03`)**:
+   - Đổi `total12Weeks` → `totalReviews`.
+   - `const totalLabel = totalReviews.toLocaleString('vi-VN');`
+   - `const todayLabel = totalStudiedToday.toLocaleString('vi-VN');`
+   - `const streakLabel = streak.toLocaleString('vi-VN');`
+   - Tiêu đề: `weeksCount > 0 ? \`Nhịp học ${weeksCount} tuần gần nhất\` : 'Nhịp học gần nhất'`
+   - Dòng phụ: `weeksCount > 0 ? \`${totalLabel} lượt ôn trong ${weeksCount} tuần\` : \`${totalLabel} lượt ôn\`` + ` · ${todayLabel} lượt hôm nay · Chuỗi ...{streakLabel}... ngày`
+   - Nhãn ngày: `day.isFuture ? \`${formatDateVi(day.dayKey)}: chưa tới\` : \`${formatDateVi(day.dayKey)}: ${day.count.toLocaleString('vi-VN')} lượt ôn\``
+3. **ARIA & dòng đọc chi tiết ngày bằng chuột / cảm ứng / bàn phím (không dùng thư viện tooltip)**:
+   - **Thay `role="img"` trên `<svg>` thành `role="group"`** (theo WAI-ARIA 1.2, `role="img"` ẩn toàn bộ phần tử con khỏi cây trợ năng nên cấm đặt ô focusable bên trong `role="img"`):
+     - `aria-label={weeksCount > 0 ? \`Biểu đồ nhiệt hoạt động học tập ${weeksCount} tuần: ${totalLabel} lượt ôn, chuỗi ${streakLabel} ngày liên tiếp.\` : \`Biểu đồ nhiệt hoạt động học tập: ${totalLabel} lượt ôn, chuỗi ${streakLabel} ngày liên tiếp.\`}`
+   - Quản lý state tối giản:
+     - `const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);`
+     - `const [focusedIdx, setFocusedIdx] = useState<number | null>(null);`
+     - `const [pinnedDayKey, setPinnedDayKey] = useState<string | null>(null);`
+     - `const defaultFocusIdx = useMemo(() => { const t = days.findIndex((d) => d.isToday && !d.isFuture); return t >= 0 ? t : Math.max(0, days.length - 1); }, [days]);`
+     - `const [tabStopIdx, setTabStopIdx] = useState<number>(defaultFocusIdx);` (clamp `safeTabStopIdx = Math.min(Math.max(0, tabStopIdx), Math.max(0, days.length - 1))` để an toàn khi `days` thay đổi độ dài hoặc rỗng).
+     - `const cellRefs = useRef<Array<SVGRectElement | null>>([]);`
+   - Trên mỗi `<rect>` ngày (kể cả `isFuture`, giữ nguyên `<title>{label}</title>`):
+     - `role="button"`, `aria-label={label}`, `aria-pressed={pinnedDayKey === day.dayKey}`, `tabIndex={idx === safeTabStopIdx ? 0 : -1}`, `className="cursor-pointer"`
+     - `onPointerEnter={() => setHoveredIdx(idx)}`, `onPointerLeave={() => setHoveredIdx((prev) => (prev === idx ? null : prev))}`
+     - `onFocus={() => { setFocusedIdx(idx); setTabStopIdx(idx); }}`, `onBlur={() => setFocusedIdx((prev) => (prev === idx ? null : prev))}`
+     - `onClick={() => { setTabStopIdx(idx); setPinnedDayKey((prev) => (prev === day.dayKey ? null : day.dayKey)); }}`
+     - `onKeyDown`: hỗ trợ `ArrowUp` (`idx - 1`), `ArrowDown` (`idx + 1`), `ArrowLeft` (`idx - 7`), `ArrowRight` (`idx + 7`), `Home` (`0`), `End` (`days.length - 1`) — `e.preventDefault()`, cập nhật `tabStopIdx` và gọi `cellRefs.current[nextIdx]?.focus()`; `Enter`/`Space` — `e.preventDefault()`, toggle `pinnedDayKey` (bỏ qua nếu có Ctrl/Meta/Alt).
+   - Giữ vòng `isToday` `<rect>` có `pointerEvents="none"` và `aria-hidden="true"`.
+   - Thêm khoảng đệm nhỏ `p-0.5` quanh SVG trong `<div className="overflow-x-auto pb-1 p-0.5">` để viền `focus-visible` toàn cục không bị cắt mép.
+   - Caption cố định chiều cao ngay dưới SVG (chống CLS, không tràn ngang ở `375px`):
+     ```tsx
+     <p
+       aria-live="polite"
+       aria-atomic="true"
+       className="mt-2 min-h-[1rem] text-xs text-muted tabular-nums"
+     >
+       {activeDay
+         ? formatDayLabel(activeDay)
+         : days.length === 0
+           ? 'Chưa có dữ liệu ôn tập.'
+           : 'Chọn hoặc dùng phím mũi tên trên ô để xem chi tiết từng ngày.'}
+     </p>
+     ```
+     Trong đó `activeDay = (hoveredIdx !== null ? days[hoveredIdx] : undefined) ?? (focusedIdx !== null ? days[focusedIdx] : undefined) ?? (pinnedDayKey ? days.find((d) => d.dayKey === pinnedDayKey) : undefined) ?? null`.
+
+#### 2.6 `R1G-04`, `R2C-05`, `R2D-03(2)` — Dọn tài liệu & UI `375px`
+1. **`AGENTS.md:26`**: Xóa `, \`import-store.ts\`` → `(\`db.ts\`, \`repository.ts\`, \`http.ts\`)`. Không sửa dòng nào khác.
+2. **`src/components/DeckDashboard.tsx:191–225`**: Giữ nguyên đủ 5 nút/link với đúng nhãn & thứ tự DOM = thứ tự thị giác (không giấu `"Template hướng dẫn"` hay `"File Excel mẫu"` vào menu ẩn, không thêm JS/state):
+   - Khối bọc ngoài: `flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center`
+   - Hàng 1 (2 link tải mẫu): `flex flex-wrap items-center gap-2` (mỗi `<Button asChild>` thêm `flex-1 justify-center whitespace-nowrap px-2.5 sm:flex-none sm:px-3`)
+   - Hàng 2 (3 nút chính `Nhập Excel`, `Thêm thẻ`, `Tạo bộ thẻ`): `flex flex-wrap items-center gap-2` (mỗi `<Button>` thêm `flex-1 justify-center whitespace-nowrap px-2.5 sm:flex-none sm:px-3`)
+   - Kết quả: trên `375px` (`343px` khả dụng) gọn từ 3 hàng rời rạc xuống **2 hàng cân đối, không tràn ngang** (và tự xuống dòng an toàn ở `320px`/zoom 200%); trên `≥ 640px` giữ nguyên đúng 1 thanh ngang như cũ.
+3. **`src/components/CardFormModal.tsx:291`**: Rút ngắn placeholder của `#card-pos` từ `"n. / law / abbr. / unit"` (24 ký tự, bị cắt nhẹ ở `~115.5px` trên `375px`) thành **`"n., abbr., law"`** (14 ký tự, hiển thị trọn vẹn và vẫn gợi ý thuật ngữ chuyên ngành).
+
+---
+
+### 3. Danh sách Trường hợp Biên & Ma trận Test Bắt buộc
+
+| ID | File test | Kịch bản kiểm chứng | Kỳ vọng chính xác |
+|----|-----------|---------------------|-------------------|
+| `XLS-11a` | `tests/excel.test.ts` | `autoMapColumns(['Thuật ngữ', 'Đồng nghĩa', 'Nghĩa tiếng Việt'])` | `['term', 'synonyms', 'meaningVi']` |
+| `XLS-11b` | `tests/excel.test.ts` | `autoMapColumns(['Thuật ngữ', 'Trái nghĩa', 'Nghĩa tiếng Việt'])` | `['term', 'antonyms', 'meaningVi']` |
+| `XLS-11c` | `tests/excel.test.ts` | `autoMapColumns(['Thuật ngữ', 'Đồng nghĩa', 'Trái nghĩa'])` *(không có cột nghĩa Việt)* | `['term', 'synonyms', 'antonyms']` (không cột nào map nhầm `meaningVi`) |
+| `XLS-11d` | `tests/excel.test.ts` | `autoMapColumns(['Thuật ngữ', 'Đồng nghĩa', 'Từ đồng nghĩa', 'Trái nghĩa', 'Nghĩa tiếng Việt'])` | `['term', 'synonyms', null, 'antonyms', 'meaningVi']` (`'Từ đồng nghĩa'` dư không rơi sang `meaningVi`) |
+| `TYPED-09` | `tests/typed-answer.test.ts` | Greek final sigma: `('ΟΣ', 'ος')`, `('ΟΣ x', 'ος y')`, `('ος', 'οσ')` | `('ΟΣ', 'ος')`: `isExact: true, caseDiffers: true`; `('ΟΣ x', 'ος y')`: `diff` = `[{text:'ΟΣ ', status:'match'}, {text:'x', status:'wrong'}, {text:'y', status:'missing'}]`; `('ος', 'οσ')`: `isExact: true, caseDiffers: true` |
+| `TYPED-10` | `tests/typed-answer.test.ts` | Ký tự ẩn & emoji ZWJ: `('lift\u200Bforce', 'lift force')`, `('lift\u200B force', 'lift force')`, `('ae\u00ADro\u00ADdynamic', 'aerodynamic')`, `('\u200E\u200F\uFEFFlift', 'lift')`, `('\u200B\u200B', '  ')`, `('👨‍🚀', '👨‍🚀')`, `('👨‍🚀 x', '👨 y')` | `'lift\u200Bforce'` → `diff` báo thiếu `' '` (không còn `wrong: '\u200B'`); 4 ca sạch kế tiếp `isExact: true`; `'👨‍🚀'` giữ nguyên `\u200D` (`submitted === '👨‍🚀'`, `isExact: true`) và không khớp `'👨'` |
+| `MAN-01` | Kiểm chứng tay / UI | `<Switch>` tắt/bật ở `CardFormModal` & `ImportWizard` (Sáng & Tối) | Viền & chấm xám rõ ràng khi tắt (`≥ 5.6:1`), đổi sang `accent` khi bật |
+| `MAN-02` | Kiểm chứng tay / UI | `StudySession` tablist & thẻ `typed` gõ sai | Phím `ArrowLeft`/`ArrowRight`/`Home`/`End` chuyển focus & tab; badge dùng `CARD_TYPE_META`; không còn lặp 2 lần `currentCard.term` khi gõ sai |
+| `MAN-03` | Kiểm chứng tay / UI | `ReviewHeatmap` (`1× DPR`, `375px`, `1440px`, Sáng & Tối) | `--heat-1` sáng `#86dca7` tách bạch hơn cạnh `#ebe6dc`; viền nét đứt `isFuture` sắc nét không mờ; Tab vào 1 stop, mũi tên chuyển ô cập nhật dòng `aria-live`, chạm/bấm ghim & bỏ ghim được ngày |
+| `MAN-04` | Kiểm chứng tay / UI | `DeckDashboard` & `CardFormModal` tại `375px` | Toolbar 2 hàng gọn, 0 tràn ngang, đủ cả 5 nút/link; placeholder `#card-pos` không bị cắt chữ |
+
+---
+
+### 4. Thứ tự Thực hiện cho `coder` & Chuỗi Cổng Bắt buộc
+
+1. Sửa `src/core/excel.ts` (`R2G-01`) + thêm `XLS-11` vào `tests/excel.test.ts`.
+2. Sửa `src/core/typed-answer.ts` (`R2C-03`) + thêm `TYPED-09`, `TYPED-10` vào `tests/typed-answer.test.ts`.
+3. Sửa `src/components/ui/switch.tsx` (`R2E-01`).
+4. Sửa `src/components/StudySession.tsx` (`R2C-05`, `R2-08`, `R2G-02`).
+5. Sửa `src/app/globals.css` (`R2F-01`, `R2F-02`) và `src/components/ReviewHeatmap.tsx` (`R2F-02`, `R2F-03`).
+6. Sửa `AGENTS.md:26` (`R1G-04`), `src/components/DeckDashboard.tsx` (`R2C-05`), và `src/components/CardFormModal.tsx:291` (`R2D-03(2)`).
+7. Chạy `npm run typecheck`, `npm test`, `npm run build` — cả 3 phải trả về exit code `0`. Kiểm tra `git diff` đúng phạm vi 11 file (không chạm DB/Supabase/`CHANGELOG.md`/`changes/`).
+8. Tuân thủ cổng tuần tự trong `AGENTS.md` §7: `reviewer-1` → sửa & kiểm chứng `0` → `reviewer-2` độc lập → sửa & kiểm chứng `0` → `security-auditor` → sửa & kiểm chứng `0` → `changelog-writer` (ghi `changes/2026-12-27-<slug>.md`, thêm 1 dòng vào `changes/README.md`, cập nhật `CHANGELOG.md` gọn hướng người dùng).
+
+

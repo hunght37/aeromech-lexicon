@@ -288,7 +288,7 @@ export function CardFormModal({
                   id="card-pos"
                   value={pos}
                   onChange={(e) => setPos(e.target.value)}
-                  placeholder="n. / law / abbr. / unit"
+                  placeholder="n., abbr., law"
                   maxLength={2000}
                 />
               </div>

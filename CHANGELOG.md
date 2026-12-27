@@ -44,6 +44,7 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
   - Giữ nguyên `src/core/stats.ts`, `src/components/DeckDashboard.tsx`, `src/components/ui/*`, API, DB, `package.json` và `tests/`.
 - **Chuẩn hóa lược đồ & Excel 9 cột (`2026-12-25`)**: sinh lại `mau-tu-vung-co-khi-hang-khong.xlsx` và `mau-nhap-the-huong-dan.xlsx` theo 9 cột, giữ công thức KaTeX nội tuyến `$...$` trong `Định nghĩa tiếng Anh`, vẫn tương thích ngược với bản sao lưu JSON v1 và file Excel 12 cột cũ ([chi tiết](./changes/2026-12-25-xoa-formula-example-notes-cloze.md)).
 - **Quy tắc commit & changelog gọn nhẹ (`2026-12-25`)**: cập nhật `AGENTS.md` và `changes/README.md` theo chuẩn Conventional Commits, ghi chú ngắn trong `changes/` và thứ tự triển khai zero-downtime cho migration DB ([chi tiết](./changes/2026-12-25-xoa-formula-example-notes-cloze.md)).
+- **Tối ưu biểu đồ nhiệt, công tắc và giao diện di động (`2026-12-27`)**: làm rõ bậc màu đầu ở giao diện sáng và viền ngày chưa tới ở giao diện tối, bổ sung điều hướng bàn phím kèm chi tiết từng ngày trên biểu đồ nhiệt, tăng độ tương phản công tắc khi tắt, đồng thời xếp gọn thanh công cụ bộ thẻ và gợi ý ô *Từ loại / Phân loại* ở màn hình nhỏ ([chi tiết](./changes/2026-12-27-goi-a-sua-loi-va-toi-uu-ui.md)).
 
 ### Removed (Loại bỏ)
 
@@ -60,6 +61,7 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
   - Gắn `aria-required="true"` (không dùng HTML5 `required` trần để giữ thông báo tiếng Việt), `aria-invalid={errorField === ... || undefined}` (không phát `"false"`) và `aria-describedby="card-form-error"` có điều kiện lên `#card-deck`, `#card-term` và `#card-meaning-vi`.
   - Gắn `id="card-form-error" role="alert"` lên dòng thông báo lỗi và cập nhật `<DialogDescription className="sr-only">` thành `"Bộ thẻ, Thuật ngữ và Nghĩa tiếng Việt là bắt buộc."`.
   - Bổ sung `gap-3` và `min-w-0` cho hàng công tắc `card-suspended`, đổi tiêu đề sang `<label htmlFor="card-suspended" className="block cursor-pointer ...">`, thêm `id="card-suspended-desc"` cho dòng mô tả, và đổi `<Switch>` sang `aria-describedby="card-suspended-desc"` (bỏ `aria-label` thừa).
+- **Sửa lỗi nhận diện cột Excel, chấm điểm gõ từ và luồng học (`2026-12-27`)**: tránh ánh xạ nhầm cột *Đồng nghĩa*/*Trái nghĩa* sang *Nghĩa tiếng Việt* khi nhập Excel, loại bỏ ký tự ẩn trước khi chuẩn hóa dấu tiếng Việt (giữ nguyên emoji ghép) và đồng nhất `ς`/`σ` tiếng Hy Lạp, thêm chuyển tab chế độ học bằng phím mũi tên mà không cướp focus ô nhập, đồng bộ nhãn loại thẻ và bỏ lặp đáp án khi gõ sai ([chi tiết](./changes/2026-12-27-goi-a-sua-loi-va-toi-uu-ui.md)).
 
 ### Security & Review Status (Trạng thái cổng chất lượng mới nhất)
 

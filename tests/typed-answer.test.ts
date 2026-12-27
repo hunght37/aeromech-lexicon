@@ -141,4 +141,85 @@ describe('checkTypedAnswer', () => {
       { text: 'y', status: 'missing' },
     ]);
   });
+
+  it('TYPED-09: folds Greek final sigma consistently for exact matching and diffing', () => {
+    const upperFinal = checkTypedAnswer('ΟΣ', 'ος');
+    expect(upperFinal.isExact).toBe(true);
+    expect(upperFinal.caseDiffers).toBe(true);
+
+    const diffFinal = checkTypedAnswer('ΟΣ x', 'ος y');
+    expect(diffFinal.isExact).toBe(false);
+    expect(diffFinal.diff).toEqual([
+      { text: 'ΟΣ ', status: 'match' },
+      { text: 'x', status: 'wrong' },
+      { text: 'y', status: 'missing' },
+    ]);
+
+    const sigmaPair = checkTypedAnswer('ος', 'οσ');
+    expect(sigmaPair.isExact).toBe(true);
+    expect(sigmaPair.caseDiffers).toBe(true);
+  });
+
+  it('TYPED-10: strips invisible PDF formatting characters while preserving ZWJ emoji sequences', () => {
+    const hiddenNoSpace = checkTypedAnswer('lift\u200Bforce', 'lift force');
+    expect(hiddenNoSpace.isExact).toBe(false);
+    expect(hiddenNoSpace.submitted).toBe('liftforce');
+    expect(hiddenNoSpace.diff).toEqual([
+      { text: 'lift', status: 'match' },
+      { text: ' ', status: 'missing' },
+      { text: 'force', status: 'match' },
+    ]);
+
+    const hiddenWithSpace = checkTypedAnswer('lift\u200B force', 'lift force');
+    expect(hiddenWithSpace.isExact).toBe(true);
+    expect(hiddenWithSpace.submitted).toBe('lift force');
+
+    const softHyphen = checkTypedAnswer('ae\u00ADro\u00ADdynamic', 'aerodynamic');
+    expect(softHyphen.isExact).toBe(true);
+    expect(softHyphen.submitted).toBe('aerodynamic');
+
+    const bidiBom = checkTypedAnswer('\u200E\u200F\uFEFFlift', 'lift');
+    expect(bidiBom.isExact).toBe(true);
+    expect(bidiBom.submitted).toBe('lift');
+
+    const splitAcute = checkTypedAnswer('a\u200B\u0301', 'á');
+    expect(splitAcute.isExact).toBe(true);
+    expect(splitAcute.submitted).toBe('á');
+    expect(splitAcute.expected).toBe('á');
+    expect(splitAcute.diff).toEqual([{ text: 'á', status: 'match' }]);
+
+    const splitCircumflexAcute = checkTypedAnswer('e\u200B\u0302\u0301', 'ế');
+    expect(splitCircumflexAcute.isExact).toBe(true);
+    expect(splitCircumflexAcute.submitted).toBe('ế');
+    expect(splitCircumflexAcute.expected).toBe('ế');
+    expect(splitCircumflexAcute.diff).toEqual([{ text: 'ế', status: 'match' }]);
+
+    const splitDotCircumflex = checkTypedAnswer('a\u0323\u200B\u0302', 'ậ');
+    expect(splitDotCircumflex.isExact).toBe(true);
+    expect(splitDotCircumflex.submitted).toBe('ậ');
+    expect(splitDotCircumflex.expected).toBe('ậ');
+    expect(splitDotCircumflex.diff).toEqual([{ text: 'ậ', status: 'match' }]);
+
+    const onlyZwsp = checkTypedAnswer('\u200B\u200B', '  ');
+    expect(onlyZwsp.isExact).toBe(true);
+    expect(onlyZwsp.submitted).toBe('');
+    expect(onlyZwsp.expected).toBe('');
+    expect(onlyZwsp.diff).toEqual([]);
+
+    const zwjExact = checkTypedAnswer('👨‍🚀', '👨‍🚀');
+    expect(zwjExact.isExact).toBe(true);
+    expect(zwjExact.submitted).toBe('👨‍🚀');
+    expect(zwjExact.submitted).toContain('\u200D');
+
+    const zwjMismatch = checkTypedAnswer('👨‍🚀 x', '👨 y');
+    expect(zwjMismatch.isExact).toBe(false);
+    expect(zwjMismatch.submitted).toBe('👨‍🚀 x');
+    expect(zwjMismatch.diff).toEqual([
+      { text: '👨‍🚀', status: 'wrong' },
+      { text: '👨', status: 'missing' },
+      { text: ' ', status: 'match' },
+      { text: 'x', status: 'wrong' },
+      { text: 'y', status: 'missing' },
+    ]);
+  });
 });

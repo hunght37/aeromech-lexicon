@@ -188,42 +188,66 @@ export function DeckDashboard({
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" asChild>
-            <a
-              href="/mau-nhap-the-huong-dan.xlsx"
-              download="mau-nhap-the-huong-dan.xlsx"
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1 justify-center whitespace-nowrap px-2.5 sm:flex-none sm:px-3"
+              asChild
             >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Template hướng dẫn</span>
-            </a>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <a
-              href="/mau-tu-vung-co-khi-hang-khong.xlsx"
-              download="mau-tu-vung-co-khi-hang-khong.xlsx"
+              <a
+                href="/mau-nhap-the-huong-dan.xlsx"
+                download="mau-nhap-the-huong-dan.xlsx"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>Template hướng dẫn</span>
+              </a>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1 justify-center whitespace-nowrap px-2.5 sm:flex-none sm:px-3"
+              asChild
             >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span>File Excel mẫu</span>
-            </a>
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => onOpenImport()}>
-            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-            <span>Nhập Excel</span>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={decks.length === 0}
-            onClick={() => openCreateCardModal()}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Thêm thẻ</span>
-          </Button>
-          <Button size="sm" onClick={openCreateDialog}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Tạo bộ thẻ</span>
-          </Button>
+              <a
+                href="/mau-tu-vung-co-khi-hang-khong.xlsx"
+                download="mau-tu-vung-co-khi-hang-khong.xlsx"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>File Excel mẫu</span>
+              </a>
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1 justify-center gap-1.5 whitespace-nowrap px-2 sm:flex-none sm:gap-2 sm:px-3"
+              onClick={() => onOpenImport()}
+            >
+              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+              <span>Nhập Excel</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1 justify-center gap-1.5 whitespace-nowrap px-2 sm:flex-none sm:gap-2 sm:px-3"
+              disabled={decks.length === 0}
+              onClick={() => openCreateCardModal()}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Thêm thẻ</span>
+            </Button>
+            <Button
+              size="sm"
+              className="flex-1 justify-center gap-1.5 whitespace-nowrap px-2 sm:flex-none sm:gap-2 sm:px-3"
+              onClick={openCreateDialog}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Tạo bộ thẻ</span>
+            </Button>
+          </div>
         </div>
       </div>
 
