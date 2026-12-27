@@ -2453,3 +2453,191 @@ export const POS_OPTIONS: ReadonlyArray<PosOption> = [
 *(Tổng: 2 file tạo mới, 3 file chỉnh sửa; 0 package mới; 0 migration DB.)*
 
 **Chuỗi cổng bắt buộc (`AGENTS.md` §7)**: `coder` hoàn tất → `npm run typecheck`, `npm test`, `npm run build` đều exit code `0` → `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer`.
+
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-28 (Bố cục 2 hàng mới & Popover `Từ loại` nổi bên phải trong `CardFormModal`)
+
+### 1. Bối cảnh & Phạm vi (Scope)
+
+- **Yêu cầu người dùng**:
+  > *"đổi vị trí sang như này: Tiếng Anh và Tiếng việt cùng 1 hàng: Hàng phía dưới là Phiên âm với từ loại: Khi nhấn nào từ loại sẽ hiển thị 1 bảng nhỏ bên tay phải hiển thị 4 mục để tôi tích chọn"*
+- **Chỉ 2 tệp mã nguồn cần `coder` chỉnh sửa** (0 dependency mới, 0 migration DB, 0 đổi REST API, 0 đổi `src/core/pos.ts`):
+  1. **`src/components/ui/dialog.tsx`** — thêm 2 prop tùy chọn tương thích ngược (`unclipped`, `scrollContainerRef`) trên `DialogContent` để nhánh mặc định giữ nguyên 100% DOM/class cho mọi modal khác (`DeckDashboard.tsx:489,533`, `SettingsModal.tsx:168`).
+  2. **`src/components/CardFormModal.tsx`** — bố cục 2 hàng `sm:grid-cols-2`, thu gọn `Từ loại` thành ô nhập `h-9` + nút chevron ngang hàng với `Phiên âm`, và panel popover 4 checkbox nổi bên tay phải (tự rơi xuống dưới ô khi màn hình hẹp).
+- **Không sửa**: `src/core/pos.ts`, `src/core/types.ts`, `src/core/validation.ts`, `src/core/excel.ts`, `src/components/ConfirmDialog.tsx` (dùng `AlertDialogContent`), `src/components/DeckDashboard.tsx`, `src/components/SettingsModal.tsx`, `tests/pos.test.ts`, `package.json`, `scripts/`, `public/*.xlsx`.
+
+---
+
+### 2. Bố cục 2 Hàng Mới (`src/components/CardFormModal.tsx`)
+
+Trong lưới `<div className="grid gap-4 sm:grid-cols-2">`:
+
+| Hàng | Chế độ `basic` / `typed` (`!isReverse`) | Chế độ `reverse` (`isReverse`) | Mobile `375px` (`< sm`) |
+|------|-----------------------------------------|--------------------------------|--------------------------|
+| **Hàng 1** (`sm:grid-cols-2`) | Cột 1: **`Tiếng Anh *`** (`#card-term`, `VD: lift force`)<br>Cột 2: **`Tiếng Việt`** (`#card-meaning-vi`, `lực nâng khí động`, không `*`, `aria-required="true"`) | Cột 1: **`Tiếng Việt *`** (`#card-meaning-vi`, `lực nâng khí động`)<br>Cột 2: **`Tiếng Anh`** (`#card-term`, `VD: lift force`, không `*`, `aria-required="true"`) | Xếp dọc full-width: Slot 1 rồi Slot 2 |
+| **Hàng 2** (`sm:grid-cols-2`) | Cột 1: **`Phiên âm`** (`#card-ipa`, `/lɪft fɔːs/`, `h-9`)<br>Cột 2: **`Từ loại`** (`#card-pos`, `h-9` + nút chevron `h-7 w-7` bên phải bên trong ô) | Giống hệt: `Phiên âm` \| `Từ loại` | Xếp dọc full-width: `Phiên âm` rồi `Từ loại` |
+
+**Chi tiết chỉnh sửa chính xác trên `CardFormModal.tsx`**:
+- `vietnameseField` (hiện tại `:235-256`): **bỏ `sm:col-span-2`** khỏi `className` dòng `:236` (`"space-y-1.5 sm:col-span-2"` → `"space-y-1.5"`).
+- Render field (hiện tại `:363-365`):
+  ```tsx
+  {isReverse
+    ? [vietnameseField, englishField, ipaField, posField]
+    : [englishField, vietnameseField, ipaField, posField]}
+  ```
+- **Giữ nguyên các bất biến**:
+  - `term` luôn lưu tiếng Anh, `meaningVi` luôn lưu tiếng Việt.
+  - Giữ `key="card-term"` và `key="card-meaning-vi"` để chuyển `cardType` không tráo giá trị hay phá IME tiếng Việt.
+  - Giữ `aria-required="true"`, `aria-invalid`, `aria-describedby` trên cả 2 ô; giữ nguyên thứ tự validate trong `handleSubmit` (`:146-167` — Slot 1 rồi Slot 2).
+- **Loại bỏ** hàng 4 chip mở sẵn và dòng gợi ý dưới input (`:367-436`). `posField` dùng cùng khung `space-y-1.5` + `<Label htmlFor="card-pos">Từ loại</Label>` (`text-xs font-medium leading-none`, khớp `src/components/ui/label.tsx:14`) + `<Input id="card-pos" className="pr-9" autoComplete="off" maxLength={MAX_CELL_LENGTH} ... />` (`h-9`) để căn thẳng hàng pixel-với-pixel với `Phiên âm`.
+- Chuyển dòng hướng dẫn ngắn vào chân popover (`<p id="card-pos-hint">Tích chọn nhanh hoặc gõ thêm (ngăn bằng dấu phẩy, lưu dạng v., n., adj., adv.).</p>`).
+- **Tránh `aria-describedby` trỏ ID không tồn tại**: chỉ đặt `aria-describedby={posOpen ? 'card-pos-hint' : undefined}` trên `#card-pos`.
+
+---
+
+### 3. Thoát `overflow-y-auto` An Toàn (`src/components/ui/dialog.tsx`)
+
+- **Hiện trạng (`dialog.tsx:28-51`)**: `DialogPrimitive.Content` có `fixed left-1/2 top-1/2 z-50 ... max-h-[90vh] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-2xl border border-line bg-surface p-6 ...`, nên mọi popover đặt bên trong sẽ bị cắt ngang cạnh phải modal.
+- **Lưu ý `tailwind-merge@3.7.3`**: đã kiểm chứng `twMerge('overflow-y-auto', 'overflow-visible') === 'overflow-visible'`, nhưng **không** nên chỉ override `className` trực tiếp từ `CardFormModal` vì sẽ mất cuộn dọc trên laptop thấp (`1280×720`) hoặc đẩy `<DialogPrimitive.Close>` đè lên thanh cuộn cổ điển của Windows.
+- **Giải pháp tối thiểu, an toàn Radix `FocusScope` + `aria-hidden` + `DismissableLayer`**:
+  Thêm 2 prop tùy chọn vào `DialogContent` (destructure để không rò xuống DOM):
+  ```tsx
+  interface DialogContentProps
+    extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> {
+    /** Keeps outer Radix content unclipped so anchored fixed popovers can escape modal edges without leaving FocusScope/aria-hidden. */
+    unclipped?: boolean;
+    /** Optional ref for the inner scroll container when `unclipped` is true. */
+    scrollContainerRef?: React.Ref<HTMLDivElement>;
+  }
+  ```
+  - **Nhánh mặc định (`!unclipped`)**: render **y hệt 100%** code hiện tại → 0 rủi ro hồi quy cho `DeckDashboard.tsx`, `SettingsModal.tsx` và các dialog tương lai.
+  - **Nhánh `unclipped={true}`**:
+    - Outer `DialogPrimitive.Content`: bỏ `grid gap-4 overflow-y-auto p-6`, thêm `overflow-visible` (giữ nguyên `fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-2xl max-h-[90vh] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line bg-surface text-ink shadow-xl`).
+    - Inner `<div ref={scrollContainerRef} className="relative grid max-h-[calc(90vh-2px)] gap-4 overflow-y-auto rounded-[calc(1rem-1px)] p-6">`: chứa `{children}` và `<DialogPrimitive.Close ... />`. (`-2px` trừ 2 cạnh viền `1px`, `calc(1rem-1px)` = `15px` khớp bo góc `16px` bên ngoài.)
+  - **Ràng buộc CSS bắt buộc**: không thêm `transform`, `filter`, `backdrop-filter`, `perspective`, hoặc `contain` lên inner scroll div hay bất kỳ tổ tiên nào giữa `#card-pos` và popover.
+  - **Vì sao chọn `position: fixed` ngay sau `#card-pos` trong DOM (thay vì slot cuối `DialogContent` hay Portal)**:
+    1. Trong toàn bộ trình duyệt Tailwind v4 hỗ trợ (Chrome 111+, Edge 111+, Firefox 128+, Safari 16.4+), thuộc tính `translate` (`-translate-x-1/2 -translate-y-1/2`) của `DialogPrimitive.Content` là **containing block** cho con `position: fixed` — `overflow-y-auto` trên inner div **không** cắt popover!
+    2. **Thứ tự `Tab` tự nhiên 100%**: `#card-pos` → nút chevron → `Động từ` → `Danh từ` → `Tính từ` → `Trạng từ` → `Cụm từ đi kèm` (không cần hack focus thủ công).
+    3. Nằm bên trong `DialogPrimitive.Content` nên **tự động** nằm trong `FocusScope`, ngoài `aria-hidden`, và trong `DismissableLayer` (nhấn checkbox bên ngoài cạnh phải modal không kích hoạt đóng modal).
+    4. Cấu trúc 2 lớp luôn cố định khi `unclipped={true}` nên bật/tắt `posOpen` **không** remount `<form>`, không mất focus hay bộ gõ IME.
+
+---
+
+### 4. Đặc tả Popover `Từ loại` & Toán học Định vị
+
+#### 4.1 Hằng số & Tính toán vị trí (`side` vs `below`)
+```ts
+const POS_PANEL_WIDTH = 224; // w-56 (14rem)
+const POS_PANEL_GAP = 12;
+const POS_VIEWPORT_MARGIN = 12;
+const POS_PANEL_FALLBACK_HEIGHT = 248;
+
+type PosPopoverPlacement =
+  | { readonly mode: 'below' }
+  | { readonly mode: 'side'; readonly left: number; readonly top: number };
+```
+Hàm `computePosPlacement()` đọc `dialogEl` (`dialogContentRef.current`), `anchorEl` (`posTriggerWrapRef.current`), `scrollEl` (`scrollContainerRef.current`), `panelEl` (`posPopoverRef.current`):
+- Nếu `!dialogEl || !anchorEl`: trả `{ mode: 'below' }`.
+- Đo `dialogRect = dialogEl.getBoundingClientRect()`, `anchorRect = anchorEl.getBoundingClientRect()`.
+- Kiểm tra khoảng trống bên phải modal (`max-w-2xl` = `672px`):
+  `const rightSpace = window.innerWidth - dialogRect.right;`
+  `const canFloatRight = rightSpace >= POS_PANEL_WIDTH + POS_PANEL_GAP + POS_VIEWPORT_MARGIN;`
+  - Trên `1440px`: `rightSpace = (1440 - 672) / 2 = 384px >= 248px` → **`side`**.
+  - Trên `1280px`: `rightSpace = (1280 - 672) / 2 = 304px >= 248px` → **`side`**.
+  - Trên `1168px`: `rightSpace = 248px >= 248px` → **`side`**.
+  - Trên `< 1168px` (kể cả `1024px`, `768px`, `375px`): **`below`**.
+- **Chế độ `side`** (`className="fixed z-[60] w-56 ..."` với `style={{ left, top }}`):
+  - Đặt sát mép phải **ngoài** khung modal (không cắt ngang padding/viền modal):
+    `left = dialogRect.width - dialogEl.clientLeft + POS_PANEL_GAP;`
+    *(từ `padding-edge` trái của `DialogPrimitive.Content`: `(dialogRect.right + POS_PANEL_GAP) - (dialogRect.left + dialogEl.clientLeft)` = `dialogRect.width - dialogEl.clientLeft + POS_PANEL_GAP`; ví dụ ở `1440px`: `dialogRect.left=384`, `dialogRect.right=1056`, `clientLeft=1`, `padding-edge=385`, `385 + (672 - 1 + 12) = 1068 = 1056 + 12`!)*
+  - Căn dọc theo ô `Từ loại` và kẹp trong khung nhìn (`panelHeight = panelEl?.offsetHeight || POS_PANEL_FALLBACK_HEIGHT`):
+    ```ts
+    const rawTop = anchorRect.top - dialogRect.top - dialogEl.clientTop;
+    const minTop = POS_VIEWPORT_MARGIN - dialogRect.top - dialogEl.clientTop;
+    const maxTop =
+      window.innerHeight - POS_VIEWPORT_MARGIN - panelHeight - dialogRect.top - dialogEl.clientTop;
+    const top = Math.max(minTop, Math.min(rawTop, Math.max(minTop, maxTop)));
+    ```
+  - Khi cuộn `scrollEl` trong chế độ `side`: nếu `anchorRect.bottom < scrollRect.top || anchorRect.top > scrollRect.bottom`, đóng `posOpen` (`setPosOpen(false)`) để panel không trôi lơ lửng vô chủ.
+- **Chế độ `below`** (`className="absolute right-0 top-full z-20 mt-1.5 w-full sm:w-56 ..."`):
+  - Neo bên trong `posTriggerWrapRef` (`relative`), căn phải ngay dưới `#card-pos`.
+  - Trên `375px`: `w-full` (`293px`) → **0 tràn ngang**, hiển thị đầy đủ cả `labelVi` lẫn mã `v.`/`n.`/`adj.`/`adv.`.
+  - Trên `768px–1167px`: `sm:w-56` (`224px`), nằm gọn dưới cột `Từ loại` (`~303px`).
+- **Tránh cảnh báo SSR `useLayoutEffect`**: gọi `computePosPlacement()` **đồng bộ ngay trong `openPosPopover()`** khi người dùng mở, và dùng `useEffect` (khi `open && posOpen`) để cập nhật lại sau lần paint đầu (đo chính xác `offsetHeight`), lắng nghe `window.resize` và `scrollContainerRef.scroll` (`{ passive: true }`).
+
+#### 4.2 Tương tác, Phím tắt & Truy cập (A11y)
+- **Trigger `#card-pos` (`<Input>`)**:
+  - Giữ khả năng gõ tự do (`abbr., law, phr.`, đồng bộ 2 chiều qua `parsePosSelection(pos)` & `togglePosToken`).
+  - `onFocus`: nếu `skipNextFocusOpenRef.current` là `true`, đặt lại `false` và bỏ qua; ngược lại gọi `openPosPopover()`.
+  - `onClick`: đặt `skipNextFocusOpenRef.current = false` và gọi `openPosPopover()` (đảm bảo nhấn lại vào ô đang focus sau khi bấm `Esc` vẫn mở lại popover).
+- **Nút toggle chevron (`<button type="button">`)**:
+  - Đặt `absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:bg-subtle hover:text-ink cursor-pointer`.
+  - Thuộc tính: `aria-label="Chọn từ loại"`, `aria-expanded={posOpen}`, `aria-controls="card-pos-popover"`.
+  - `onClick`: nếu `posOpen` thì `setPosOpen(false)`, ngược lại `openPosPopover()`. Icon `ChevronDown` (`h-4 w-4`, `aria-hidden="true"`, `transition-transform duration-150 motion-reduce:transition-none`, xoay `rotate-180` khi `posOpen`).
+- **Panel popover**:
+  - `id="card-pos-popover"`, `ref={posPopoverRef}`, `role="group"`, `aria-label="Chọn từ loại"` (dùng APG Disclosure + multi-select checkbox, không dùng `role="menu"`/`role="listbox"`).
+  - Style: `rounded-xl border border-line bg-surface p-2.5 text-ink shadow-lg`.
+  - Header nhỏ: `Chọn từ loại` (`mb-2 text-[11px] font-medium uppercase tracking-wide text-muted`).
+  - 4 checkbox theo `POS_OPTIONS` (`Động từ` `v.`, `Danh từ` `n.`, `Tính từ` `adj.`, `Trạng từ` `adv.`) trong `space-y-1`:
+    - Giữ `POS_INPUT_IDS` (`card-pos-v`, `card-pos-n`, `card-pos-adj`, `card-pos-adv`).
+    - `<label>` có `relative` (bắt buộc để `peer sr-only` không làm nở container cuộn!).
+    - Bắt `const nextChecked = e.target.checked;` trước khi gọi `setPos((prev) => togglePosToken(prev, opt.code, nextChecked));`.
+    - Ô vuông thị giác giữ `peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring`.
+    - Hiển thị **cả** `opt.labelVi` và mã monospace `opt.code` ở mọi breakpoint (cả `375px` lẫn `1440px`).
+  - Dòng gợi ý `#card-pos-hint` đặt dưới đường kẻ `mt-2 border-t border-line pt-2 text-[11px] leading-relaxed text-muted`.
+- **Đóng popover**:
+  1. **`Escape` phân tầng** trên `DialogContent`:
+     ```tsx
+     onEscapeKeyDown={(e) => {
+       if (!posOpen) return;
+       e.preventDefault();
+       const returnFocus = posPopoverRef.current?.contains(document.activeElement) ?? false;
+       setPosOpen(false);
+       if (returnFocus) {
+         skipNextFocusOpenRef.current = true;
+         posInputRef.current?.focus();
+       }
+     }}
+     ```
+     → Nhấn `Esc` lần 1 **chỉ** đóng popover (trả focus về `#card-pos` nếu đang focus trong checkbox mà không tự mở lại); nhấn `Esc` lần 2 mới đóng modal.
+  2. **Nhấn ra ngoài / `Tab` rời khỏi `posFieldRef`** (chỉ gắn listener khi `open && posOpen`):
+     - `pointerdown` trên `document`: nếu `!posFieldRef.current?.contains(e.target as Node)` → `setPosOpen(false)`. *(Không dùng `onBlur` với `relatedTarget === null` vì dễ đóng nhầm khi nhấn padding hoặc `<label>` của checkbox.)*
+     - `focusin` trên `document`: nếu `!posFieldRef.current?.contains(e.target as Node)` → `setPosOpen(false)`.
+     - Nhấn vào `Phiên âm` hoặc vùng trống trong modal: chỉ đóng popover, giữ nguyên modal. Nhấn backdrop: modal đóng và effect reset tự đặt `posOpen = false`.
+  3. **Reset trạng thái**: đặt `setPosOpen(false)` và `skipNextFocusOpenRef.current = false` trong `useEffect` reset (`:90-128`) khi `!open` hoặc đổi `editingCard.id`/`initialDeckId`, và khi bắt đầu `handleSubmit` thành công.
+- **Độ tương phản WCAG AA & `prefers-reduced-motion`**:
+  - Nền `bg-surface` / chữ `text-ink`: `16.91:1` (Sáng) / `15.02:1` (Tối).
+  - Header/hint/chevron `text-muted` trên `bg-surface`: `6.89:1` / `6.42:1`.
+  - Chip đang chọn `text-accent` trên `bg-accent-soft`: `10.04:1` / `6.24:1`; icon `Check` `text-accent-contrast` trên `bg-accent`: `11.50:1` / `8.21:1`.
+  - Viền checkbox chưa chọn `border-muted` trên `bg-surface`: `6.89:1` / `6.42:1` (`≥ 3:1`).
+  - Dùng `motion-reduce:transition-none` cho chevron; không animate `left`/`top` hay scale gây mờ chữ.
+
+---
+
+### 5. Ma trận Kiểm thử
+
+| ID | Loại | Kịch bản / Trường hợp biên | Kỳ vọng |
+|----|------|-----------------------------|---------|
+| `POS-UNIT` | Tự động (`tests/pos.test.ts`) | Chạy lại `npm test` (không sửa `pos.ts`/`pos.test.ts`) | Toàn bộ `POS-01`..`POS-07` pass |
+| `CFM-POS-01` | Thủ công (`1440×900`, `1280×720`) | Kiểm tra bố cục 2 hàng ở `basic`, `typed`, `reverse` | Hàng 1: `Tiếng Anh` & `Tiếng Việt` cùng 1 hàng (`reverse` đảo `Tiếng Việt *` lên cột 1); Hàng 2: `Phiên âm` & `Từ loại` thẳng hàng cao `h-9`; modal vừa khung không cần cuộn ở `1440×900` |
+| `CFM-POS-02` | Thủ công (`1440px`, `1280px`, `1168px`, `1024px`, `768px`, `375px`) | Nhấn/focus `Từ loại` ở nhiều độ rộng, kiểm tra vị trí panel & cuộn trang | `>= 1168px`: panel nổi `12px` bên phải ngoài viền modal, không bị cắt, không tràn ngang, đóng khi cuộn `Từ loại` khuất khỏi vùng nhìn; `< 1168px` (kể cả `375px`): panel rơi ngay dưới ô, hiện đủ cả tên Việt lẫn mã ngắn, 0 tràn ngang |
+| `CFM-POS-03` | Thủ công | Tương tác tích chọn 4 checkbox & gõ tay `abbr., law, phr.` + dấu `, ` cuối chuỗi | Checkbox và input đồng bộ 2 chiều, không nuốt dấu `,`/`.`/space, `maxLength={2000}`, dữ liệu lưu đúng định dạng `v., n., adj., adv.` |
+| `CFM-POS-04` | Thủ công (Bàn phím & A11y) | `Tab` từ `Phiên âm` → `#card-pos` → chevron → 4 checkbox (`Space`) → `Cụm từ đi kèm`; nhấn `Esc` khi focus ở `#card-pos` và khi focus ở checkbox | Focus ring rõ; `Tab` đi tuần tự; `Esc` lần 1 chỉ đóng popover (và trả focus về `#card-pos` không tự mở lại); click lại `#card-pos` mở lại được; `Esc` lần 2 đóng modal |
+| `CFM-POS-05` | Thủ công | Click `Phiên âm`/nền modal, click bên trong popover bên ngoài mép modal, đóng/mở lại modal, mở `DeckDashboard` & `SettingsModal` | Click `Phiên âm` chỉ đóng popover; click popover bên phải không đóng modal; mở lại modal reset `posOpen=false`; `DeckDashboard`/`SettingsModal` không đổi hành vi hay giao diện |
+| `CFM-POS-06` | Thủ công | Chế độ Sáng/Tối & `prefers-reduced-motion: reduce` | Mọi text/border đạt WCAG AA (`>= 4.5:1` / `>= 3:1`), chevron không chuyển động khi bật reduced-motion |
+| `BUILD-POS` | Tự động | `npm run typecheck`, `npm test`, `npm run build` | Cả 3 exit code `0` |
+
+---
+
+### 6. Thứ tự Triển khai cho `coder`
+
+1. Sửa **`src/components/ui/dialog.tsx`**: thêm `unclipped?: boolean` và `scrollContainerRef?: React.Ref<HTMLDivElement>` (destructure sạch, nhánh mặc định giữ nguyên 100%).
+2. Sửa **`src/components/CardFormModal.tsx`**:
+   - Bỏ `sm:col-span-2` trên `vietnameseField` (`:236`).
+   - Thêm state/refs (`posOpen`, `posPlacement`, `dialogContentRef`, `scrollContainerRef`, `posFieldRef`, `posTriggerWrapRef`, `posInputRef`, `posPopoverRef`, `skipNextFocusOpenRef`), helper `computePosPlacement()` và `openPosPopover()`.
+   - Gắn `unclipped`, `ref={dialogContentRef}`, `scrollContainerRef={scrollContainerRef}`, và `onEscapeKeyDown` vào `<DialogContent>` (`:262`).
+   - Thay `<fieldset>` cũ (`:367-436`) bằng `posField` (`h-9` + chevron + popover 4 checkbox), cập nhật dòng render thành `[englishField, vietnameseField, ipaField, posField]` / `[vietnameseField, englishField, ipaField, posField]`.
+   - Gắn `useEffect` cho `pointerdown`, `focusin`, `resize`, `scroll` khi `open && posOpen`, và reset `posOpen` + `skipNextFocusOpenRef` trong `useEffect` reset (`:90-128`) & `handleSubmit`.
+3. Chạy `npm run typecheck`, `npm test`, `npm run build` (tất cả exit code `0`), kiểm tra thực tế trên `375px` & `1440px` cả Sáng/Tối rồi chuyển tuần tự qua các cổng `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer`.

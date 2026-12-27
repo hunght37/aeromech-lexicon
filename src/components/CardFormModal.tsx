@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Check, CreditCard, Keyboard } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronDown, CreditCard, Keyboard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -35,6 +35,21 @@ const POS_INPUT_IDS: Record<PosCode, string> = {
   'adj.': 'card-pos-adj',
   'adv.': 'card-pos-adv',
 };
+
+const POS_PANEL_WIDTH = 224; // w-56 (14rem)
+const POS_PANEL_GAP = 12;
+const POS_VIEWPORT_MARGIN = 12;
+const POS_PANEL_FALLBACK_HEIGHT = 248;
+
+type PosPopoverPlacement =
+  | { readonly mode: 'below' }
+  | { readonly mode: 'side'; readonly left: number; readonly top: number };
+
+function isSamePlacement(a: PosPopoverPlacement, b: PosPopoverPlacement): boolean {
+  if (a.mode !== b.mode) return false;
+  if (a.mode === 'below' || b.mode === 'below') return true;
+  return a.left === b.left && a.top === b.top;
+}
 
 const CARD_TYPE_LABEL_MAP = new Map<CardType, string>(
   CARD_TYPE_META.map((meta) => [meta.value, meta.labelVi]),
@@ -87,17 +102,60 @@ export function CardFormModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [errorField, setErrorField] = useState<CardFormErrorField | null>(null);
+  const [posOpen, setPosOpen] = useState(false);
+  const [posPlacement, setPosPlacement] = useState<PosPopoverPlacement>({ mode: 'below' });
   const prevResetKeyRef = useRef<string | null>(null);
+  const dialogContentRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const posFieldRef = useRef<HTMLDivElement>(null);
+  const posTriggerWrapRef = useRef<HTMLDivElement>(null);
+  const posInputRef = useRef<HTMLInputElement>(null);
+  const posPopoverRef = useRef<HTMLDivElement>(null);
+  const skipNextFocusOpenRef = useRef(false);
+
+  function computePosPlacement(): PosPopoverPlacement {
+    const dialogEl = dialogContentRef.current;
+    const anchorEl = posTriggerWrapRef.current;
+    if (!dialogEl || !anchorEl) {
+      return { mode: 'below' };
+    }
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+    const dialogRect = dialogEl.getBoundingClientRect();
+    const rightSpace = viewportWidth - dialogRect.right;
+    if (rightSpace < POS_PANEL_WIDTH + POS_PANEL_GAP + POS_VIEWPORT_MARGIN) {
+      return { mode: 'below' };
+    }
+    const anchorRect = anchorEl.getBoundingClientRect();
+    const panelHeight = posPopoverRef.current?.offsetHeight || POS_PANEL_FALLBACK_HEIGHT;
+    const left = dialogRect.width - dialogEl.clientLeft + POS_PANEL_GAP;
+    const rawTop = anchorRect.top - dialogRect.top - dialogEl.clientTop;
+    const minTop = POS_VIEWPORT_MARGIN - dialogRect.top - dialogEl.clientTop;
+    const maxTop =
+      viewportHeight - POS_VIEWPORT_MARGIN - panelHeight - dialogRect.top - dialogEl.clientTop;
+    const top = Math.max(minTop, Math.min(rawTop, Math.max(minTop, maxTop)));
+    return { mode: 'side', left, top };
+  }
+
+  function openPosPopover(): void {
+    const next = computePosPlacement();
+    setPosPlacement((prev) => (isSamePlacement(prev, next) ? prev : next));
+    setPosOpen(true);
+  }
 
   useEffect(() => {
     if (!open) {
       prevResetKeyRef.current = null;
+      setPosOpen(false);
+      skipNextFocusOpenRef.current = false;
       return;
     }
     const resetKey = editingCard ? editingCard.id : `new::${initialDeckId}`;
     if (prevResetKeyRef.current === resetKey) return;
     prevResetKeyRef.current = resetKey;
 
+    setPosOpen(false);
+    skipNextFocusOpenRef.current = false;
     setError('');
     setErrorField(null);
     if (editingCard) {
@@ -133,8 +191,67 @@ export function CardFormModal({
     setDeckId((prev) => prev || initialDeckId || decks[0]?.id || '');
   }, [open, editingCard, initialDeckId, decks]);
 
+  useEffect(() => {
+    if (!open || !posOpen) return;
+
+    const syncPlacement = (closeIfHidden: boolean): void => {
+      const next = computePosPlacement();
+      if (closeIfHidden && next.mode === 'side') {
+        const scrollEl = scrollContainerRef.current;
+        const anchorEl = posTriggerWrapRef.current;
+        if (scrollEl && anchorEl) {
+          const scrollRect = scrollEl.getBoundingClientRect();
+          const anchorRect = anchorEl.getBoundingClientRect();
+          if (anchorRect.bottom <= scrollRect.top || anchorRect.top >= scrollRect.bottom) {
+            setPosOpen(false);
+            return;
+          }
+        }
+      }
+      setPosPlacement((prev) => (isSamePlacement(prev, next) ? prev : next));
+    };
+
+    syncPlacement(false);
+
+    const handleResize = (): void => {
+      syncPlacement(true);
+    };
+    const handleScroll = (): void => {
+      syncPlacement(true);
+    };
+    const handlePointerDown = (e: PointerEvent): void => {
+      const target = e.target;
+      if (target instanceof Node && posFieldRef.current?.contains(target)) {
+        return;
+      }
+      setPosOpen(false);
+    };
+    const handleFocusIn = (e: FocusEvent): void => {
+      const target = e.target;
+      if (target instanceof Node && posFieldRef.current?.contains(target)) {
+        return;
+      }
+      setPosOpen(false);
+    };
+
+    const scrollEl = scrollContainerRef.current;
+    window.addEventListener('resize', handleResize);
+    scrollEl?.addEventListener('scroll', handleScroll, { passive: true });
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('focusin', handleFocusIn);
+
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      scrollEl?.removeEventListener('scroll', handleScroll);
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('focusin', handleFocusIn);
+    };
+  }, [open, posOpen, error]);
+
   async function handleSubmit(e: React.FormEvent): Promise<void> {
     e.preventDefault();
+    setPosOpen(false);
+    skipNextFocusOpenRef.current = false;
     const cleanTerm = term.trim();
     const cleanMeaning = meaningVi.trim();
     if (!deckId) {
@@ -236,7 +353,7 @@ export function CardFormModal({
   );
 
   const vietnameseField = (
-    <div key="card-meaning-vi" className="space-y-1.5 sm:col-span-2">
+    <div key="card-meaning-vi" className="space-y-1.5">
       <Label htmlFor="card-meaning-vi">{isReverse ? 'Tiếng Việt *' : 'Tiếng Việt'}</Label>
       <Input
         id="card-meaning-vi"
@@ -257,9 +374,152 @@ export function CardFormModal({
     </div>
   );
 
+  const posField = (
+    <div key="card-pos" ref={posFieldRef} className="space-y-1.5">
+      <Label htmlFor="card-pos">Từ loại</Label>
+      <div ref={posTriggerWrapRef} className="relative">
+        <Input
+          ref={posInputRef}
+          id="card-pos"
+          className="pr-9"
+          value={pos}
+          onChange={(e) => setPos(e.target.value)}
+          onFocus={() => {
+            if (skipNextFocusOpenRef.current) {
+              skipNextFocusOpenRef.current = false;
+              return;
+            }
+            openPosPopover();
+          }}
+          onClick={() => {
+            skipNextFocusOpenRef.current = false;
+            openPosPopover();
+          }}
+          placeholder="Chọn hoặc gõ: v., n., abbr."
+          autoComplete="off"
+          maxLength={MAX_CELL_LENGTH}
+          aria-describedby={posOpen ? 'card-pos-hint' : undefined}
+        />
+        <button
+          type="button"
+          aria-label="Chọn từ loại"
+          aria-expanded={posOpen}
+          aria-controls={posOpen ? 'card-pos-popover' : undefined}
+          onClick={() => {
+            if (posOpen) {
+              setPosOpen(false);
+            } else {
+              openPosPopover();
+            }
+          }}
+          className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-subtle hover:text-ink"
+        >
+          <ChevronDown
+            className={cn(
+              'h-4 w-4 transition-transform duration-150 motion-reduce:transition-none',
+              posOpen && 'rotate-180',
+            )}
+            aria-hidden="true"
+          />
+        </button>
+        {posOpen ? (
+          <div
+            id="card-pos-popover"
+            ref={posPopoverRef}
+            role="group"
+            aria-label="Chọn từ loại"
+            style={
+              posPlacement.mode === 'side'
+                ? { left: posPlacement.left, top: posPlacement.top }
+                : undefined
+            }
+            className={cn(
+              'rounded-xl border border-line bg-surface p-2.5 text-ink shadow-lg',
+              posPlacement.mode === 'side'
+                ? 'fixed z-[60] w-56 max-h-[calc(100vh-1.5rem)] overflow-y-auto'
+                : 'absolute right-0 top-full z-20 mt-1.5 w-full sm:w-56',
+            )}
+          >
+            <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">
+              Chọn từ loại
+            </p>
+            <div className="space-y-1">
+              {POS_OPTIONS.map((opt) => {
+                const optionId = POS_INPUT_IDS[opt.code];
+                const checked = selectedPosCodes.has(opt.code);
+                return (
+                  <label
+                    key={opt.code}
+                    htmlFor={optionId}
+                    className={cn(
+                      'relative flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-sm transition-colors',
+                      checked
+                        ? 'border-accent bg-accent-soft font-medium text-accent'
+                        : 'border-transparent bg-surface text-ink hover:border-line hover:bg-subtle/60',
+                    )}
+                  >
+                    <input
+                      id={optionId}
+                      type="checkbox"
+                      className="peer sr-only"
+                      checked={checked}
+                      onChange={(e) => {
+                        const nextChecked = e.target.checked;
+                        setPos((prev) => togglePosToken(prev, opt.code, nextChecked));
+                      }}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring',
+                        checked
+                          ? 'border-accent bg-accent text-accent-contrast'
+                          : 'border-muted bg-surface',
+                      )}
+                    >
+                      {checked ? (
+                        <Check className="h-3 w-3" strokeWidth={2.75} aria-hidden="true" />
+                      ) : null}
+                    </span>
+                    <span className="min-w-0 truncate leading-snug">{opt.labelVi}</span>
+                    <span className="ml-auto shrink-0 font-mono text-[11px] font-normal text-muted">
+                      {opt.code}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <p
+              id="card-pos-hint"
+              className="mt-2 border-t border-line pt-2 text-[11px] leading-relaxed text-muted"
+            >
+              Tích chọn nhanh hoặc gõ thêm (ngăn bằng dấu phẩy, lưu dạng v., n., adj., adv.).
+            </p>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent
+        ref={dialogContentRef}
+        unclipped
+        scrollContainerRef={scrollContainerRef}
+        className="max-w-2xl"
+        onEscapeKeyDown={(e) => {
+          if (!posOpen) return;
+          e.preventDefault();
+          const returnFocus = posPopoverRef.current?.contains(document.activeElement) ?? false;
+          setPosOpen(false);
+          if (returnFocus) {
+            skipNextFocusOpenRef.current = true;
+            posInputRef.current?.focus();
+            skipNextFocusOpenRef.current = false;
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{editingCard ? 'Chỉnh sửa thẻ thuật ngữ' : 'Thêm thẻ thuật ngữ mới'}</DialogTitle>
           <DialogDescription className="sr-only">
@@ -365,76 +625,8 @@ export function CardFormModal({
             ) : null}
 
             {isReverse
-              ? [vietnameseField, englishField, ipaField]
-              : [englishField, ipaField, vietnameseField]}
-
-            <fieldset className="min-w-0 sm:col-span-2">
-              <legend className="mb-2 text-xs font-medium leading-none text-ink">Từ loại</legend>
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {POS_OPTIONS.map((opt) => {
-                    const optionId = POS_INPUT_IDS[opt.code];
-                    const checked = selectedPosCodes.has(opt.code);
-                    return (
-                      <label
-                        key={opt.code}
-                        htmlFor={optionId}
-                        className={cn(
-                          'relative flex min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border px-2 py-2 text-sm transition-colors sm:px-2.5',
-                          checked
-                            ? 'border-accent bg-accent-soft font-medium text-accent'
-                            : 'border-line bg-surface text-ink hover:border-accent/40 hover:bg-subtle/50',
-                        )}
-                      >
-                        <input
-                          id={optionId}
-                          type="checkbox"
-                          className="peer sr-only"
-                          checked={checked}
-                          onChange={(e) => {
-                            const nextChecked = e.target.checked;
-                            setPos((prev) => togglePosToken(prev, opt.code, nextChecked));
-                          }}
-                        />
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            'flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring',
-                            checked
-                              ? 'border-accent bg-accent text-accent-contrast'
-                              : 'border-muted bg-surface',
-                          )}
-                        >
-                          {checked ? (
-                            <Check className="h-3 w-3" strokeWidth={2.75} aria-hidden="true" />
-                          ) : null}
-                        </span>
-                        <span className="min-w-0 truncate leading-snug">{opt.labelVi}</span>
-                        <span className="ml-auto hidden shrink-0 font-mono text-[11px] font-normal text-muted md:inline">
-                          {opt.code}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="card-pos" className="sr-only">
-                    Từ loại đầy đủ hoặc nhập thêm (tùy chọn)
-                  </Label>
-                  <Input
-                    id="card-pos"
-                    value={pos}
-                    onChange={(e) => setPos(e.target.value)}
-                    placeholder="Khác: abbr., law, phr."
-                    maxLength={MAX_CELL_LENGTH}
-                    aria-describedby="card-pos-hint"
-                  />
-                  <p id="card-pos-hint" className="text-[11px] text-muted">
-                    Chọn nhanh ở trên hoặc nhập thêm (ngăn cách bằng dấu phẩy, lưu dạng v., n., adj., adv.).
-                  </p>
-                </div>
-              </div>
-            </fieldset>
+              ? [vietnameseField, englishField, ipaField, posField]
+              : [englishField, vietnameseField, ipaField, posField]}
 
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="card-colloc">Cụm từ đi kèm / Thuật ngữ liên quan</Label>

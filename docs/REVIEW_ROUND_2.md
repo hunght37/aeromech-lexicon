@@ -1375,3 +1375,121 @@ Round 1 ghi nhận `0` phát hiện cần hành động (`APPROVE`) và `12` m�
 ---
 
 **Phán quyết cuối cùng (Round 2 — `R2O-*`):** `REQUEST_CHANGES`
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-28 (Bố cục 2 hàng & Popover `Từ loại` nổi bên phải trong `CardFormModal`)
+
+- **Ngày thực hiện**: 2026-12-28 (kiểm chứng đối kháng độc lập qua `graphify`, `git diff`, đọc toàn bộ `src/components/ui/dialog.tsx`, `src/components/CardFormModal.tsx`, `src/app/globals.css`, `src/components/ui/input.tsx`, `src/components/ui/label.tsx`, `src/components/ui/select.tsx`, `src/components/ToastHost.tsx`, caller `DeckDashboard.tsx:480-560` & `SettingsModal.tsx:155-190`, `src/core/pos.ts`, bundle CSS `.next/static/chunks/0a0vcore15wk1.css`, và đối chiếu `docs/REVIEW_ROUND_1.md` mục `R1P-*` cùng `docs/PLAN.md` dòng `2457–2643`).
+- **Phạm vi**: Delta 2026-12-28 trên đúng 2 file mã nguồn: `src/components/ui/dialog.tsx` và `src/components/CardFormModal.tsx`.
+- **ID prefix mới**: `R2P-*` *(tiếp nối `R2O-*`)*.
+- **Phán quyết (Verdict)**: **`REQUEST_CHANGES`** *(cả 4 bản vá Round 1 `R1P-01`..`R1P-04` đều đã xác minh đạt; phát hiện **3 mục `P3` nhỏ cần hành động** nằm gọn trong `src/components/CardFormModal.tsx` — sửa & kiểm chứng lại `npm run typecheck`, `npm test`, `npm run build` đều exit code `0` trước khi chuyển sang `security-auditor` theo `AGENTS.md` §7)*.
+- **Thống kê phát hiện cần hành động**: **P0: 0** · **P1: 0** · **P2: 0** · **P3: 3** (Tổng: 3 mục cần hành động).
+- **Mục chủ đích giữ nguyên / hoãn / ngoài phạm vi**: 11 mục (`R1P-05`..`R1P-11` kế thừa từ Round 1 + `R2P-04`..`R2P-07` ghi nhận độc lập ở Round 2).
+
+> Không chỉnh sửa bất kỳ tệp nào trong `src/`, `tests/`, `public/`, `package.json`, `AGENTS.md`, `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`, `CHANGELOG.md` hay `changes/`. Chỉ nối thêm mục này vào cuối `docs/REVIEW_ROUND_2.md` (giữ nguyên toàn bộ lịch sử trước đó).
+
+### 1. Kết quả kiểm chứng đối kháng độc lập (Windows PowerShell 5.1)
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| `git diff --name-only` | **PASS** | Chỉ `src/components/CardFormModal.tsx`, `src/components/ui/dialog.tsx`, `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`; `0` sửa ngoài phạm vi. |
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (`TYPECHECK_EXIT=0`)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`), 0 dead code / unused imports. |
+| `npm test` (`vitest run`) | **PASS (`TEST_EXIT=0`)** | **16/16 test files, 139/139 tests passed** (`1.10s`), gồm `tests/pos.test.ts` (**8/8** tests). |
+| Artifact CSS Tailwind v4 & `tailwind-merge` | **PASS** *(không chạy lại `next build`)* | `.next/static/chunks/0a0vcore15wk1.css` (`47,021` bytes, `12/28/2026 12:13:21 AM`, mới hơn `CardFormModal.tsx` `12:13:13 AM` và `dialog.tsx` `12:09:22 AM`). Kiểm tra chuỗi chính xác `CSS_LITERAL_MISSING: []` (đủ `overflow-visible`, `p-0`, `rounded-[calc(1rem-1px)]`, `max-h-[calc(90vh-2px)]`, `z-[60]`, `w-56`, `sm:w-56`, `pr-9`, `rotate-180`, `motion-reduce:transition-none`, `peer-focus-visible:outline-2/offset-2/ring`, `--tw-outline-style:solid`, `-translate-x-1/2`, `-translate-y-1/2` dùng CSS `translate`). `twMerge` xác nhận không nuốt class trên `DialogContent`, `posPopover` (`side`/`below`) và `Input`. |
+| Mã hóa UTF-8, NFC, mẫu cấm & duplicate IDs | **PASS** | Cả 2 file nguồn: `bom=false`, `nfc=true`, `fffd=false`, `0` hit mẫu cấm (`any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `eval(`, `new Function`, `window.confirm`, `useLayoutEffect`, `localStorage`, `sessionStorage`, `console.*`). Toàn bộ **17** static `id` (+ 4 `POS_INPUT_IDS` + 3 `card-type-*`) không trùng lặp; mọi `htmlFor`, `aria-describedby`, `aria-controls`, `aria-labelledby` đều trỏ đúng ID hợp lệ. |
+| Tương thích ngược `DialogContent` & Stacking Context | **PASS** | `graphify importers` xác nhận chỉ 3 caller: `CardFormModal.tsx`, `DeckDashboard.tsx`, `SettingsModal.tsx`. Nhánh `!unclipped` giữ nguyên 100% DOM/class. Nhánh `unclipped={true}` dùng `translate: var(--tw-translate-x) var(--tw-translate-y)` làm containing block cho `fixed z-[60]`; không có tổ tiên trung gian nào tạo transform/filter/contain mới nên popover `side` thoát `overflow-y-auto` mà vẫn ở trong Radix `FocusScope`/`DismissableLayer` và phía trên `DialogOverlay` (`z-50`). `ToastHost` (`z-[60]` trên `document.body`) vẫn nằm trên toàn bộ modal (`z-50`). |
+| Toán học định vị `375px` → `1440px` + `1440×500` / `1440×280` | **PASS *(kèm `R2P-01`, `R2P-02`)*** | • `375×667` / `375×812` (`dw=343`, `colW=293`): `mode=below`, `w-full` (`293px`), 0 tràn ngang.<br>• `640×800` (`dw=608`, `colW=271`): `mode=below`, `sm:w-56` (`224px ≤ 271px`), căn phải gọn trong cột 2.<br>• `768×1024` (`rightSpace=48`), `1024×768` (`176`), `1167×800` (`247.5`): `mode=below`.<br>• `1168×800` (`sb=0`): `rightSpace=248 ≥ 248` → `mode=side`, `absX=[932..1156]/1168` (`12px` lề phải chính xác).<br>• `1168×800` (`sb=17`): `clientWidth=1151`, `rightSpace=239.5 < 248` → rơi an toàn về `below`.<br>• `1185×800` (`sb=17`): `clientWidth=1168`, `rightSpace=248` → `mode=side`, `absX=[932..1156]/1168`.<br>• `1280×720`: `mode=side`, `absX=[988..1212]/1280`, `absY=[316..592]/720`.<br>• `1440×900`: `mode=side`, `absX=[1068..1292]/1440`, `absY=[390..666]/900`; chiều cao form tạo mới ước tính `~784px < 810px` (`90vh`).<br>• `1440×500`: `mode=side`, `absY=[210..488]/500` (với `panelHeight ≈ 278px`, nằm trọn trong `[12..488]`).<br>• `1440×280`: `panelHeight ≈ 278px > 256px` → ghim `minTop` (`absTop=12`, `absBottom=288 > 280`, cắt `8px` dưới) → **`R2P-02`**. |
+| Tương tác focus / click / Tab / `cardType` / checkbox `<label>` | **PASS *(kèm `R2P-03`, `R2P-04`)*** | • Click `#card-pos` khi chưa focus: `onFocus` đặt `posOpen=true`, sau commit `onClick` gọi `openPosPopover()` (`isSamePlacement` no-op), **không** tự đóng.<br>• Click nút chevron khi focus ở `#card-pos`: `pointerdown` & `focusin` nằm trong `posFieldRef` (không đóng trước), `click` đóng gọn cả trên Chromium/Firefox lẫn Safari.<br>• Click `<Label htmlFor="card-pos">` sau `Esc`: nằm trong `posFieldRef`, focus/click tổng hợp gọi `openPosPopover()` mở lại sạch.<br>• Checkbox `<label>` (`CardFormModal.tsx:455`) có `relative`, `<input className="peer sr-only">` (`:464`) neo gọn trong hàng, chụp `const nextChecked = e.target.checked` trước updater React 19.<br>• Đổi `cardType` qua UI khi `posOpen === true`: `RadioGroup` nằm ngoài `posFieldRef` nên `pointerdown` & `focusin` luôn đóng popover trước khi `cardType` đổi (không có rủi ro `autoCreateMissingTypes` wrap dòng làm lệch popover đang mở).<br>• **Thứ tự Tab**: `#card-deck` → `RadioGroup` → `#card-auto-create-variants` (khi tạo mới) → Hàng 1 (`basic`/`typed`: `Tiếng Anh` → `Tiếng Việt`; `reverse`: `Tiếng Việt` → `Tiếng Anh`) → Hàng 2 (`Phiên âm` → `#card-pos` mở popover → nút chevron → `#card-pos-v` → `#card-pos-n` → `#card-pos-adj` → `#card-pos-adv`) → `#card-colloc` (`focusin` đóng popover gọn) → `Đồng nghĩa` → `Trái nghĩa` → `Thẻ phân loại` → `Tạm ẩn` → `Hủy` → `Thêm thẻ` → nút đóng `X`. `Shift+Tab` từ `#card-pos` về `Phiên âm` cũng đóng popover gọn. |
+| Reduced Motion & SSR / React 19 / `AGENTS.md` | **PASS** | Chevron có `motion-reduce:transition-none` (kèm fallback `@media (prefers-reduced-motion: reduce)` trong `globals.css:169-185`). `window` và `document` chỉ đọc trong event handler / `useEffect` (an toàn Next.js 16 SSR). Không đổi `src/core/pos.ts`, không dùng `any`/inline HTML/emoji/cài gói mới. |
+
+### 2. Lens A — Xác minh 4 bản vá Round 1 (`R1P-01..R1P-04`)
+
+| Mã ID | Mức độ | Trạng thái | Bằng chứng độc lập & lần vết cả hai nhánh |
+|-------|--------|------------|-------------------------------------------|
+| `R1P-01` | P3 | **VERIFIED FIXED** | `src/components/CardFormModal.tsx:516-520`:<br>• **Nhánh đồng bộ** (focus trong checkbox, nhấn `Esc`): `setPosOpen(false)` xếp hàng state → `skipNextFocusOpenRef.current = true` → `posInputRef.current?.focus()` phát `focusin`/`onFocus` đồng bộ (React 19 đọc `true`, đặt lại `false`, không mở lại) → `skipNextFocusOpenRef.current = false` chạy lại idempotent.<br>• **Nhánh không đồng bộ** (cửa sổ mất focus / DevTools / synthetic `Escape` / `posInputRef.current === null`): `skipNextFocusOpenRef.current = false` xóa ngay cờ sau lệnh `.focus()` nên lần `Tab` kế tiếp vẫn mở popover bình thường. |
+| `R1P-02` | P3 | **VERIFIED FIXED** | `src/components/CardFormModal.tsx:251-254`: `setPosOpen(false); skipNextFocusOpenRef.current = false;` chạy ngay sau `e.preventDefault();`, trước cả 3 nhánh validate sớm (`deckId`, `meaningVi`, `term`). |
+| `R1P-03` | P3 | **VERIFIED FIXED** | `src/components/CardFormModal.tsx:407`: `aria-controls={posOpen ? 'card-pos-popover' : undefined}` — không còn ID treo khi popover chưa mount. |
+| `R1P-04` | P3 | **VERIFIED FIXED** | `src/components/CardFormModal.tsx:122-123` dùng `document.documentElement.clientWidth \|\| window.innerWidth` và `document.documentElement.clientHeight \|\| window.innerHeight` (loại trừ thanh cuộn cổ điển đúng chuẩn); dòng `:205` dùng `anchorRect.bottom <= scrollRect.top \|\| anchorRect.top >= scrollRect.bottom` (đóng ngay tại biên `0px`). |
+
+### 3. Bảng kiểm chứng độ tương phản WCAG 2.1 (`src/app/globals.css`, Sáng & Tối)
+
+| Cặp màu / Thành phần | Light | Dark | Ngưỡng | Trạng thái |
+|----------------------|------:|-----:|--------|------------|
+| Tiêu đề, hint & mã ngắn (`v.`/`n.`/`adj.`/`adv.`) — `muted` / `surface` | `6.89:1` | `6.42:1` | AA `>= 4.5:1` | **PASS** |
+| Item chưa chọn — `ink` / `surface` | `16.91:1` | `15.02:1` | AA `>= 4.5:1` | **PASS** |
+| Item chưa chọn hover — `ink` / `subtle@0.6` trên `surface` | `15.38:1` | `13.84:1` | AA `>= 4.5:1` | **PASS** |
+| Mã ngắn item chưa chọn hover — `muted` / `subtle@0.6` trên `surface` | `6.27:1` | `5.91:1` | AA `>= 4.5:1` | **PASS** |
+| Chip đang chọn — `accent` / `accentSoft` | `10.04:1` | `6.24:1` | AA `>= 4.5:1` | **PASS** |
+| Mã ngắn trên chip đang chọn — `muted` / `accentSoft` | `6.01:1` | `5.49:1` | AA `>= 4.5:1` | **PASS** |
+| Viền checkbox chưa chọn — `border-muted` / `surface` (`hover: subtle@0.6`) | `6.89:1` (`6.27:1`) | `6.42:1` (`5.91:1`) | SC 1.4.11 `>= 3:1` | **PASS** |
+| Icon `Check` checkbox đã chọn — `accentContrast` / `accent` | `11.50:1` | `8.21:1` | SC 1.4.11 `>= 3:1` | **PASS** |
+| Viền chip đang chọn — `border-accent` / `surface` (và vs `accentSoft`) | `11.50:1` (`10.04:1`) | `7.30:1` (`6.24:1`) | SC 1.4.11 `>= 3:1` | **PASS** |
+| Nút chevron nghỉ (`muted`/`surface`) & hover (`ink`/`subtle`) | `6.89:1` / `14.35:1` | `6.42:1` / `13.13:1` | AA/1.4.11 `>= 3:1` | **PASS** |
+| Focus-visible ring (`outline-ring`) trên `surface` / `subtle@0.6` / `accentSoft` / `subtle` | `11.50 / 10.46 / 10.04 / 9.76:1` | `7.30 / 6.72 / 6.24 / 6.38:1` | SC 1.4.11 `>= 3:1` | **PASS** |
+| Placeholder `Input` (`muted`/`surface`) & lỗi `#card-form-error` (`again`/`surface`) | `6.89:1` / `6.47:1` | `6.42:1` / `8.67:1` | AA `>= 4.5:1` | **PASS** |
+| Bề mặt popover vs `DialogOverlay` (`bg-ink/40` trên `canvas`) *(pre-existing `R2P-05`)* | `2.65:1` | `3.20:1` | Trang trí | Info (`R2P-05`) |
+| Viền ngoài `border-line` popover/chip hover vs `surface` / `canvas` / overlay | `1.20–2.01:1` | `1.16–2.53:1` | Trang trí | Info (`R2P-07`) |
+
+### 4. Phát hiện CẦN HÀNH ĐỘNG (Actionable Findings — sửa & kiểm chứng trước `security-auditor`)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (0)
+*Không phát hiện lỗi P1.*
+
+#### P2 — Minor (0)
+*Không phát hiện lỗi P2.*
+
+#### P3 — Actionable trong phạm vi (3)
+
+##### `R2P-01` — `handleResize` gọi `syncPlacement(false)` khiến popover đang ẩn trong chế độ `below` nhảy nổi mồ côi khi mở rộng cửa sổ sang `side`
+- **Vị trí**: `src/components/CardFormModal.tsx:216-218`.
+- **Tái hiện**:
+  1. Ở viewport `1024×768` (`mode === 'below'`), nhấn/focus `#card-pos` mở popover.
+  2. Cuộn `scrollContainerRef` xuống cho tới khi `#card-pos` khuất hẳn trên mép trên (`anchorRect.bottom <= scrollRect.top`; chế độ `below` giữ popover mở khi cuộn).
+  3. Kéo rộng cửa sổ lên `1280px` / `1440px` (`mode` chuyển sang `'side'`).
+  4. `handleResize` gọi `syncPlacement(false)` nên bỏ qua kiểm tra khuất vùng nhìn — popover `side` nhảy nổi mồ côi ở `minTop` (`12px` từ đỉnh viewport) trong khi ô `#card-pos` không hề hiển thị.
+- **Cách khắc phục đề xuất**: Đổi dòng `:217` thành `syncPlacement(true);`. Khi `#card-pos` vẫn còn nhìn thấy dù `1px`, hàm vẫn giữ mở và tính lại tọa độ; chỉ đóng khi `#card-pos` đã khuất hoàn toàn `0px`.
+
+##### `R2P-02` — Popover chế độ `side` thiếu `max-h` + `overflow-y-auto` nên bị cắt mất dòng cuối trên viewport rất thấp (`< ~302px`)
+- **Vị trí**: `src/components/CardFormModal.tsx:438-440`.
+- **Mô tả & bằng chứng hình học**: Với `w-56` (`224px`, ruột `202px`), chiều cao thực `#card-pos-popover` ≈ `2` (border) + `20` (`p-2.5`) + `24.5` (header + `mb-2`) + `161` (4 `label`) + `70.6` (`border-t` + hint `11px` 3 dòng) ≈ **`278px`**. Trên viewport ngang rất thấp (vd. `1440×280`, màn chia đôi `1280×260`), `maxTop < minTop` ghim `absTop = 12px` và `absBottom = 290px > 280px`, làm cắt mất phần dưới (`Trạng từ` / `#card-pos-hint`) mà không có thanh cuộn bên trong popover. *(Ở `1440×500`, `476px >= 278px`, vẫn hiển thị đầy đủ.)*
+- **Cách khắc phục đề xuất**: Thêm `max-h-[calc(100vh-1.5rem)] overflow-y-auto` vào nhánh `'side'` tại `src/components/CardFormModal.tsx:439`:
+  ```tsx
+  posPlacement.mode === 'side'
+    ? 'fixed z-[60] max-h-[calc(100vh-1.5rem)] w-56 overflow-y-auto'
+    : 'absolute right-0 top-full z-20 mt-1.5 w-full sm:w-56',
+  ```
+  *(Lưu ý: giữ nguyên `w-56` khi không cần cuộn; nếu cần cuộn nội bộ ở viewport siêu thấp, `border-t`/`px-2.5` vẫn gọn gàng và không tràn màn hình.)*
+
+##### `R2P-03` — Khi `onSave` thất bại lúc mạng chậm và người dùng mở lại popover khi `busy === true`, `#card-form-error` đẩy `dialogRect.top` khiến popover `side` đã kẹp `minTop`/`maxTop` lệch khỏi lề `12px`
+- **Vị trí**: `src/components/CardFormModal.tsx:249, 251-254, 387-397, 696-700`.
+- **Tái hiện**:
+  1. Bấm **Thêm thẻ** hợp lệ trên mạng chậm (`handleSubmit` đóng popover ở `:253`, đặt `busy = true`, `await onSave(...)`).
+  2. Do ô nhập vẫn mở tương tác khi `busy === true` (`R1M-06`), bấm vào `#card-pos` mở popover ở chế độ `side` trên viewport thấp (`1440×500`, kẹp sát `minTop` hoặc `maxTop`).
+  3. `onSave` ném lỗi → `#card-form-error` mount (`:696-700`), làm tăng chiều cao modal `~32px` và đẩy `dialogRect.top` dịch lên `~16px` (`-translate-y-1/2`).
+  4. `useEffect` định vị (`:194-249`) không chạy lại nên `top` cũ (tính theo `dialogEl`) bị dịch theo modal ra ngoài lề `12px` (tối đa lệch `~16px` qua mép trên).
+- **Cách khắc phục đề xuất**: Thêm `error` vào dependency array của `useEffect` định vị tại `src/components/CardFormModal.tsx:249` (`[open, posOpen, error]`). *(Chỉ 1 token, tự động căn chỉnh lại ngay khi `#card-form-error` xuất hiện hoặc biến mất; muốn bao phủ thêm thay đổi chiều cao do webfont tải muộn cũng có thể gắn `ResizeObserver` gọn lên `dialogEl`.)*
+
+### 5. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN / NGOÀI PHẠM VI
+
+| Mã ID | Lý do không sửa / hoãn | Nguồn quyết định |
+|-------|------------------------|------------------|
+| `R1P-05` (`POS_PANEL_FALLBACK_HEIGHT = 248` ở `CardFormModal.tsx:42` thấp hơn chiều cao thực `~278px` khoảng `~30px` trên frame đầu) | Chỉ ảnh hưởng 1 frame đầu gần sát mép dưới viewport và được `useEffect` (`syncPlacement(false)`) đo lại `offsetHeight` thật ngay sau commit. | `docs/PLAN.md` §4.1 (minimal diff) |
+| `R1P-06` (`src/components/ui/dialog.tsx:33,42-81` — `scrollContainerRef` bị bỏ qua khi `!unclipped`; truyền thêm `p-*` khi `unclipped` tạo padding kép) | Đã ghi rõ trong JSDoc; hiện chỉ `CardFormModal` bật `unclipped` (`className="max-w-2xl"`) và nhánh `!unclipped` bảo vệ nguyên vẹn `DeckDashboard`/`SettingsModal`. | `docs/PLAN.md` §3 & tương thích ngược |
+| `R1P-07` (Kéo thanh cuộn cổ điển của `scrollContainerRef` trong chế độ `below` phát `pointerdown` ngoài `posFieldRef` và đóng popover) | Cuộn bằng chuột/trackpad không đóng panel; phân biệt tọa độ thanh cuộn gây giòn. | YAGNI / `docs/PLAN.md` §4.2 |
+| `R1P-08` (`DialogPrimitive.Close` cuộn theo nội dung trong `scrollContainerRef` khi `unclipped={true}`) | Đồng nhất với nhánh `!unclipped` hiện có và tránh đè thanh cuộn cổ điển Windows. | `docs/PLAN.md` §3 |
+| `R1P-09` (Slot 2 ẩn `*` thị giác dù giữ `aria-required="true"`; `R1O-03` & `R1O-05..09` ngoài diff) | Ẩn `*` ở Slot 2 là chủ đích UX của người dùng; `tests/pos.test.ts` và các file ngoài phạm vi không thuộc đợt sửa 2026-12-28. | Yêu cầu trực tiếp người dùng & `docs/PLAN.md` §1 |
+| `R1P-10` (Chưa chạy lại `npm run build` và chưa kiểm thử trình duyệt thực `CFM-POS-01..06` ở `375px`–`1440px`, Sáng/Tối, IME, screen reader) | Đã kiểm chứng trực tiếp bundle CSS `.next/static/chunks/0a0vcore15wk1.css` (`12:13:21 AM`) mới hơn cả 2 file nguồn; CLI không chạy headless browser. `coder` bắt buộc chạy lại `npm run build` sau khi sửa `R2P-01..03`. | `AGENTS.md` §1, §7 & giới hạn CLI |
+| `R1P-11` (Đóng/thay thế `R1O-01` và `R1O-02` từ đợt 2026-12-27) | Popover dọc `w-full sm:w-56` loại bỏ nguy cơ `truncate` tại `640px`, và `#card-pos` nay có `<Label>` hiển thị trực tiếp. | `docs/PLAN.md` §2 & §4.2 (2026-12-28) |
+| `R2P-04` *(mới ghi nhận)* — Chế độ `below` trên di động cảm ứng (`375×667` khi bàn phím ảo thu gọn viewport còn `~350px`): nếu `#card-pos` sát đáy vùng cuộn, thao tác vuốt màn hình ngoài `posFieldRef` để kéo xem popover sẽ phát `pointerdown` và đóng popover | Chưa tự động gọi `scrollIntoView` vì sẽ gây nhảy màn khó chịu mỗi khi `Tab` đi qua `#card-pos`; ghi nhận để xử lý nếu kiểm thử thiết bị thật thấy bất tiện (gợi ý: lật lên `bottom-full` khi khoảng dưới `< panelHeight < khoảng trên` hoặc đóng theo tap không kéo). | YAGNI / tránh hồi quy `Tab` focus |
+| `R2P-05` *(mới ghi nhận)* — Nền tối `DialogOverlay` dùng `bg-ink/40` (`src/components/ui/dialog.tsx:20`, làm sáng `#0f1419` thành `#697078`) và `shadow-lg` dùng `rgba(0,0,0,0.1)` khá mờ trên nền tối | Hành vi có sẵn (pre-existing) ngoài `git diff` 2026-12-28, dùng chung cho `DialogContent`, `SelectContent`, `ToastHost`; không sửa trong đợt này. | Phạm vi diff & component dùng chung |
+| `R2P-06` *(mới ghi nhận)* — Chuỗi trùng `"Chọn từ loại"` ở `aria-label` nút chevron (`:405`), `role="group" aria-label` popover (`:430`), và thẻ `<p>` tiêu đề (`:443`) | Đều là accessible name hợp lệ; tinh chỉnh nối `<p id="card-pos-popover-title">` qua `aria-labelledby` là tùy chọn nhỏ không ảnh hưởng chức năng. | YAGNI / minimal diff |
+| `R2P-07` *(mới ghi nhận)* — `CardFormModal.tsx` không khóa inputs/popover khi `busy === true` (`R1M-06`), và viền ngoài `border-line` trang trí của popover/chip hover (`1.20–2.53:1`) | Đồng nhất mẫu UI hiện hữu (`Loại thẻ *`, `R1M-06`, `R2O-07`); ranh giới điều khiển checkbox thực (`border-muted` / `border-accent`) đạt `>= 6.24:1` (SC 1.4.11). | Mẫu UI hiện hữu & `R1M-06` / `R2O-07` |
+
+---
+
+**Phán quyết cuối cùng (Round 2 — `R2P-*`):** `REQUEST_CHANGES`
