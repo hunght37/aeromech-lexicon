@@ -135,7 +135,7 @@ describe('SQLite repository (:memory:)', () => {
     expect(repo.healthCheck().ok).toBe(true);
   });
 
-  it('REP-07: round-trips basic, reverse, and typed cardType through CRUD and backup/restore', () => {
+  it('REP-07: round-trips all 5 cardTypes through CRUD and backup/restore', () => {
     const deck = repo.createDeck({ name: 'Card Types', description: '' }, baseNow);
     const basic = repo.createCard(
       { deckId: deck.id, cardType: 'basic', term: 'thrust', meaningVi: 'lực đẩy' },
@@ -149,22 +149,34 @@ describe('SQLite repository (:memory:)', () => {
       { deckId: deck.id, cardType: 'typed', term: 'yaw', meaningVi: 'góc lệch hướng' },
       baseNow,
     );
+    const mcqEnVi = repo.createCard(
+      { deckId: deck.id, cardType: 'mcq_en_vi', term: 'pitch', meaningVi: 'góc chúc ngóc' },
+      baseNow,
+    );
+    const mcqViEn = repo.createCard(
+      { deckId: deck.id, cardType: 'mcq_vi_en', term: 'roll', meaningVi: 'góc nghiêng cánh' },
+      baseNow,
+    );
 
     expect(repo.getCard(basic.id)?.cardType).toBe('basic');
     expect(repo.getCard(reverse.id)?.cardType).toBe('reverse');
     expect(repo.getCard(typed.id)?.cardType).toBe('typed');
+    expect(repo.getCard(mcqEnVi.id)?.cardType).toBe('mcq_en_vi');
+    expect(repo.getCard(mcqViEn.id)?.cardType).toBe('mcq_vi_en');
 
-    const updated = repo.updateCard(basic.id, { cardType: 'typed' }, baseNow + 100);
-    expect(updated?.cardType).toBe('typed');
-    expect(repo.getCard(basic.id)?.cardType).toBe('typed');
+    const updated = repo.updateCard(basic.id, { cardType: 'mcq_en_vi' }, baseNow + 100);
+    expect(updated?.cardType).toBe('mcq_en_vi');
+    expect(repo.getCard(basic.id)?.cardType).toBe('mcq_en_vi');
 
     const snapshot = repo.exportFullState();
     repo.deleteDeck(deck.id);
     repo.restoreFullState(snapshot);
 
-    expect(repo.getCard(basic.id)?.cardType).toBe('typed');
+    expect(repo.getCard(basic.id)?.cardType).toBe('mcq_en_vi');
     expect(repo.getCard(reverse.id)?.cardType).toBe('reverse');
     expect(repo.getCard(typed.id)?.cardType).toBe('typed');
+    expect(repo.getCard(mcqEnVi.id)?.cardType).toBe('mcq_en_vi');
+    expect(repo.getCard(mcqViEn.id)?.cardType).toBe('mcq_vi_en');
   });
 
   it('REP-08: migrates legacy SQLite DB missing card_type, drops formula/example/notes, and rebuilds cloze settings', () => {
@@ -256,6 +268,11 @@ describe('SQLite repository (:memory:)', () => {
         baseNow,
       );
       expect(migratedRepo.getCard(createdTyped.id)?.cardType).toBe('typed');
+      const createdMcq = migratedRepo.createCard(
+        { deckId: 'deck-legacy', cardType: 'mcq_en_vi', term: 'roll', meaningVi: 'góc nghiêng cánh' },
+        baseNow,
+      );
+      expect(migratedRepo.getCard(createdMcq.id)?.cardType).toBe('mcq_en_vi');
       migratedRepo.close();
       migratedRepo = null;
 
@@ -520,7 +537,7 @@ describe('SQLite repository (:memory:)', () => {
     const deckA = repo.createDeck({ name: 'Aerodynamics A', description: '' }, baseNow);
     const deckB = repo.createDeck({ name: 'Aerodynamics B', description: '' }, baseNow);
 
-    // (1) primary basic -> creates basic + reverse + typed
+    // (1) primary basic -> creates all 5 types
     const tagsInput = ['ME3041', 'Aerodynamics'];
     const res1 = repo.createCardWithVariants(
       {
@@ -539,11 +556,17 @@ describe('SQLite repository (:memory:)', () => {
       baseNow,
     );
     expect(res1.card.cardType).toBe('basic');
-    expect(res1.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse', 'typed']);
+    expect(res1.createdCards.map((c) => c.cardType)).toEqual([
+      'basic',
+      'reverse',
+      'typed',
+      'mcq_en_vi',
+      'mcq_vi_en',
+    ]);
     expect(res1.skippedTypes).toEqual([]);
     // (11) shared content/tags/suspended, distinct IDs, copied tags arrays, independent SRS
     const uniqueIds = new Set(res1.createdCards.map((c) => c.id));
-    expect(uniqueIds.size).toBe(3);
+    expect(uniqueIds.size).toBe(5);
     tagsInput.push('mutated');
     for (const c of res1.createdCards) {
       expect(c.deckId).toBe(deckA.id);
@@ -562,22 +585,34 @@ describe('SQLite repository (:memory:)', () => {
     expect(res1.createdCards[0]!.tags).not.toBe(res1.createdCards[1]!.tags);
     expect(res1.createdCards[0]!.srs).not.toBe(res1.createdCards[1]!.srs);
 
-    // (2) primary reverse -> creates reverse + basic + typed
+    // (2) primary reverse -> creates reverse + 4 siblings
     const res2 = repo.createCardWithVariants(
       { deckId: deckA.id, cardType: 'reverse', term: 'drag force', meaningVi: 'lực cản' },
       baseNow + 10,
     );
     expect(res2.card.cardType).toBe('reverse');
-    expect(res2.createdCards.map((c) => c.cardType)).toEqual(['reverse', 'basic', 'typed']);
+    expect(res2.createdCards.map((c) => c.cardType)).toEqual([
+      'reverse',
+      'basic',
+      'typed',
+      'mcq_en_vi',
+      'mcq_vi_en',
+    ]);
     expect(res2.skippedTypes).toEqual([]);
 
-    // (3) primary typed -> creates typed + basic + reverse
+    // (3) primary typed -> creates typed + 4 siblings
     const res3 = repo.createCardWithVariants(
       { deckId: deckA.id, cardType: 'typed', term: 'thrust', meaningVi: 'lực đẩy' },
       baseNow + 20,
     );
     expect(res3.card.cardType).toBe('typed');
-    expect(res3.createdCards.map((c) => c.cardType)).toEqual(['typed', 'basic', 'reverse']);
+    expect(res3.createdCards.map((c) => c.cardType)).toEqual([
+      'typed',
+      'basic',
+      'reverse',
+      'mcq_en_vi',
+      'mcq_vi_en',
+    ]);
     expect(res3.skippedTypes).toEqual([]);
 
     // (4) Case B: existing suspended sibling prevents duplicate creation
@@ -589,10 +624,15 @@ describe('SQLite repository (:memory:)', () => {
       { deckId: deckA.id, cardType: 'basic', term: 'stall', meaningVi: 'thất tốc' },
       baseNow + 31,
     );
-    expect(resB.createdCards.map((c) => c.cardType)).toEqual(['basic', 'typed']);
+    expect(resB.createdCards.map((c) => c.cardType)).toEqual([
+      'basic',
+      'typed',
+      'mcq_en_vi',
+      'mcq_vi_en',
+    ]);
     expect(resB.skippedTypes).toEqual(['reverse']);
 
-    // (5) Case B': only primary type exists -> creates new primary + both siblings
+    // (5) Case B': only primary type exists -> creates new primary + 4 siblings
     repo.createCard(
       { deckId: deckA.id, cardType: 'basic', term: 'camber', meaningVi: 'độ cong cánh' },
       baseNow + 40,
@@ -601,10 +641,16 @@ describe('SQLite repository (:memory:)', () => {
       { deckId: deckA.id, cardType: 'basic', term: 'camber', meaningVi: 'độ cong cánh' },
       baseNow + 41,
     );
-    expect(resBPrime.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse', 'typed']);
+    expect(resBPrime.createdCards.map((c) => c.cardType)).toEqual([
+      'basic',
+      'reverse',
+      'typed',
+      'mcq_en_vi',
+      'mcq_vi_en',
+    ]);
     expect(resBPrime.skippedTypes).toEqual([]);
 
-    // (6) Case C: both siblings exist -> creates only primary
+    // (6) Case C: all 4 siblings exist -> creates only primary
     repo.createCard(
       { deckId: deckA.id, cardType: 'reverse', term: 'pitch', meaningVi: 'góc chúc ngóc' },
       baseNow + 50,
@@ -613,12 +659,20 @@ describe('SQLite repository (:memory:)', () => {
       { deckId: deckA.id, cardType: 'typed', term: 'pitch', meaningVi: 'góc chúc ngóc' },
       baseNow + 51,
     );
+    repo.createCard(
+      { deckId: deckA.id, cardType: 'mcq_en_vi', term: 'pitch', meaningVi: 'góc chúc ngóc' },
+      baseNow + 51,
+    );
+    repo.createCard(
+      { deckId: deckA.id, cardType: 'mcq_vi_en', term: 'pitch', meaningVi: 'góc chúc ngóc' },
+      baseNow + 51,
+    );
     const resC = repo.createCardWithVariants(
       { deckId: deckA.id, cardType: 'basic', term: 'pitch', meaningVi: 'góc chúc ngóc' },
       baseNow + 52,
     );
     expect(resC.createdCards.map((c) => c.cardType)).toEqual(['basic']);
-    expect(resC.skippedTypes).toEqual(['reverse', 'typed']);
+    expect(resC.skippedTypes).toEqual(['reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en']);
 
     // (7) Case D & (8) Unicode NFC/NFD + case/whitespace normalization ("lift  force" vs "LIFT FORCE")
     const resD = repo.createCardWithVariants(
@@ -626,7 +680,7 @@ describe('SQLite repository (:memory:)', () => {
       baseNow + 60,
     );
     expect(resD.createdCards.map((c) => c.cardType)).toEqual(['basic']);
-    expect(resD.skippedTypes).toEqual(['reverse', 'typed']);
+    expect(resD.skippedTypes).toEqual(['reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en']);
 
     const viNfc = 'cánh tà'.normalize('NFC');
     const viNfd = 'cánh tà'.normalize('NFD');
@@ -638,7 +692,12 @@ describe('SQLite repository (:memory:)', () => {
       { deckId: deckA.id, cardType: 'basic', term: viNfd, meaningVi: 'flap' },
       baseNow + 71,
     );
-    expect(resVi.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse']);
+    expect(resVi.createdCards.map((c) => c.cardType)).toEqual([
+      'basic',
+      'reverse',
+      'mcq_en_vi',
+      'mcq_vi_en',
+    ]);
     expect(resVi.skippedTypes).toEqual(['typed']);
 
     // (9) deck isolation: deckB does not see deckA variants
@@ -646,7 +705,13 @@ describe('SQLite repository (:memory:)', () => {
       { deckId: deckB.id, cardType: 'basic', term: 'lift force', meaningVi: 'lực nâng' },
       baseNow + 80,
     );
-    expect(resDeckB.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse', 'typed']);
+    expect(resDeckB.createdCards.map((c) => c.cardType)).toEqual([
+      'basic',
+      'reverse',
+      'typed',
+      'mcq_en_vi',
+      'mcq_vi_en',
+    ]);
     expect(resDeckB.skippedTypes).toEqual([]);
 
     // (10) missing deck throws RepositoryError(404) and inserts nothing
@@ -664,5 +729,152 @@ describe('SQLite repository (:memory:)', () => {
     expect((missingDeckError as RepositoryError).status).toBe(404);
     expect((missingDeckError as RepositoryError).message).toContain('Không tìm thấy bộ thẻ đích');
     expect(repo.listCards()).toHaveLength(cardCountBefore);
+  });
+
+  it('REP-13: migrates legacy 3-type SQLite CHECK constraint to 5 types without losing review_logs, and builds mcqPool excluding suspended cards', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'aeromech-migrate-mcq-'));
+    const dbPath = path.join(dir, 'legacy-3type.db');
+    let migratedRepo: LexiconRepository | null = null;
+    try {
+      const legacyDb = new DatabaseSync(dbPath);
+      legacyDb.exec(`
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT INTO app_meta (key, value) VALUES ('seeded', '1');
+        CREATE TABLE decks (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        INSERT INTO decks (id, name, description, created_at, updated_at)
+        VALUES ('deck-3type', 'Legacy 3-Type', 'desc', 1000, 1000);
+        CREATE TABLE cards (
+          id TEXT PRIMARY KEY,
+          deck_id TEXT NOT NULL,
+          card_type TEXT NOT NULL DEFAULT 'basic' CHECK (card_type IN ('basic', 'reverse', 'typed')),
+          term TEXT NOT NULL,
+          norm_term TEXT NOT NULL,
+          ipa TEXT NOT NULL DEFAULT '',
+          pos TEXT NOT NULL DEFAULT '',
+          meaning_vi TEXT NOT NULL,
+          collocations TEXT NOT NULL DEFAULT '',
+          synonyms TEXT NOT NULL DEFAULT '',
+          antonyms TEXT NOT NULL DEFAULT '',
+          tags_json TEXT NOT NULL DEFAULT '[]',
+          suspended INTEGER NOT NULL DEFAULT 0 CHECK (suspended IN (0, 1)),
+          state TEXT NOT NULL CHECK (state IN ('new', 'learning', 'review', 'relearning')),
+          ease_factor REAL NOT NULL CHECK (ease_factor >= 1.3),
+          interval_days INTEGER NOT NULL CHECK (interval_days >= 0),
+          reps INTEGER NOT NULL CHECK (reps >= 0),
+          lapses INTEGER NOT NULL CHECK (lapses >= 0),
+          step_index INTEGER NOT NULL CHECK (step_index >= 0),
+          due_at INTEGER NOT NULL,
+          last_reviewed_at INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          FOREIGN KEY (deck_id) REFERENCES decks(id) ON DELETE CASCADE
+        );
+        CREATE INDEX idx_cards_deck_id ON cards(deck_id);
+        CREATE INDEX idx_cards_deck_norm ON cards(deck_id, norm_term);
+        CREATE INDEX idx_cards_due ON cards(suspended, state, due_at);
+        CREATE TABLE review_logs (
+          id TEXT PRIMARY KEY,
+          card_id TEXT NOT NULL,
+          deck_id TEXT NOT NULL,
+          rating INTEGER NOT NULL CHECK (rating IN (1, 2, 3, 4)),
+          reviewed_at INTEGER NOT NULL,
+          day_key TEXT NOT NULL,
+          prev_state TEXT NOT NULL CHECK (prev_state IN ('new', 'learning', 'review', 'relearning')),
+          prev_ease_factor REAL NOT NULL,
+          prev_interval_days INTEGER NOT NULL,
+          prev_reps INTEGER NOT NULL,
+          prev_lapses INTEGER NOT NULL,
+          prev_step_index INTEGER NOT NULL,
+          prev_due_at INTEGER NOT NULL,
+          prev_last_reviewed_at INTEGER,
+          prev_updated_at INTEGER NOT NULL,
+          new_state TEXT NOT NULL CHECK (new_state IN ('new', 'learning', 'review', 'relearning')),
+          new_interval_days INTEGER NOT NULL,
+          FOREIGN KEY (card_id) REFERENCES cards(id) ON DELETE CASCADE,
+          FOREIGN KEY (deck_id) REFERENCES decks(id) ON DELETE CASCADE
+        );
+        INSERT INTO cards (
+          id, deck_id, card_type, term, norm_term, meaning_vi, state, ease_factor,
+          interval_days, reps, lapses, step_index, due_at, last_reviewed_at, created_at, updated_at
+        ) VALUES
+          ('card-basic', 'deck-3type', 'basic', 'lift force', 'lift force', 'lực nâng', 'review', 2.5, 4, 2, 0, 0, 2000, 1500, 1000, 1500),
+          ('card-typed', 'deck-3type', 'typed', 'drag force', 'drag force', 'lực cản', 'new', 2.5, 0, 0, 0, 0, 1000, NULL, 1000, 1000),
+          ('card-susp', 'deck-3type', 'reverse', 'hidden term', 'hidden term', 'bị tạm ẩn', 'new', 2.5, 0, 0, 0, 0, 1000, NULL, 1000, 1000);
+        UPDATE cards SET suspended = 1 WHERE id = 'card-susp';
+        INSERT INTO review_logs (
+          id, card_id, deck_id, rating, reviewed_at, day_key, prev_state,
+          prev_ease_factor, prev_interval_days, prev_reps, prev_lapses, prev_step_index,
+          prev_due_at, prev_last_reviewed_at, prev_updated_at, new_state, new_interval_days
+        ) VALUES (
+          'log-1', 'card-basic', 'deck-3type', 4, 1500, '2026-06-10', 'new',
+          2.5, 0, 0, 0, 0, 1000, NULL, 1000, 'review', 4
+        );
+      `);
+      legacyDb.close();
+
+      migratedRepo = createLexiconRepository(dbPath, baseNow);
+      expect(migratedRepo.listDecks(baseNow)).toHaveLength(1);
+      expect(migratedRepo.getCard('card-basic')?.cardType).toBe('basic');
+      expect(migratedRepo.getCard('card-typed')?.cardType).toBe('typed');
+      expect(migratedRepo.getLatestUndo('deck-3type')?.logId).toBe('log-1');
+
+      // New MCQ types accepted
+      const mcq1 = migratedRepo.createCard(
+        { deckId: 'deck-3type', cardType: 'mcq_en_vi', term: 'thrust', meaningVi: 'lực đẩy' },
+        baseNow,
+      );
+      const mcq2 = migratedRepo.createCard(
+        { deckId: 'deck-3type', cardType: 'mcq_vi_en', term: 'stall', meaningVi: 'thất tốc' },
+        baseNow,
+      );
+      expect(migratedRepo.getCard(mcq1.id)?.cardType).toBe('mcq_en_vi');
+      expect(migratedRepo.getCard(mcq2.id)?.cardType).toBe('mcq_vi_en');
+
+      // getStudyQueue().mcqPool excludes suspended cards
+      const queue = migratedRepo.getStudyQueue(baseNow, 'deck-3type');
+      expect(queue.mcqPool).toBeDefined();
+      expect(queue.mcqPool?.some((e) => e.term === 'hidden term')).toBe(false);
+      expect(queue.mcqPool?.some((e) => e.term === 'lift force')).toBe(true);
+      expect(queue.mcqPool?.some((e) => e.term === 'thrust')).toBe(true);
+      expect(queue.mcqPool?.some((e) => e.term === 'stall')).toBe(true);
+
+      migratedRepo.close();
+      migratedRepo = null;
+
+      // Verify foreign_keys ON, zero FK issues, indexes recreated, and 'mcq' still rejected
+      const verifyDb = new DatabaseSync(dbPath);
+      try {
+        const fkOn = verifyDb.prepare('PRAGMA foreign_keys').get() as { foreign_keys?: unknown };
+        expect(fkOn.foreign_keys).toBe(1);
+        expect(verifyDb.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+        const logCount = verifyDb
+          .prepare('SELECT COUNT(*) AS cnt FROM review_logs')
+          .get() as { cnt?: unknown };
+        expect(logCount.cnt).toBe(1);
+        const indexes = (
+          verifyDb
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'cards'")
+            .all() as Array<{ name: string }>
+        ).map((row) => row.name);
+        expect(indexes).toContain('idx_cards_deck_id');
+        expect(indexes).toContain('idx_cards_deck_norm');
+        expect(indexes).toContain('idx_cards_due');
+        expect(() =>
+          verifyDb.prepare("UPDATE cards SET card_type = 'mcq' WHERE id = 'card-basic'").run(),
+        ).toThrow();
+      } finally {
+        verifyDb.close();
+      }
+    } finally {
+      migratedRepo?.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

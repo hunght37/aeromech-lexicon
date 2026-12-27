@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { planMissingSiblingCardTypes } from '@/core/card-variants';
+import { buildMcqPool } from '@/core/mcq';
 import { normalizeForCompare } from '@/core/text';
 import {
   buildImportPreview,
@@ -852,6 +853,7 @@ export function createLexiconRepository(
       const result = buildStudyQueue(cards, logs, settings, now, deckId, options);
       return {
         ...result,
+        mcqPool: buildMcqPool(cards, deckId ?? new Set(result.queue.map((c) => c.deckId))),
         latestUndo: getLatestUndo(deckId),
       };
     },

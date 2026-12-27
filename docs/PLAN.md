@@ -2641,3 +2641,313 @@ Hàm `computePosPlacement()` đọc `dialogEl` (`dialogContentRef.current`), `an
    - Thay `<fieldset>` cũ (`:367-436`) bằng `posField` (`h-9` + chevron + popover 4 checkbox), cập nhật dòng render thành `[englishField, vietnameseField, ipaField, posField]` / `[vietnameseField, englishField, ipaField, posField]`.
    - Gắn `useEffect` cho `pointerdown`, `focusin`, `resize`, `scroll` khi `open && posOpen`, và reset `posOpen` + `skipNextFocusOpenRef` trong `useEffect` reset (`:90-128`) & `handleSubmit`.
 3. Chạy `npm run typecheck`, `npm test`, `npm run build` (tất cả exit code `0`), kiểm tra thực tế trên `375px` & `1440px` cả Sáng/Tối rồi chuyển tuần tự qua các cổng `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer`.
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-28 (Trắc nghiệm / Multiple Choice Card Types)
+
+### 1. Quyết định đã chốt & Phạm vi
+
+Thêm **2 loại thẻ trắc nghiệm độc lập** (tổng **5** `CardType`, mỗi loại có lịch SM-2 riêng biệt):
+
+| `CardType` | `labelVi` | `shortLabelVi` | Hướng câu hỏi → Đáp án | Hàng 1 trong `CardFormModal` | Audio tự động / nút `A` trước khi lộ đáp án |
+|------------|-----------|----------------|------------------------|------------------------------|----------------------------------------------|
+| `'basic'` | `Thẻ bình thường` | `Thường` | EN → VI (lật thẻ) | `Tiếng Anh *` \| `Tiếng Việt` | Cho phép |
+| `'reverse'` | `Thẻ ngược` | `Ngược` | VI → EN (lật thẻ) | `Tiếng Việt *` \| `Tiếng Anh` | Chặn (anti-spoiler) |
+| `'typed'` | `Nhập chính xác từ` | `Gõ từ` | VI → gõ EN | `Tiếng Anh *` \| `Tiếng Việt` | Chặn (anti-spoiler) |
+| `'mcq_en_vi'` | `Trắc nghiệm (Anh → Việt)` | `TN A→V` | EN → chọn 1/4 nghĩa VI | `Tiếng Anh *` \| `Tiếng Việt` | **Cho phép** (đề đã hiện EN) |
+| `'mcq_vi_en'` | `Trắc nghiệm (Việt → Anh)` | `TN V→A` | VI → chọn 1/4 từ EN | `Tiếng Việt *` \| `Tiếng Anh` | **Chặn** (anti-spoiler) |
+
+- **Bất biến dữ liệu giữ nguyên**: `term` luôn lưu **Tiếng Anh**, `meaningVi` luôn lưu **Tiếng Việt**; `mcq_vi_en` chỉ đổi thứ tự hiển thị & kiểm tra trong `CardFormModal` giống `reverse`.
+- **Nguồn đáp án nhiễu (Distractor pool)**:
+  - Chỉ lấy từ các thẻ **không tạm ẩn** (`!suspended`) thuộc chính thư viện người dùng (đảm bảo isolation theo `user_id` & RLS trên Supabase; tránh đưa thẻ sai/cũ đã ẩn vào lựa chọn nhiễu).
+  - Ưu tiên thẻ khác trong **cùng bộ thẻ (`deckId`)**; nếu thiếu thì bù ngẫu nhiên từ **các bộ thẻ khác** để đủ 4 lựa chọn (1 đúng + 3 nhiễu).
+  - Nếu toàn bộ thư viện sau khi loại trùng chỉ có `1–3` lựa chọn phân biệt, hiển thị toàn bộ lựa chọn hiện có kèm ghi chú tiếng Việt ngắn gọn.
+- **Chấm đáp án & SRS**: Chọn đáp án lập tức tô đúng/sai (xanh/đỏ + icon + nhãn văn bản, WCAG AA, không chỉ dựa vào màu), mở phần giải thích đầy đủ (`IPA`, `POS`, `collocations`, `synonyms`, `antonyms`, `tags`), và giữ nguyên **4 nút SRS thủ công** (`Again` / `Hard` / `Good` / `Easy`, phím `1–4`) giống chế độ `Gõ từ`. Vẫn giữ nút **`Hiện đáp án`** khi người học muốn bỏ qua không đoán hoặc khi chỉ có `< 2` lựa chọn.
+
+> **Ngoài phạm vi / Giữ nguyên có chủ đích**:
+> - `src/core/excel.ts`, `src/components/ImportWizard.tsx`, `scripts/generate-*-xlsx.mjs`, `public/*.xlsx`: giữ chuẩn 8 cột và `cardType: 'basic'` khi import mới; chiến lược `update` vẫn bảo toàn `cardType` hiện có (`mcq_en_vi` / `mcq_vi_en`).
+> - `src/core/seed.ts`: giữ nguyên các thẻ mẫu `'basic'` (người học dùng ngay tab `Trắc nghiệm` hoặc tự tạo thẻ MCQ).
+> - `src/core/types.ts` `StudyMode` (`'standard' | 'reverse'`) và `src/components/SettingsModal.tsx`: không mở rộng cột DB `default_study_mode`.
+> - `src/core/srs.ts`: không đổi chữ ký `buildStudyQueue()` (giữ sạch logic SRS & `tests/srs.test.ts`); `mcqPool` được gắn ở tầng repository.
+> - `src/app/api/study/queue/route.ts` & `src/hooks/useLexiconApi.ts`: giữ nguyên chữ ký route (response JSON trả thẳng `mcqPool`; dòng `439` của `useLexiconApi.ts` đã đọc động `VALID_CARD_TYPES`).
+> - Chuỗi `'mcq'` trơn **vẫn không hợp lệ** — các negative test kiểm tra `'mcq'` tại `tests/validation.test.ts:114,117,136,246`, `tests/api-integration.test.ts:638`, `tests/supabase-helpers.test.ts:323` được **giữ nguyên**!
+
+---
+
+### 2. Kiến trúc Module Thuần `src/core/mcq.ts`
+
+Thuần TypeScript — **không** import React, DOM, `next/*`, hay `node:sqlite`. Chỉ tái sử dụng `normalizeForCompare` từ `./text`.
+
+```ts
+export type McqDirection = 'en_vi' | 'vi_en';
+
+export interface McqPoolEntry {
+  deckId: string;
+  term: string;
+  meaningVi: string;
+}
+
+export interface McqOption {
+  id: string; // 'opt-0' .. 'opt-3' gán SAU khi xáo trộn để không lộ đáp án trong DOM/key
+  label: string;
+  isCorrect: boolean;
+}
+
+export const MCQ_OPTION_COUNT = 4;
+export const MAX_MCQ_POOL_ENTRIES = 5_000;
+```
+
+#### 2.1 `buildMcqPool(cards, preferredDeckId?, maxEntries = MAX_MCQ_POOL_ENTRIES): McqPoolEntry[]`
+- Duyệt thẻ ưu tiên `card.deckId === preferredDeckId` trước (khi học 1 bộ cụ thể), rồi tới các bộ thẻ còn lại — đảm bảo giới hạn `MAX_MCQ_POOL_ENTRIES` không bao giờ làm đói đáp án nhiễu cùng bộ.
+- Bỏ qua thẻ `card.suspended === true` hoặc có `normalizeForCompare(term) === ''` / `normalizeForCompare(meaningVi) === ''`.
+- Khử trùng bằng `Map<string, McqPoolEntry>` với khóa `${card.deckId}\u001f${normTerm}\u001f${normMeaningVi}` (không dùng plain object, chống prototype pollution). Giữ `deckId` trên từng bản ghi để `buildMcqOptions` phân tách cùng bộ / khác bộ chính xác.
+- Dừng khi `map.size >= maxEntries`. Trả mảng gọn `{ deckId, term, meaningVi }` (không mang SRS, timestamps hay tags vào payload JSON).
+
+#### 2.2 `safeRandom(rng: () => number): number` & `shuffleInPlace<T>(items: T[], rng: () => number): T[]`
+- Gọi `const raw = rng();`; nếu `!Number.isFinite(raw)` trả `0`; kẹp về `[0, 1 - Number.EPSILON]` để `Math.floor(safeRandom(rng) * (i + 1))` luôn nằm trong `[0, i]` ngay cả khi `rng` trả `1`, `-0.5`, hoặc `NaN`.
+- Dùng thuật toán Fisher–Yates không thiên lệch (`for (let i = items.length - 1; i > 0; i -= 1)`).
+
+#### 2.3 `buildMcqOptions(target, pool, direction, rng = Math.random, totalChoices = MCQ_OPTION_COUNT): McqOption[]`
+- `target: Pick<Card, 'deckId' | 'term' | 'meaningVi'>`.
+- `targetNormTerm = normalizeForCompare(target.term)`, `targetNormMeaning = normalizeForCompare(target.meaningVi)`.
+- `correctLabel = (direction === 'en_vi' ? target.meaningVi : target.term).normalize('NFC').trim()`.
+- `usedNormLabels = new Set<string>([normalizeForCompare(correctLabel)])`.
+- Khử trùng vào 2 `Map<string, string>` (`sameDeckMap` và `otherDeckMap`, key = `normalizeForCompare(candLabel)`, value = `candLabel`):
+  - Với mỗi `entry` trong `pool`: tính `candNormTerm`, `candNormMeaning`; bỏ qua nếu rỗng hoặc **`candNormTerm === targetNormTerm` hoặc `candNormMeaning === targetNormMeaning`** (loại trừ bản thân, thẻ anh em `basic`/`reverse`/`typed`/`mcq_*`, và các từ đồng nghĩa trùng hệt nghĩa đáp án!).
+  - Tính `candLabel = (direction === 'en_vi' ? entry.meaningVi : entry.term).normalize('NFC').trim()` và `candNormLabel = normalizeForCompare(candLabel)`.
+  - Bỏ qua nếu `usedNormLabels.has(candNormLabel)` (tránh 2 lựa chọn khác `term` nhưng hiển thị cùng nghĩa VI xuất hiện chung!).
+  - Nếu `entry.deckId === target.deckId`: thêm vào `sameDeckMap` (nếu chưa có); xóa khỏi `otherDeckMap` nếu trước đó lọt vào do thứ tự mảng `pool`.
+  - Ngược lại: thêm vào `otherDeckMap` nếu `!sameDeckMap.has(candNormLabel)` và `!otherDeckMap.has(candNormLabel)`.
+- Số nhiễu cần lấy: `needed = Math.max(0, Math.floor(Number.isFinite(totalChoices) ? totalChoices : MCQ_OPTION_COUNT) - 1)` (mặc định `3`).
+- Xáo trộn `[...sameDeckMap.values()]` bằng `shuffleInPlace`, lấy tối đa `needed` mục; nếu chưa đủ thì xáo trộn `[...otherDeckMap.values()]` và bù `needed - picked.length` mục.
+- Ghép `raw = [{ label: correctLabel, isCorrect: true }, ...picked.map((label) => ({ label, isCorrect: false }))]`, gọi `shuffleInPlace(raw, rng)`, rồi ánh xạ sang `{ id: `opt-${idx}`, label: item.label, isCorrect: item.isCorrect }`.
+
+---
+
+### 3. Hợp đồng Dữ liệu, Validation & Luồng Backend
+
+#### 3.1 `src/core/types.ts` (`:2`, `:196–206`, `:326–342`)
+- `:2`: `export type CardType = 'basic' | 'reverse' | 'typed' | 'mcq_en_vi' | 'mcq_vi_en';`
+- `:196–206`: thêm trường tùy chọn **`mcqPool?: McqPoolEntry[];`** vào `StudyQueueResult` (import `type { McqPoolEntry }` từ `./mcq`) để giữ tương thích ngược với mock/test cũ.
+- `:326`: `export const CARD_TYPE_ORDER = ['basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'] as const satisfies readonly CardType[];`
+- `:334–342`: bổ sung 2 mục vào `CARD_TYPE_META`:
+  ```ts
+  { value: 'mcq_en_vi', labelVi: 'Trắc nghiệm (Anh → Việt)', shortLabelVi: 'TN A→V' },
+  { value: 'mcq_vi_en', labelVi: 'Trắc nghiệm (Việt → Anh)', shortLabelVi: 'TN V→A' },
+  ```
+
+#### 3.2 `src/core/validation.ts` (`:22`, `:45–49`, `:308`)
+- `:45–49`: dẫn xuất từ `CARD_TYPE_ORDER` (`export const VALID_CARD_TYPES: ReadonlySet<string> = new Set(CARD_TYPE_ORDER);`) để có **một nguồn chân lý duy nhất**.
+- `:308`: đổi chuỗi cứng `'2 loại thẻ'` thành `` `Tùy chọn tự động tạo ${CARD_TYPE_ORDER.length - 1} loại thẻ còn lại phải là giá trị đúng/sai.` `` (vẫn chứa `'tự động tạo'`, tương thích `tests/validation.test.ts:365`).
+- Các hàm `validateCardCreate` (`:273`), `validateCardUpdate` (`:349`), `validateBulkCardAction` (`:516`), `validateAppState` (`:833`) đều dùng `VALID_CARD_TYPES` nên tự động chấp nhận 5 loại thẻ và vẫn từ chối `'mcq'`/`null`/`number`.
+
+#### 3.3 `src/server/repository.ts` (`:845–859`) & `src/server/supabase-repository.ts` (`:738–756`)
+- **SQLite `repository.ts:845–859`**: `getStudyQueue` đã gọi `const cards = listAllRawCards();` một lần duy nhất → trả thêm `mcqPool: buildMcqPool(cards, deckId)` (**0 truy vấn thêm, 0 N+1**).
+- **Supabase `supabase-repository.ts:738–756`**: `getStudyQueue` đã gọi `listAllRawCards(false)` (đã lọc `.eq('user_id', userId)` + RLS) một lần duy nhất → trả thêm `mcqPool: buildMcqPool(cards, deckId)` (**0 round-trip thêm, 0 N+1, cô lập chặt theo từng người dùng**).
+- Kiểm tra `createCardWithVariants` trong cả 2 repo:
+  - SQLite (`repository.ts:641–649`): đã dùng `VALID_CARD_TYPES` & `planMissingSiblingCardTypes`, tự chạy cho 4 sibling.
+  - Supabase (`supabase-repository.ts:621–624`): đã dùng `getSiblingCardTypes(primaryCard.cardType)` (trả 4 descriptor), khớp RPC mới `jsonb_array_length(p_sibling_cards) > 4`.
+- `src/server/supabase-mappers.ts`: `asCardType` (`:66`) & `mapPgCreateCardVariantsResult` (`:403`) đã đọc `VALID_CARD_TYPES` → tự hỗ trợ đủ 5 loại và lọc sạch `'mcq'`, `'__proto__'`, kiểu lạ.
+
+#### 3.4 Migration SQLite (`src/server/db.ts`) — An toàn `ON DELETE CASCADE`!
+**Rủi ro nghiêm trọng cần tránh**: `openLexiconDatabase` (`:183`) bật `PRAGMA foreign_keys = ON;` **trước** khi gọi `migrateLegacySchema(db)` (`:189`). Bảng `review_logs` (`:69`) có `FOREIGN KEY (card_id) REFERENCES cards(id) ON DELETE CASCADE`. Nếu `DROP TABLE cards` khi `foreign_keys = ON` (kể cả gọi `PRAGMA foreign_keys = OFF` *bên trong* `BEGIN`), SQLite sẽ **xóa sạch toàn bộ `review_logs`** vì `PRAGMA foreign_keys` là no-op trong transaction!
+
+**Cập nhật chuẩn xác tại `src/server/db.ts`**:
+1. Định nghĩa hằng số dùng chung ở đầu file:
+   ```ts
+   const CARD_TYPE_CHECK_SQL = "CHECK (card_type IN ('basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'))";
+   ```
+   Dùng trong `SCHEMA_SQL` (`:24`) và nhánh `ALTER TABLE cards ADD COLUMN card_type ...` (`:119`).
+2. Trong `migrateLegacySchema(db)`, **sau** khi xử lý thêm `card_type` và xóa `LEGACY_DROPPED_CARD_COLUMNS`, đọc định nghĩa hiện tại của bảng `cards`:
+   ```ts
+   const cardsMeta = db
+     .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cards'")
+     .get() as { sql?: unknown } | undefined;
+   const needsCardTypeRebuild =
+     typeof cardsMeta?.sql === 'string' &&
+     (!cardsMeta.sql.includes("'mcq_en_vi'") || !cardsMeta.sql.includes("'mcq_vi_en'"));
+   ```
+3. Nếu `needsCardTypeRebuild` là `true`:
+   - Gọi **`db.exec('PRAGMA foreign_keys = OFF;');`** **bên ngoài** `runInTransaction`.
+   - Trong `try { runInTransaction(db, () => { ... }); const fkIssues = db.prepare('PRAGMA foreign_key_check').all(); if (fkIssues.length > 0) throw new Error('SQLite foreign key check failed after cards rebuild.'); } finally { db.exec('PRAGMA foreign_keys = ON;'); }`:
+     - `CREATE TABLE cards_new (...)` với đầy đủ cột, kiểu, `CHECK`, `FOREIGN KEY (deck_id) REFERENCES decks(id) ON DELETE CASCADE` giống hệt `SCHEMA_SQL` (`CARD_TYPE_CHECK_SQL`).
+     - `INSERT INTO cards_new (id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi, collocations, synonyms, antonyms, tags_json, suspended, state, ease_factor, interval_days, reps, lapses, step_index, due_at, last_reviewed_at, created_at, updated_at) SELECT id, deck_id, CASE WHEN card_type IN ('basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en') THEN card_type ELSE 'basic' END, term, norm_term, ipa, pos, meaning_vi, collocations, synonyms, antonyms, tags_json, suspended, state, ease_factor, interval_days, reps, lapses, step_index, due_at, last_reviewed_at, created_at, updated_at FROM cards;`
+     - `DROP TABLE cards;`
+     - `ALTER TABLE cards_new RENAME TO cards;`
+     - Tạo lại cả 3 index (`idx_cards_deck_id`, `idx_cards_deck_norm`, `idx_cards_due`).
+   - Nhờ `finally`, `PRAGMA foreign_keys` luôn được bật lại `ON` dù migration lỗi hay thành công; `ROLLBACK` hoàn nguyên bảng `cards` nếu lỗi giữa chừng.
+
+#### 3.5 Migration Supabase (`supabase/migrations/20261228000000_add_mcq_card_types.sql`)
+Migration **cộng thêm (additive)** — nên áp dụng lên Supabase **trước hoặc đồng thời** khi deploy code mới để tránh lỗi Postgres `23514` (`CHECK`) / `22P02` (RPC):
+
+1. **Siết lại `CHECK` constraint trên `public.cards.card_type`** (đã tạo ở `20261224172000_add_card_type.sql:4–5`):
+   - Dùng khối `do $$ ... end $$;` tra `pg_constraint` (`conrelid = 'public.cards'::regclass and contype = 'c'` và `pg_get_constraintdef(oid) like '%card_type%'`) để `drop constraint %I` bất kể tên constraint tự sinh.
+   - `alter table public.cards add constraint cards_card_type_check check (card_type in ('basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'));`
+2. **Cập nhật `public.bulk_cards_tx(text, text[], text, text, bigint)`** (từ `20261227000000_add_speech_and_bulk_rpc.sql:107–214`):
+   - Line `:153`: `if p_card_type is null or p_card_type not in ('basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en') then`.
+   - Giữ nguyên `security invoker`, `set search_path = ''`, kiểm tra `auth.uid()`, `revoke execute ... from public, anon`, `grant execute ... to authenticated`.
+3. **Cập nhật `public.create_card_with_variants_tx(jsonb, jsonb)`** (bản mới nhất tại `20261227020000_drop_definition_en.sql:287–555`, **không** có `definition_en`):
+   - Line `:357`: `v_primary_type not in ('basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en')`.
+   - Line `:444`: `pg_catalog.jsonb_array_length(p_sibling_cards) > 4` (tăng từ `> 2`).
+   - Line `:471`: `v_sib_type not in ('basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en')`.
+   - Giữ nguyên `pg_advisory_xact_lock`, kiểm tra chặt kiểu dữ liệu/độ dài, `security invoker`, `set search_path = ''`, `revoke execute ... from public, anon`, `grant execute ... to authenticated`.
+
+---
+
+### 4. Thiết kế UI/UX, Phím tắt, A11y & Mobile `375px`
+
+#### 4.1 `src/components/CardFormModal.tsx`
+- Import thêm `ListChecks`, `ListTodo` từ `lucide-react`; import `CARD_TYPE_ORDER` từ `@/core/types`; import `VALID_CARD_TYPES` từ `@/core/validation`.
+- `CARD_TYPE_ICONS` (`:58–62`): bổ sung `mcq_en_vi: ListChecks`, `mcq_vi_en: ListTodo`.
+- `:262` & `:316`: thay `cardType === 'reverse'` bằng `const isReversedPrompt = cardType === 'reverse' || cardType === 'mcq_vi_en';` để:
+  - `mcq_en_vi`: Hàng 1 là `Tiếng Anh *` | `Tiếng Việt` (thứ tự validate EN → VI).
+  - `mcq_vi_en`: Hàng 1 là `Tiếng Việt *` | `Tiếng Anh` (thứ tự validate VI → EN).
+- `:568–571`: thay điều kiện cứng `value === 'basic' || value === 'reverse' || value === 'typed'` bằng `if (VALID_CARD_TYPES.has(value)) setCardType(value as CardType);`.
+- `:573–595` **Bố cục lưới `Loại thẻ *` cân đối ở `375px–1440px`**:
+  - Mobile (`< 640px`, gồm `375px`): `grid-cols-1 gap-2` (5 hàng ngang full-width, chữ không bị ép).
+  - Tablet/Desktop (`sm:` trong `max-w-2xl`): `sm:grid-cols-6`: 3 loại đầu (`basic`, `reverse`, `typed`) gắn `sm:col-span-2` (Hàng 1: 3 cột đều), 2 loại MCQ (`mcq_en_vi`, `mcq_vi_en`) gắn `sm:col-span-3` (Hàng 2: 2 cột rộng hơn, vừa vặn nhãn `Trắc nghiệm (Anh → Việt)` / `(Việt → Anh)` không gãy dòng xấu).
+- `:609`: đổi nhãn switch thành ``{`Tự động tạo ${CARD_TYPE_ORDER.length - 1} loại thẻ còn lại chưa có`}`` (`"Tự động tạo 4 loại thẻ còn lại chưa có"`). Phần mô tả (`:612–614`) đã tự động liệt kê động qua `getSiblingCardTypes(cardType)`.
+
+#### 4.2 `src/components/StudySession.tsx`
+- **Kiểu & chuyển đổi view** (`:78–79`, `:109–113`, `:151–155`):
+  ```ts
+  type StudyOverride = 'card' | 'reverse' | 'typed' | 'mcq';
+  type EffectiveView = 'standard' | 'reverse' | 'typed' | 'mcq_en_vi' | 'mcq_vi_en';
+  type McqView = 'mcq_en_vi' | 'mcq_vi_en';
+
+  const MODE_OPTIONS: ReadonlyArray<{ id: StudyOverride; label: string }> = [
+    { id: 'card', label: 'Theo thẻ' },
+    { id: 'reverse', label: 'Đảo chiều' },
+    { id: 'typed', label: 'Gõ từ' },
+    { id: 'mcq', label: 'Trắc nghiệm' },
+  ];
+
+  function isMcqView(view: EffectiveView): view is McqView {
+    return view === 'mcq_en_vi' || view === 'mcq_vi_en';
+  }
+
+  function cardTypeToView(cardType: CardType): EffectiveView {
+    switch (cardType) {
+      case 'reverse': return 'reverse';
+      case 'typed': return 'typed';
+      case 'mcq_en_vi': return 'mcq_en_vi';
+      case 'mcq_vi_en': return 'mcq_vi_en';
+      default: return 'standard';
+    }
+  }
+
+  function resolveEffectiveView(override: StudyOverride, cardType: CardType): EffectiveView {
+    if (override === 'card') return cardTypeToView(cardType);
+    if (override === 'mcq') {
+      return cardType === 'reverse' || cardType === 'mcq_vi_en' ? 'mcq_vi_en' : 'mcq_en_vi';
+    }
+    return override;
+  }
+  ```
+- **Ổn định thứ tự đáp án & state tạm thời**:
+  - State mới: `const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);`. Reset `setSelectedOptionId(null)` trong `resetCardTransientState()` (`:263–269`) và trong effect theo `[currentCardId, effectiveView]` (`:329–334`).
+  - `mcqOptions`: tính bằng `useMemo` chỉ phụ thuộc vào `[currentCard?.id, currentCard?.deckId, currentCard?.term, currentCard?.meaningVi, effectiveView, queueState?.mcqPool]`:
+    - Không bao giờ xáo trộn lại khi `nowTick`, `revealed`, `selectedOptionId`, `busy`, `speech.speaking`, hay mở dialog!
+    - Đổi thẻ, đổi hướng, undo (nạp lại `queueState.mcqPool`), hoặc sửa inline `term`/`meaningVi` đều sinh lại bộ lựa chọn sạch sẽ.
+  - **Sửa inline (`handleSaveEditedCard`, `:507–520`)**: khi `contentChanged` (`term`/`meaningVi`/`cardType` thay đổi): đặt `setSelectedOptionId(null)`; nếu `isMcqView(effectiveView)` (hoặc `override === 'card' && updated.cardType !== prevCard.cardType`), đặt `setRevealed(false)`; đồng thời làm mới `queueState` qua `fetchStudyQueue(queueDeckParam, includeFuture)` khi `term`/`meaningVi` đổi để `mcqPool` không giữ lại chuỗi cũ làm đáp án nhiễu cho thẻ tiếp theo.
+- **Tạm ẩn (`handleSuspendCurrentCard`) & Hoàn tác (`handleUndo`)**: đều đã gọi `fetchStudyQueue` + `resetCardTransientState()` → tự reset `selectedOptionId` và làm mới `mcqPool`.
+- **Chống lộ đáp án bằng âm thanh (Audio anti-spoiler)**:
+  - Auto-play (`:397–399`): `const isAllowedSide = effectiveView === 'standard' || effectiveView === 'mcq_en_vi' || revealed;` (tức `mcq_en_vi` phát trước khi lộ, `mcq_vi_en` / `reverse` / `typed` **chỉ** phát sau khi lộ).
+  - Nút loa góc phải thẻ (`:941`) và phím tắt `A` (`:709`): dùng cùng điều kiện `effectiveView === 'standard' || effectiveView === 'mcq_en_vi' || revealed`.
+- **Badge loại thẻ trên đầu thẻ (`:919–929`)**: khi `override === 'card'`, thêm nhánh cho `'mcq_en_vi'` (`variant="default"`, `ListChecks`, `CARD_TYPE_SHORT_LABEL.get('mcq_en_vi')`) và `'mcq_vi_en'` (`variant="hard"`, `ListTodo`, `CARD_TYPE_SHORT_LABEL.get('mcq_vi_en')`).
+- **Giao diện vùng lựa chọn MCQ**:
+  - `mcq_en_vi`: tiêu đề nhỏ `Chọn nghĩa tiếng Việt đúng`, `<h2>` serif `currentCard.term` (+ `currentCard.ipa` nếu có).
+  - `mcq_vi_en`: tiêu đề nhỏ `Chọn thuật ngữ tiếng Anh đúng`, `<h2>` `currentCard.meaningVi`.
+  - Danh sách 1–4 nút đáp án: `grid grid-cols-1 gap-2.5 sm:grid-cols-2` (`role="group"`, `aria-label="Các lựa chọn trắc nghiệm"`).
+    - Trước khi lộ: nền `bg-surface`, viền `border-line`, chữ `text-ink`, hover `hover:border-accent/50 hover:bg-accent-soft/40`; số phím `1`–`4` trong `<kbd>` (`bg-subtle text-muted border-line`).
+    - Sau khi lộ (`revealed === true`): dùng **`aria-disabled={true}`** + **`tabIndex={-1}`** + early-return trong `onClick` (giữ focus cho trình đọc màn hình thay vì làm biến mất nút do `disabled`):
+      - Lựa chọn đúng: `border-good bg-good-soft text-good` + icon `CheckCircle2` + `<span className="sr-only">(Đáp án đúng)</span>`.
+      - Lựa chọn người học bấm sai (`opt.id === selectedOptionId && !opt.isCorrect`): `border-again bg-again-soft text-again` + icon `XCircle` + `<span className="sr-only">(Bạn chọn sai)</span>`.
+      - Lựa chọn sai không được chọn: `border-line bg-subtle/40 text-muted`.
+    - Độ tương phản WCAG AA trên cả Light/Dark: tái sử dụng token semantic `good`/`good-soft`, `again`/`again-soft`, `ink`/`surface`, `muted`/`subtle`.
+  - Nếu `mcqOptions.length < 4`: hiển thị dòng ghi chú tiếng Việt gọn `text-xs text-muted`: `` `Thư viện hiện chỉ có ${mcqOptions.length} lựa chọn khác nhau cho thẻ này.` `` (và khi `mcqOptions.length === 1`, người học vẫn bấm `1` hoặc `Hiện đáp án` bình thường).
+  - Khi `revealed && selectedOptionId !== null`: hiển thị banner `role="status"` (`aria-live="polite"`): `Chính xác` (`CheckCircle2`, `good`) hoặc `Chưa chính xác` (`XCircle`, `again`).
+  - Block lộ đáp án chi tiết (`:1170–1255`): với `mcq_en_vi` hiện `meaningVi` (và khi `mcq_vi_en` hiện `term` + `ipa` — tránh lặp lại đề bài đang hiển thị ở trên!). Phần `collocations`, `synonyms`, `antonyms`, `tags` giữ nguyên.
+  - Khi `!revealed`: hiển thị nút `Hiện đáp án` (`Space`) bên dưới lưới đáp án (`effectiveView !== 'typed'`). Sau khi lộ: giữ nguyên lưới 4 nút đánh giá SRS (`Again`/`Hard`/`Good`/`Easy`, phím `1–4`).
+- **Phím tắt (không xung đột)**:
+  - Trong `useEffect` `keydown` (`:663–736`):
+    - Giữ nguyên guard `dialog`/`alertdialog`/`listbox`, IME `isComposing || keyCode === 229`, `isTypingTarget`, `Esc`, `Z`/`Ctrl+Z`/`Cmd+Z`, `E`, `A`.
+    - **Trước khi lộ (`!revealed`)**:
+      - Nếu `isMcqView(effectiveView)` và `key` thuộc `'1'..'4'`: `const idx = Number(key) - 1; const opt = mcqOptions[idx]; if (opt && !busy) { e.preventDefault(); handleSelectMcqOption(opt); } return;` (nếu `mcqOptions.length < 4`, phím ngoài phạm vi là no-op an toàn).
+      - Nếu `key === ' ' || key === 'enter'`: giữ `if (isInteractiveControl(e.target)) return;` để bấm `Enter`/`Space` khi focus đang nằm trên nút lựa chọn MCQ hoặc nút `Hiện đáp án` **không** kích hoạt kép!
+    - **Sau khi lộ (`revealed`)**: `1`–`4` gọi `handleRate(Number(key) as Rating)` bình thường.
+  - Cập nhật dòng hướng dẫn phím tắt (`:1300–1347`): khi `isMcqView(effectiveView) && !revealed`, hiện `1–4 chọn đáp án · Space hiện đáp án · [A phát âm · chỉ với mcq_en_vi] · E sửa · Z hoàn tác · Esc thoát`.
+- **Responsive `375px` trên thanh `MODE_OPTIONS` tablist (`:783–844`)**:
+  - 4 tab (`Theo thẻ`, `Đảo chiều`, `Gõ từ`, `Trắc nghiệm`) bên trong khung `343px` (`375px - 32px` padding): đổi padding nút thành `px-2 py-1 text-[11px] sm:px-2.5 sm:text-xs` và thêm `max-w-full flex-wrap` cho `tablist` để vừa 1 hàng gọn đẹp trên `375px` và không bao giờ tràn ngang khi phóng to chữ.
+  - Roving `tabindex` / `ArrowLeft` / `ArrowRight` / `Home` / `End` đã dùng `MODE_OPTIONS.length` → tự động hoạt động cho 4 tab; cập nhật dòng `824` từ `target.id === 'card' ? cardOwnView : target.id` → `resolveEffectiveView(target.id, currentCard.cardType)` (hoặc `cardType` fallback `'basic'`) để `skipTypedAutofocusRef` chính xác khi có thêm `'mcq'`.
+
+#### 4.3 `src/components/CardBrowser.tsx` (`:4–14`, `:438`, `:521`, `:706–715`)
+- Dropdown lọc `Loại thẻ` (`:438`) và dropdown bulk `setCardType` (`:521`) đã lặp qua `CARD_TYPE_META` → tự hiển thị đủ 5 loại.
+- Thêm import `ListChecks`, `ListTodo` từ `lucide-react`.
+- Bổ sung 2 nhánh badge cạnh `reverse` và `typed` (`:706–715`):
+  - `mcq_en_vi`: `<Badge variant="default" className="px-1.5 py-0 text-[10px]"><ListChecks className="h-3 w-3" aria-hidden="true" /><span>{CARD_TYPE_SHORT_LABEL.get('mcq_en_vi')}</span></Badge>` (`TN A→V`).
+  - `mcq_vi_en`: `<Badge variant="hard" className="px-1.5 py-0 text-[10px]"><ListTodo className="h-3 w-3" aria-hidden="true" /><span>{CARD_TYPE_SHORT_LABEL.get('mcq_vi_en')}</span></Badge>` (`TN V→A`).
+- Đã kiểm tra kích thước ngắn gọn trong ô `min-w-[180px]` và bảng cuộn ngang trên `375px` không bị vỡ dòng hay tràn layout.
+
+---
+
+### 5. Danh mục File thay đổi cho `coder`
+
+#### Tạo mới (3 file)
+| File | Vai trò |
+|------|---------|
+| `src/core/mcq.ts` | Module thuần: `McqDirection`, `McqPoolEntry`, `McqOption`, `MCQ_OPTION_COUNT`, `MAX_MCQ_POOL_ENTRIES`, `buildMcqPool`, `buildMcqOptions`. |
+| `supabase/migrations/20261228000000_add_mcq_card_types.sql` | Mở rộng `CHECK` trên `public.cards.card_type`, cập nhật `bulk_cards_tx` và `create_card_with_variants_tx` (`> 4` siblings, đủ 5 loại). |
+| `tests/mcq.test.ts` | Unit test đầy đủ cho `src/core/mcq.ts`. |
+
+#### Chỉnh sửa (13 file)
+| File | Dòng chính | Thay đổi |
+|------|------------|----------|
+| `src/core/types.ts` | `:2, :196–206, :326–342` | Thêm `'mcq_en_vi' \| 'mcq_vi_en'`, `StudyQueueResult.mcqPool?`, cập nhật `CARD_TYPE_ORDER` & `CARD_TYPE_META`. |
+| `src/core/validation.ts` | `:22, :45–49, :308` | Dẫn xuất `VALID_CARD_TYPES = new Set(CARD_TYPE_ORDER)`; đổi text lỗi `'2 loại thẻ'` → `${CARD_TYPE_ORDER.length - 1} loại thẻ`. |
+| `src/server/db.ts` | `:24, :119, :114–175` | `CARD_TYPE_CHECK_SQL` 5 loại + rebuild bảng `cards` an toàn (`PRAGMA foreign_keys = OFF` ngoài transaction + `PRAGMA foreign_key_check` + `finally ON`). |
+| `src/server/repository.ts` | `:845–859` | Gắn `mcqPool: buildMcqPool(cards, deckId)` trong `getStudyQueue`. |
+| `src/server/supabase-repository.ts` | `:738–756` | Gắn `mcqPool: buildMcqPool(cards, deckId)` trong `getStudyQueue` (tái sử dụng `listAllRawCards(false)` đã scope `user_id`). |
+| `src/components/CardFormModal.tsx` | `:5, :58–62, :262, :316, :568–614` | Thêm icon, `isReversedPrompt`, `VALID_CARD_TYPES`, grid `sm:grid-cols-6` (3+2), nhãn switch động `4 loại thẻ còn lại`. |
+| `src/components/StudySession.tsx` | `:78–80, :109–155, :263+, :329+, :397+, :507+, :663+, :783+, :919+, :941, :1015+, :1170+, :1263+, :1300+` | Tab `Trắc nghiệm`, `resolveEffectiveView`, `mcqOptions` ổn định, anti-spoiler audio, phím tắt `1–4` trước/sau khi lộ, UI lựa chọn WCAG AA, `375px` tab wrap, reset khi sửa/undo/suspend. |
+| `src/components/CardBrowser.tsx` | `:4–14, :706–715` | Badge `TN A→V` & `TN V→A` với icon `ListChecks` / `ListTodo`. |
+| `tests/card-variants.test.ts` | `:32–133` | Cập nhật 4 sibling, 5-type order và toast message. |
+| `tests/repository.test.ts` | `:138–290, :520–665` | Mở rộng `REP-07`/`REP-08`, thêm **`REP-12`** (migration 3→5 loại giữ nguyên `cards` & `review_logs`!), cập nhật test variants 5 loại và kiểm `getStudyQueue().mcqPool`. |
+| `tests/validation.test.ts` | `:99` | Loop 5 loại trong `VAL-05`; giữ negative test `'mcq'`. |
+| `tests/api-integration.test.ts` | `:289, :638, :844, :859` | Kiểm `queue.mcqPool`, giữ `'mcq'`→`400`, cập nhật `API-I09` sang 5 thẻ / 4 `skippedTypes`; kiểm filter/bulk với `mcq_en_vi`/`mcq_vi_en`. |
+| `tests/supabase-helpers.test.ts` | `:302–325` | Cập nhật `SUP-02` với 5 loại thẻ; giữ `'mcq'` bị lọc khỏi `skippedTypes`. |
+
+*(Tổng: **3** tạo mới + **13** chỉnh sửa = **16** file; không sửa `src/core/excel.ts`, `src/core/seed.ts`, `src/core/srs.ts`, `src/app/api/study/queue/route.ts`, `src/hooks/useLexiconApi.ts`, `src/components/ImportWizard.tsx`, `src/components/SettingsModal.tsx`.)*
+
+---
+
+### 6. Ma trận Kiểm thử (Test Matrix)
+
+| ID | File test | Kịch bản & Trường hợp biên | Kỳ vọng |
+|----|-----------|----------------------------|---------|
+| `MCQ-01` | `tests/mcq.test.ts` | Ưu tiên cùng bộ thẻ (`>= 3` nhiễu cùng bộ) | 4 lựa chọn, 1 đúng, 3 nhiễu đều lấy từ cùng `deckId`. |
+| `MCQ-02` | `tests/mcq.test.ts` | Fallback khác bộ thẻ (cùng bộ chỉ có 0–2 nhiễu) | Lấy hết nhiễu hợp lệ cùng bộ, phần còn lại bù ngẫu nhiên từ bộ khác đủ 4 lựa chọn. |
+| `MCQ-03` | `tests/mcq.test.ts` | Thư viện nhỏ `< 4` lựa chọn (1, 2, 3) & pool rỗng | Trả đúng 1, 2, hoặc 3 lựa chọn phân biệt, luôn chứa đáp án đúng (`id` dạng `opt-0..`). |
+| `MCQ-04` | `tests/mcq.test.ts` | Khử trùng nghĩa & loại trừ thẻ anh em / đồng nghĩa | Không chọn cùng `normTerm` hoặc cùng `normMeaningVi` của target; 2 từ khác EN nhưng trùng VI không xuất hiện đồng thời. |
+| `MCQ-05` | `tests/mcq.test.ts` | Chuẩn hóa Unicode NFC/NFD, dấu tiếng Việt, khoảng trắng thừa, chữ hoa/thường | So sánh khử trùng chính xác; label hiển thị được chuẩn hóa `NFC` sạch sẽ. |
+| `MCQ-06` | `tests/mcq.test.ts` | Xáo trộn tất định với `rng` truyền vào + `rng` lỗi (`NaN`, `-0.5`, `1`, `Infinity`) | Thứ tự tái lập theo `rng`, không bao giờ văng lỗi hay sinh `undefined`, ID `opt-0..opt-3` gán sau khi shuffle. |
+| `MCQ-07` | `tests/mcq.test.ts` | `buildMcqPool` (loại `suspended`, bỏ chuỗi rỗng, dedup `(deckId, normTerm, normMeaningVi)`, cap `maxEntries` ưu tiên `preferredDeckId`) | Pool gọn, không chứa thẻ ẩn, ưu tiên đúng bộ thẻ khi chạm cap. |
+| `REP-12` | `tests/repository.test.ts` | Migration SQLite 3 loại → 5 loại **có sẵn `cards` và `review_logs`** | Sau khi mở DB: toàn bộ `decks`, `cards` và **`review_logs` còn nguyên vẹn** (chứng minh `ON DELETE CASCADE` không chạy), `PRAGMA foreign_keys === 1`, `PRAGMA foreign_key_check` rỗng, chấp nhận `mcq_en_vi` / `mcq_vi_en`, từ chối `'mcq'`. |
+| `REP-07/08/VAR` | `tests/repository.test.ts` | Round-trip 5 loại qua CRUD/backup, `createCardWithVariants` tạo 5 thẻ / skip 4, `getStudyQueue().mcqPool` bỏ `suspended` | Pass 100%, mỗi thẻ có SRS & `tags` độc lập. |
+| `VAL-05/08` | `tests/validation.test.ts` | 5 loại hợp lệ, `'mcq'` vẫn bị từ chối, `autoCreateMissingTypes` lỗi động | Pass 100%. |
+| `VAR-01..03` | `tests/card-variants.test.ts` | `getSiblingCardTypes` trả 4 loại theo `CARD_TYPE_ORDER`, toast message tiếng Việt | Pass 100%. |
+| `SUP-02` | `tests/supabase-helpers.test.ts` | `mapPgCreateCardVariantsResult` với 5 loại thẻ, lọc bỏ `'mcq'`/`'__proto__'` | Pass 100%. |
+| `API-I03/I08/I09` | `tests/api-integration.test.ts` | `GET /api/study/queue` trả `mcqPool`, `cardType=mcq`→`400`, filter/bulk `mcq_en_vi`/`mcq_vi_en`, `autoCreateMissingTypes` trả 5 thẻ / 4 skipped | Pass 100%. |
+| `UI-MANUAL` | Kiểm chứng trình duyệt (`375px` & `1440px`, Sáng/Tối) | (1) `CardFormModal` grid 3+2 ở desktop, 1 cột ở `375px`, đảo nhãn hàng 1 với `mcq_vi_en`; (2) `StudySession` 4 tab không tràn ngang `375px`, không reshuffle khi `nowTick`/chọn đáp án/đổi theme; (3) audio anti-spoiler trên `mcq_vi_en` (auto-play, nút loa, phím `A`); (4) phím `1–4` trước/sau khi lộ, `Enter`/`Space` trên nút option không double-trigger; (5) sửa inline `term`/`meaningVi` reset lựa chọn & làm mới `mcqPool`, undo & suspend hoạt động đúng; (6) `CardBrowser` filter/bulk/badge `TN A→V` & `TN V→A` | 0 tràn ngang, WCAG AA (`≥ 4.5:1`), color-not-only, A11y SR đọc rõ trạng thái đúng/sai. |
+
+---
+
+### 7. Thứ tự Triển khai & Cổng Kiểm soát
+
+1. `coder` tạo `src/core/mcq.ts`, cập nhật `src/core/types.ts`, `src/core/validation.ts`, `src/server/db.ts`, `src/server/repository.ts`, `src/server/supabase-repository.ts`, tạo `supabase/migrations/20261228000000_add_mcq_card_types.sql`.
+2. `coder` cập nhật `src/components/CardFormModal.tsx`, `src/components/StudySession.tsx`, `src/components/CardBrowser.tsx`.
+3. `coder` tạo `tests/mcq.test.ts` và cập nhật `tests/card-variants.test.ts`, `tests/repository.test.ts`, `tests/validation.test.ts`, `tests/api-integration.test.ts`, `tests/supabase-helpers.test.ts`.
+4. Chạy `npm run typecheck`, `npm test`, `npm run build` (tất cả exit code `0`).
+5. **Deploy Supabase**: chạy `supabase/migrations/20261228000000_add_mcq_card_types.sql` **trước/cùng lúc** khi deploy ứng dụng (additive, không phá vỡ app 3 loại đang chạy).
+6. Chuyển tuần tự qua các cổng `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer`.

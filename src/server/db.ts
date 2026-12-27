@@ -4,6 +4,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { createSeedState } from '@/core/seed';
 import { normalizeForCompare } from '@/core/text';
 
+const CARD_TYPE_CHECK_SQL =
+  "CHECK (card_type IN ('basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'))";
+
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS app_meta (
   key TEXT PRIMARY KEY,
@@ -21,7 +24,7 @@ CREATE TABLE IF NOT EXISTS decks (
 CREATE TABLE IF NOT EXISTS cards (
   id TEXT PRIMARY KEY,
   deck_id TEXT NOT NULL,
-  card_type TEXT NOT NULL DEFAULT 'basic' CHECK (card_type IN ('basic', 'reverse', 'typed')),
+  card_type TEXT NOT NULL DEFAULT 'basic' ${CARD_TYPE_CHECK_SQL},
   term TEXT NOT NULL,
   norm_term TEXT NOT NULL,
   ipa TEXT NOT NULL DEFAULT '',
@@ -116,12 +119,86 @@ function migrateLegacySchema(db: DatabaseSync): void {
   const hasCardType = cols.some((col) => col.name === 'card_type');
   if (!hasCardType) {
     db.exec(
-      "ALTER TABLE cards ADD COLUMN card_type TEXT NOT NULL DEFAULT 'basic' CHECK (card_type IN ('basic', 'reverse', 'typed'));",
+      `ALTER TABLE cards ADD COLUMN card_type TEXT NOT NULL DEFAULT 'basic' ${CARD_TYPE_CHECK_SQL};`,
     );
   }
   for (const colName of LEGACY_DROPPED_CARD_COLUMNS) {
     if (cols.some((col) => col.name === colName)) {
       db.exec(`ALTER TABLE cards DROP COLUMN ${colName};`);
+    }
+  }
+
+  // Rebuild legacy cards tables whose CHECK constraint does not allow MCQ card types.
+  // PRAGMA foreign_keys = OFF must run outside BEGIN so DROP TABLE cards never cascades review_logs.
+  const cardsMeta = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cards'")
+    .get() as { sql?: unknown } | undefined;
+  const needsCardTypeRebuild =
+    typeof cardsMeta?.sql === 'string' &&
+    (!cardsMeta.sql.includes("'mcq_en_vi'") || !cardsMeta.sql.includes("'mcq_vi_en'"));
+
+  if (needsCardTypeRebuild) {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    try {
+      runInTransaction(db, () => {
+        db.exec(`
+          CREATE TABLE cards_new (
+            id TEXT PRIMARY KEY,
+            deck_id TEXT NOT NULL,
+            card_type TEXT NOT NULL DEFAULT 'basic' ${CARD_TYPE_CHECK_SQL},
+            term TEXT NOT NULL,
+            norm_term TEXT NOT NULL,
+            ipa TEXT NOT NULL DEFAULT '',
+            pos TEXT NOT NULL DEFAULT '',
+            meaning_vi TEXT NOT NULL,
+            collocations TEXT NOT NULL DEFAULT '',
+            synonyms TEXT NOT NULL DEFAULT '',
+            antonyms TEXT NOT NULL DEFAULT '',
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            suspended INTEGER NOT NULL DEFAULT 0 CHECK (suspended IN (0, 1)),
+            state TEXT NOT NULL CHECK (state IN ('new', 'learning', 'review', 'relearning')),
+            ease_factor REAL NOT NULL CHECK (ease_factor >= 1.3),
+            interval_days INTEGER NOT NULL CHECK (interval_days >= 0),
+            reps INTEGER NOT NULL CHECK (reps >= 0),
+            lapses INTEGER NOT NULL CHECK (lapses >= 0),
+            step_index INTEGER NOT NULL CHECK (step_index >= 0),
+            due_at INTEGER NOT NULL,
+            last_reviewed_at INTEGER,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            FOREIGN KEY (deck_id) REFERENCES decks(id) ON DELETE CASCADE
+          );
+          INSERT INTO cards_new (
+            id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi,
+            collocations, synonyms, antonyms, tags_json, suspended, state,
+            ease_factor, interval_days, reps, lapses, step_index, due_at,
+            last_reviewed_at, created_at, updated_at
+          )
+          SELECT
+            id,
+            deck_id,
+            CASE
+              WHEN card_type IN ('basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en') THEN card_type
+              ELSE 'basic'
+            END,
+            term, norm_term, ipa, pos, meaning_vi,
+            collocations, synonyms, antonyms, tags_json, suspended, state,
+            ease_factor, interval_days, reps, lapses, step_index, due_at,
+            last_reviewed_at, created_at, updated_at
+          FROM cards;
+          DROP TABLE cards;
+          ALTER TABLE cards_new RENAME TO cards;
+          CREATE INDEX IF NOT EXISTS idx_cards_deck_id ON cards(deck_id);
+          CREATE INDEX IF NOT EXISTS idx_cards_deck_norm ON cards(deck_id, norm_term);
+          CREATE INDEX IF NOT EXISTS idx_cards_due ON cards(suspended, state, due_at);
+        `);
+        const fkIssues = db.prepare('PRAGMA foreign_key_check').all();
+        if (fkIssues.length > 0) {
+          throw new Error('SQLite foreign key check failed after cards rebuild.');
+        }
+      });
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON;');
     }
   }
 

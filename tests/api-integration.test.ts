@@ -288,6 +288,8 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect(queueRes.status).toBe(200);
     const queue = (await queueRes.json()) as StudyQueueResult & { latestUndo: UndoSummary | null };
     expect(queue.queue.length).toBeGreaterThan(0);
+    expect(queue.mcqPool).toBeDefined();
+    expect(queue.mcqPool!.length).toBeGreaterThan(0);
     expect(queue.latestUndo).toBeNull();
 
     // Missing deckId -> 404
@@ -638,13 +640,28 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect((await getCards(new Request(`${BASE_URL}/api/cards?cardType=mcq`))).status).toBe(400);
     expect((await getCards(new Request(`${BASE_URL}/api/cards?suspended=yes`))).status).toBe(400);
 
-    // Create 3 test cards
+    // Create 4 test cards including MCQ types
     const c1 = ((await (await postCard(jsonRequest('POST', '/api/cards', { deckId: deckA.id, cardType: 'basic', term: 'bulk1', meaningVi: 'một' }))).json()) as { card: Card }).card;
     const c2 = ((await (await postCard(jsonRequest('POST', '/api/cards', { deckId: deckA.id, cardType: 'typed', term: 'bulk2', meaningVi: 'hai', suspended: true }))).json()) as { card: Card }).card;
     const c3 = ((await (await postCard(jsonRequest('POST', '/api/cards', { deckId: deckA.id, cardType: 'reverse', term: 'bulk3', meaningVi: 'ba' }))).json()) as { card: Card }).card;
+    const c4 = ((await (await postCard(jsonRequest('POST', '/api/cards', { deckId: deckA.id, cardType: 'mcq_en_vi', term: 'bulk4', meaningVi: 'bốn' }))).json()) as { card: Card }).card;
 
     const typedOnly = (await (await getCards(new Request(`${BASE_URL}/api/cards?deckId=${deckA.id}&cardType=typed&suspended=true`))).json()) as { cards: Card[]; total: number };
     expect(typedOnly.cards.map((c) => c.id)).toEqual([c2.id]);
+    const mcqOnly = (await (await getCards(new Request(`${BASE_URL}/api/cards?deckId=${deckA.id}&cardType=mcq_en_vi`))).json()) as { cards: Card[]; total: number };
+    expect(mcqOnly.cards.map((c) => c.id)).toEqual([c4.id]);
+
+    // Bulk setCardType -> mcq_vi_en
+    const setMcqRes = await postCardsBulk(
+      jsonRequest('POST', '/api/cards/bulk', {
+        action: 'setCardType',
+        cardIds: [c4.id],
+        cardType: 'mcq_vi_en',
+      }),
+    );
+    expect(setMcqRes.status).toBe(200);
+    const mcqViEnOnly = (await (await getCards(new Request(`${BASE_URL}/api/cards?deckId=${deckA.id}&cardType=mcq_vi_en`))).json()) as { cards: Card[]; total: number };
+    expect(mcqViEnOnly.cards.map((c) => c.id)).toEqual([c4.id]);
 
     // Guards: CSRF 403, empty 400, >500 400, missing deck 404
     expect(
@@ -766,12 +783,15 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect(afterReset.cards.find((c) => c.id === c1.id)?.srs.state).toBe('new');
     expect((await postUndo(jsonRequest('POST', '/api/study/undo', {}))).status).toBe(404);
 
-    // 6. delete
+    // (6) delete
     const delRes = await postCardsBulk(
-      jsonRequest('POST', '/api/cards/bulk', { action: 'delete', cardIds: [c1.id, c2.id, c3.id] }),
+      jsonRequest('POST', '/api/cards/bulk', {
+        action: 'delete',
+        cardIds: [c1.id, c2.id, c3.id, c4.id],
+      }),
     );
     expect(delRes.status).toBe(200);
-    expect(((await delRes.json()) as BulkCardActionResult).affectedCount).toBe(3);
+    expect(((await delRes.json()) as BulkCardActionResult).affectedCount).toBe(4);
 
     const afterBoot = (await (await getBootstrap()).json()) as BootstrapSnapshot;
     const afterStats = (await (await getStats()).json()) as StatsSummary;
@@ -828,7 +848,7 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect(falseBody.createdCards).toHaveLength(1);
     expect(falseBody.skippedTypes).toEqual([]);
 
-    // (2) autoCreateMissingTypes: true creates 3 cards, then repeat call hits Case D
+    // (2) autoCreateMissingTypes: true creates 5 cards, then repeat call hits Case D
     const firstRes = await postCard(
       jsonRequest('POST', '/api/cards', {
         deckId: deck.id,
@@ -841,7 +861,13 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect(firstRes.status).toBe(201);
     const firstBody = (await firstRes.json()) as CreateCardResult;
     expect(firstBody.card.cardType).toBe('basic');
-    expect(firstBody.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse', 'typed']);
+    expect(firstBody.createdCards.map((c) => c.cardType)).toEqual([
+      'basic',
+      'reverse',
+      'typed',
+      'mcq_en_vi',
+      'mcq_vi_en',
+    ]);
     expect(firstBody.skippedTypes).toEqual([]);
 
     const repeatRes = await postCard(
@@ -856,7 +882,7 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect(repeatRes.status).toBe(201);
     const repeatBody = (await repeatRes.json()) as CreateCardResult;
     expect(repeatBody.createdCards).toHaveLength(1);
-    expect(repeatBody.skippedTypes).toEqual(['reverse', 'typed']);
+    expect(repeatBody.skippedTypes).toEqual(['reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en']);
 
     // (3) Non-boolean flag -> 400
     for (const badValue of ['true', 1, null]) {

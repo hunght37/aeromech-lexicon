@@ -20,6 +20,7 @@ import type {
 } from './types';
 import {
   CARD_FIELD_META,
+  CARD_TYPE_ORDER,
   DEFAULT_SETTINGS,
   MAX_BACKUP_BYTES,
   MAX_BULK_CARD_IDS,
@@ -42,11 +43,7 @@ const VALID_CARD_STATES: ReadonlySet<string> = new Set([
   'review',
   'relearning',
 ]);
-export const VALID_CARD_TYPES: ReadonlySet<string> = new Set([
-  'basic',
-  'reverse',
-  'typed',
-]);
+export const VALID_CARD_TYPES: ReadonlySet<string> = new Set(CARD_TYPE_ORDER);
 const VALID_RATINGS: ReadonlySet<number> = new Set([1, 2, 3, 4]);
 const VALID_ACCENTS: ReadonlySet<string> = new Set(['en-GB', 'en-US']);
 export const VALID_SPEECH_RATES_SET: ReadonlySet<number> = new Set(VALID_SPEECH_RATES);
@@ -305,7 +302,7 @@ export function validateCardCreate(
     if (typeof raw['autoCreateMissingTypes'] !== 'boolean') {
       return {
         ok: false,
-        error: 'Tùy chọn tự động tạo 2 loại thẻ còn lại phải là giá trị đúng/sai.',
+        error: `Tùy chọn tự động tạo ${CARD_TYPE_ORDER.length - 1} loại thẻ còn lại phải là giá trị đúng/sai.`,
       };
     }
     autoCreateMissingTypes = raw['autoCreateMissingTypes'];

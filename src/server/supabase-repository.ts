@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getSiblingCardTypes } from '@/core/card-variants';
+import { buildMcqPool } from '@/core/mcq';
 import { normalizeForCompare } from '@/core/text';
 import {
   buildImportPreview,
@@ -751,6 +752,7 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
       const result = buildStudyQueue(cards, logs, settings, now, deckId, options);
       return {
         ...result,
+        mcqPool: buildMcqPool(cards, deckId ?? new Set(result.queue.map((c) => c.deckId))),
         latestUndo,
       };
     },

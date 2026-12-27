@@ -11,6 +11,8 @@ import {
   Eye,
   Keyboard,
   Lightbulb,
+  ListChecks,
+  ListTodo,
   PauseCircle,
   Pencil,
   RotateCcw,
@@ -24,7 +26,8 @@ import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import { CardFormModal } from '@/components/CardFormModal';
-import { splitListField } from '@/core/text';
+import { buildMcqOptions, type McqOption, type McqPoolEntry } from '@/core/mcq';
+import { normalizeForCompare, splitListField } from '@/core/text';
 import { isLeech, previewIntervals } from '@/core/srs';
 import {
   buildTypedHint,
@@ -75,8 +78,9 @@ interface StudySessionProps {
   onToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
-type StudyOverride = 'card' | 'reverse' | 'typed';
-type EffectiveView = 'standard' | 'reverse' | 'typed';
+type StudyOverride = 'card' | 'reverse' | 'typed' | 'mcq';
+type EffectiveView = 'standard' | 'reverse' | 'typed' | 'mcq_en_vi' | 'mcq_vi_en';
+type McqView = 'mcq_en_vi' | 'mcq_vi_en';
 type StudyQueueState = StudyQueueResult & { latestUndo: UndoSummary | null };
 
 function removeCardFromQueueState(prev: StudyQueueState, cardId: string): StudyQueueState {
@@ -106,10 +110,61 @@ function removeCardFromQueueState(prev: StudyQueueState, cardId: string): StudyQ
   }
 }
 
+function patchMcqPool(
+  prevPool: McqPoolEntry[] | undefined,
+  remainingQueue: readonly Card[],
+  prevCard: Pick<Card, 'id' | 'deckId' | 'term' | 'meaningVi'> | null,
+  nextCard: Pick<Card, 'id' | 'deckId' | 'term' | 'meaningVi' | 'suspended'> | null,
+): McqPoolEntry[] | undefined {
+  if (!prevPool || !prevCard) return prevPool;
+  const oldNormTerm = normalizeForCompare(prevCard.term);
+  const oldNormMeaning = normalizeForCompare(prevCard.meaningVi);
+  const oldStillInQueue = remainingQueue.some(
+    (item) =>
+      item.id !== prevCard.id &&
+      !item.suspended &&
+      item.deckId === prevCard.deckId &&
+      normalizeForCompare(item.term) === oldNormTerm &&
+      normalizeForCompare(item.meaningVi) === oldNormMeaning,
+  );
+  const nextPool = oldStillInQueue
+    ? [...prevPool]
+    : prevPool.filter(
+        (entry) =>
+          !(
+            entry.deckId === prevCard.deckId &&
+            normalizeForCompare(entry.term) === oldNormTerm &&
+            normalizeForCompare(entry.meaningVi) === oldNormMeaning
+          ),
+      );
+
+  if (nextCard && !nextCard.suspended) {
+    const newNormTerm = normalizeForCompare(nextCard.term);
+    const newNormMeaning = normalizeForCompare(nextCard.meaningVi);
+    if (newNormTerm && newNormMeaning) {
+      const alreadyExists = nextPool.some(
+        (entry) =>
+          entry.deckId === nextCard.deckId &&
+          normalizeForCompare(entry.term) === newNormTerm &&
+          normalizeForCompare(entry.meaningVi) === newNormMeaning,
+      );
+      if (!alreadyExists) {
+        nextPool.push({
+          deckId: nextCard.deckId,
+          term: nextCard.term.normalize('NFC').trim(),
+          meaningVi: nextCard.meaningVi.normalize('NFC').trim(),
+        });
+      }
+    }
+  }
+  return nextPool;
+}
+
 const MODE_OPTIONS: ReadonlyArray<{ id: StudyOverride; label: string }> = [
   { id: 'card', label: 'Theo thẻ' },
   { id: 'reverse', label: 'Đảo chiều' },
   { id: 'typed', label: 'Gõ từ' },
+  { id: 'mcq', label: 'Trắc nghiệm' },
 ];
 
 const CARD_TYPE_SHORT_LABEL = new Map<CardType, string>(
@@ -148,10 +203,31 @@ function renderDiffText(text: string, status: TypedDiffStatus): React.ReactNode 
   ));
 }
 
+function isMcqView(view: EffectiveView): view is McqView {
+  return view === 'mcq_en_vi' || view === 'mcq_vi_en';
+}
+
 function cardTypeToView(cardType: CardType): EffectiveView {
-  if (cardType === 'reverse') return 'reverse';
-  if (cardType === 'typed') return 'typed';
-  return 'standard';
+  switch (cardType) {
+    case 'reverse':
+      return 'reverse';
+    case 'typed':
+      return 'typed';
+    case 'mcq_en_vi':
+      return 'mcq_en_vi';
+    case 'mcq_vi_en':
+      return 'mcq_vi_en';
+    default:
+      return 'standard';
+  }
+}
+
+function resolveEffectiveView(override: StudyOverride, cardType: CardType): EffectiveView {
+  if (override === 'card') return cardTypeToView(cardType);
+  if (override === 'mcq') {
+    return cardType === 'reverse' || cardType === 'mcq_vi_en' ? 'mcq_vi_en' : 'mcq_en_vi';
+  }
+  return override;
 }
 
 const RATING_META: ReadonlyArray<{
@@ -247,6 +323,7 @@ export function StudySession({
   const [typedResult, setTypedResult] = useState<TypedAnswerResult | null>(null);
   const [typedHint, setTypedHint] = useState('');
   const [hintLevel, setHintLevel] = useState(0);
+  const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [editingCard, setEditingCard] = useState<Card | null>(null);
   const [busy, setBusy] = useState(false);
   const [sessionReviewedCount, setSessionReviewedCount] = useState(0);
@@ -266,6 +343,7 @@ export function StudySession({
     setTypedResult(null);
     setTypedHint('');
     setHintLevel(0);
+    setSelectedOptionId(null);
   }, [speech.stop]);
 
   const loadQueue = useCallback(
@@ -310,10 +388,85 @@ export function StudySession({
     return previewIntervals(currentCard.srs, nowTick);
   }, [currentCard, nowTick]);
 
-  const cardOwnView: EffectiveView = currentCard ? cardTypeToView(currentCard.cardType) : 'standard';
-  const effectiveView: EffectiveView = override === 'card' ? cardOwnView : override;
+  const effectiveView: EffectiveView = currentCard
+    ? resolveEffectiveView(override, currentCard.cardType)
+    : override === 'card'
+      ? 'standard'
+      : override === 'mcq'
+        ? 'mcq_en_vi'
+        : override;
 
   const currentCardId = currentCard?.id ?? null;
+  const currentCardDeckId = currentCard?.deckId ?? null;
+  const currentCardTerm = currentCard?.term ?? null;
+  const currentCardMeaningVi = currentCard?.meaningVi ?? null;
+  const mcqPool = queueState?.mcqPool;
+
+  const mcqKey =
+    currentCardId &&
+    currentCardDeckId !== null &&
+    currentCardTerm !== null &&
+    currentCardMeaningVi !== null &&
+    isMcqView(effectiveView)
+      ? `${currentCardId}\u001f${currentCardDeckId}\u001f${currentCardTerm}\u001f${currentCardMeaningVi}\u001f${effectiveView}`
+      : null;
+
+  const [mcqState, setMcqState] = useState<{
+    key: string;
+    pool: readonly McqPoolEntry[] | undefined;
+    options: McqOption[];
+  } | null>(null);
+  const revealedRef = useRef(revealed);
+  const selectedOptionIdRef = useRef(selectedOptionId);
+
+  useEffect(() => {
+    revealedRef.current = revealed;
+    selectedOptionIdRef.current = selectedOptionId;
+  }, [revealed, selectedOptionId]);
+
+  useEffect(() => {
+    if (
+      mcqKey === null ||
+      currentCardDeckId === null ||
+      currentCardTerm === null ||
+      currentCardMeaningVi === null ||
+      !isMcqView(effectiveView)
+    ) {
+      setMcqState(null);
+      return;
+    }
+    setMcqState((prev) => {
+      if (prev && prev.key === mcqKey) {
+        if (prev.pool === mcqPool) return prev;
+        if (revealedRef.current || selectedOptionIdRef.current !== null) return prev;
+      }
+      const nextOptions = buildMcqOptions(
+        {
+          deckId: currentCardDeckId,
+          term: currentCardTerm,
+          meaningVi: currentCardMeaningVi,
+        },
+        mcqPool ?? [],
+        effectiveView === 'mcq_en_vi' ? 'en_vi' : 'vi_en',
+      );
+      return { key: mcqKey, pool: mcqPool, options: nextOptions };
+    });
+  }, [
+    mcqKey,
+    currentCardDeckId,
+    currentCardTerm,
+    currentCardMeaningVi,
+    effectiveView,
+    mcqPool,
+  ]);
+
+  const mcqReady = mcqKey !== null && mcqState?.key === mcqKey;
+  const mcqOptions = mcqReady ? mcqState.options : [];
+
+  const selectedMcqOption = useMemo(
+    () => (selectedOptionId ? mcqOptions.find((opt) => opt.id === selectedOptionId) ?? null : null),
+    [mcqOptions, selectedOptionId],
+  );
 
   const hintPreview = useMemo(() => {
     if (!currentCard || effectiveView !== 'typed') return null;
@@ -331,6 +484,7 @@ export function StudySession({
     setTypedResult(null);
     setTypedHint('');
     setHintLevel(0);
+    setSelectedOptionId(null);
   }, [currentCardId, effectiveView]);
 
   useEffect(() => {
@@ -374,6 +528,15 @@ export function StudySession({
     [submitTypedAnswer],
   );
 
+  const handleSelectMcqOption = useCallback(
+    (opt: McqOption) => {
+      if (!currentCard || revealed || busy) return;
+      setSelectedOptionId(opt.id);
+      setRevealed(true);
+    },
+    [currentCard, revealed, busy],
+  );
+
   const handlePronounce = useCallback(() => {
     if (!currentCard) return;
     if (!speech.supported) {
@@ -395,8 +558,9 @@ export function StudySession({
       return;
     }
     const isAllowedSide =
-      (effectiveView === 'standard' && !revealed) ||
-      ((effectiveView === 'reverse' || effectiveView === 'typed') && revealed);
+      ((effectiveView === 'standard' || effectiveView === 'mcq_en_vi') && !revealed) ||
+      ((effectiveView === 'reverse' || effectiveView === 'typed' || effectiveView === 'mcq_vi_en') &&
+        revealed);
     if (!isAllowedSide) {
       return;
     }
@@ -469,6 +633,12 @@ export function StudySession({
               const nextState = removeCardFromQueueState(prev, updated.id);
               return {
                 ...nextState,
+                mcqPool: patchMcqPool(
+                  prev.mcqPool,
+                  nextState.queue,
+                  prevCard,
+                  updated.suspended ? null : updated,
+                ),
                 latestUndo: nextLatestUndo,
               };
             });
@@ -491,11 +661,80 @@ export function StudySession({
           return;
         }
 
+        const termOrMeaningChanged =
+          prevCard !== null &&
+          (updated.term !== prevCard.term || updated.meaningVi !== prevCard.meaningVi);
+        const contentChanged =
+          termOrMeaningChanged ||
+          (prevCard !== null && updated.cardType !== prevCard.cardType);
+        const shouldHideAnswer =
+          isMcqView(effectiveView) ||
+          (override === 'card' && prevCard !== null && updated.cardType !== prevCard.cardType);
+
+        if (termOrMeaningChanged) {
+          try {
+            const refreshed = await fetchStudyQueue(queueDeckParam, includeFuture);
+            setQueueState(refreshed);
+            lastAutoPlayedKeyRef.current = null;
+            setNowTick(Date.now());
+            setTypedInput('');
+            setTypedResult(null);
+            setTypedHint('');
+            setHintLevel(0);
+            setSelectedOptionId(null);
+            if (shouldHideAnswer) {
+              setRevealed(false);
+            }
+          } catch (refreshErr) {
+            setQueueState((prev) => {
+              if (!prev) return prev;
+              const nextQueue = prev.queue.map((item) => (item.id === updated.id ? updated : item));
+              return {
+                ...prev,
+                queue: nextQueue,
+                mcqPool: patchMcqPool(
+                  prev.mcqPool,
+                  nextQueue,
+                  prevCard,
+                  updated.suspended ? null : updated,
+                ),
+                latestUndo:
+                  prev.latestUndo && prev.latestUndo.cardId === updated.id
+                    ? { ...prev.latestUndo, term: updated.term, deckId: updated.deckId }
+                    : prev.latestUndo,
+              };
+            });
+            setTypedInput('');
+            setTypedResult(null);
+            setTypedHint('');
+            setHintLevel(0);
+            setSelectedOptionId(null);
+            if (shouldHideAnswer) {
+              setRevealed(false);
+            }
+            onToast(
+              refreshErr instanceof Error
+                ? `Đã lưu thẻ nhưng không thể làm mới hàng đợi: ${refreshErr.message}`
+                : 'Đã lưu thẻ nhưng không thể làm mới hàng đợi.',
+              'error',
+            );
+            return;
+          }
+          onToast(`Đã cập nhật thẻ "${updated.term}".`, 'success');
+          return;
+        }
+
         setQueueState((prev) => {
           if (!prev) return prev;
+          const nextQueue = prev.queue.map((item) => (item.id === updated.id ? updated : item));
+          const deckChanged = prevCard !== null && updated.deckId !== prevCard.deckId;
           return {
             ...prev,
-            queue: prev.queue.map((item) => (item.id === updated.id ? updated : item)),
+            queue: nextQueue,
+            mcqPool:
+              isAllDecks && deckChanged
+                ? patchMcqPool(prev.mcqPool, nextQueue, prevCard, updated)
+                : prev.mcqPool,
             latestUndo:
               prev.latestUndo && prev.latestUndo.cardId === updated.id
                 ? { ...prev.latestUndo, term: updated.term, deckId: updated.deckId }
@@ -503,17 +742,13 @@ export function StudySession({
           };
         });
 
-        const contentChanged =
-          prevCard !== null &&
-          (updated.term !== prevCard.term ||
-            updated.meaningVi !== prevCard.meaningVi ||
-            updated.cardType !== prevCard.cardType);
         if (contentChanged) {
           setTypedInput('');
           setTypedResult(null);
           setTypedHint('');
           setHintLevel(0);
-          if (override === 'card' && prevCard && updated.cardType !== prevCard.cardType) {
+          setSelectedOptionId(null);
+          if (shouldHideAnswer) {
             setRevealed(false);
           }
         }
@@ -536,6 +771,7 @@ export function StudySession({
       resetCardTransientState,
       onToast,
       override,
+      effectiveView,
     ],
   );
 
@@ -557,7 +793,14 @@ export function StudySession({
     } catch (err) {
       if (suspendedOk) {
         const suspendedId = currentCard.id;
-        setQueueState((prev) => (prev ? removeCardFromQueueState(prev, suspendedId) : prev));
+        setQueueState((prev) => {
+          if (!prev) return prev;
+          const nextState = removeCardFromQueueState(prev, suspendedId);
+          return {
+            ...nextState,
+            mcqPool: patchMcqPool(prev.mcqPool, nextState.queue, currentCard, null),
+          };
+        });
         lastAutoPlayedKeyRef.current = null;
         resetCardTransientState();
         onToast(
@@ -671,6 +914,7 @@ export function StudySession({
       if (isTypingTarget(e.target)) return;
 
       if ((e.ctrlKey || e.metaKey) && key === 'z' && !e.altKey) {
+        if (e.repeat) return;
         if (queueState?.latestUndo) {
           e.preventDefault();
           void handleUndo();
@@ -682,6 +926,7 @@ export function StudySession({
 
       if (!currentCard) {
         if (key === 'z' && queueState?.latestUndo) {
+          if (e.repeat) return;
           e.preventDefault();
           void handleUndo();
         }
@@ -689,6 +934,7 @@ export function StudySession({
       }
 
       if (key === 'z' && queueState?.latestUndo) {
+        if (e.repeat) return;
         e.preventDefault();
         void handleUndo();
         return;
@@ -701,19 +947,33 @@ export function StudySession({
       }
 
       if (key === 'h' && effectiveView === 'typed' && !revealed && canRequestHint && !busy) {
+        if (e.repeat) return;
         e.preventDefault();
         handleRequestHint();
         return;
       }
 
       if (key === 'a') {
-        if (effectiveView !== 'standard' && !revealed) return;
+        if (e.repeat) return;
+        if (effectiveView !== 'standard' && effectiveView !== 'mcq_en_vi' && !revealed) return;
         e.preventDefault();
         handlePronounce();
         return;
       }
 
+      if (!revealed && isMcqView(effectiveView) && (key === '1' || key === '2' || key === '3' || key === '4')) {
+        if (e.repeat) return;
+        const idx = Number(key) - 1;
+        const opt = mcqOptions[idx];
+        if (opt && !busy) {
+          e.preventDefault();
+          handleSelectMcqOption(opt);
+        }
+        return;
+      }
+
       if (!revealed && (key === ' ' || key === 'enter')) {
+        if (e.repeat) return;
         if (isInteractiveControl(e.target)) return;
         if (effectiveView === 'typed') {
           if (key === 'enter') {
@@ -728,6 +988,7 @@ export function StudySession({
       }
 
       if (revealed && (key === '1' || key === '2' || key === '3' || key === '4')) {
+        if (e.repeat) return;
         e.preventDefault();
         void handleRate(Number(key) as Rating);
       }
@@ -741,8 +1002,10 @@ export function StudySession({
     effectiveView,
     busy,
     canRequestHint,
+    mcqOptions,
     queueState?.latestUndo,
     submitTypedAnswer,
+    handleSelectMcqOption,
     handleRequestHint,
     handleUndo,
     handlePronounce,
@@ -777,7 +1040,7 @@ export function StudySession({
           <div
             role="tablist"
             aria-label="Chế độ học"
-            className="inline-flex items-center rounded-xl border border-line bg-subtle p-1"
+            className="inline-flex max-w-full flex-wrap items-center rounded-xl border border-line bg-subtle p-1"
           >
             {MODE_OPTIONS.map((opt, idx) => {
               const active = override === opt.id;
@@ -821,14 +1084,17 @@ export function StudySession({
                     if (nextIdx === idx) return;
                     const target = MODE_OPTIONS[nextIdx];
                     if (!target) return;
-                    const nextView: EffectiveView = target.id === 'card' ? cardOwnView : target.id;
+                    const nextView: EffectiveView = resolveEffectiveView(
+                      target.id,
+                      currentCard?.cardType ?? 'basic',
+                    );
                     skipTypedAutofocusRef.current = nextView === 'typed';
                     setOverride(target.id);
                     resetCardTransientState();
                     modeTabRefs.current[nextIdx]?.focus();
                   }}
                   className={cn(
-                    'relative rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
+                    'relative rounded-lg px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap sm:px-2.5 sm:text-xs',
                     active ? 'text-ink' : 'text-muted hover:text-ink',
                   )}
                 >
@@ -926,6 +1192,16 @@ export function StudySession({
                       <Keyboard className="h-3 w-3" aria-hidden="true" />
                       <span>{CARD_TYPE_SHORT_LABEL.get('typed')}</span>
                     </Badge>
+                  ) : override === 'card' && currentCard.cardType === 'mcq_en_vi' ? (
+                    <Badge variant="default">
+                      <ListChecks className="h-3 w-3" aria-hidden="true" />
+                      <span>{CARD_TYPE_SHORT_LABEL.get('mcq_en_vi')}</span>
+                    </Badge>
+                  ) : override === 'card' && currentCard.cardType === 'mcq_vi_en' ? (
+                    <Badge variant="hard">
+                      <ListTodo className="h-3 w-3" aria-hidden="true" />
+                      <span>{CARD_TYPE_SHORT_LABEL.get('mcq_vi_en')}</span>
+                    </Badge>
                   ) : null}
                   {currentCard.pos ? <Badge variant="secondary">{currentCard.pos}</Badge> : null}
                   {isLeech(currentCard.srs) ? (
@@ -937,7 +1213,7 @@ export function StudySession({
                 </div>
 
                 <div className="flex items-center gap-1">
-                  {effectiveView === 'standard' || revealed ? (
+                  {effectiveView === 'standard' || effectiveView === 'mcq_en_vi' || revealed ? (
                     <Button
                       type="button"
                       variant="ghost"
@@ -1009,6 +1285,112 @@ export function StudySession({
                     <h2 className="text-2xl font-semibold leading-snug text-ink sm:text-3xl">
                       {currentCard.meaningVi}
                     </h2>
+                  </div>
+                ) : isMcqView(effectiveView) ? (
+                  <div className="space-y-3">
+                    <p className="text-xs font-semibold uppercase tracking-widest text-muted">
+                      {effectiveView === 'mcq_en_vi'
+                        ? 'Chọn nghĩa tiếng Việt đúng'
+                        : 'Chọn thuật ngữ tiếng Anh đúng'}
+                    </p>
+                    {effectiveView === 'mcq_en_vi' ? (
+                      <>
+                        <h2 className="font-serif text-3xl font-semibold tracking-tight text-ink sm:text-5xl break-words">
+                          {currentCard.term}
+                        </h2>
+                        {currentCard.ipa ? (
+                          <p className="mt-2 font-ipa text-lg text-muted">{currentCard.ipa}</p>
+                        ) : null}
+                      </>
+                    ) : (
+                      <h2 className="text-2xl font-semibold leading-snug text-ink sm:text-3xl break-words">
+                        {currentCard.meaningVi}
+                      </h2>
+                    )}
+
+                    <div
+                      role="group"
+                      aria-label="Các lựa chọn trắc nghiệm"
+                      className={cn(
+                        'mt-5 grid grid-cols-1 gap-2.5 text-left sm:grid-cols-2',
+                        !mcqReady && 'min-h-[14rem] sm:min-h-[6.5rem]',
+                      )}
+                    >
+                      {mcqOptions.map((opt, idx) => {
+                        const isSelected = selectedOptionId === opt.id;
+                        const isCorrectRevealed = revealed && opt.isCorrect;
+                        const isWrongSelected = revealed && isSelected && !opt.isCorrect;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-disabled={revealed || busy || undefined}
+                            tabIndex={revealed ? -1 : undefined}
+                            onClick={() => {
+                              if (revealed || busy) return;
+                              handleSelectMcqOption(opt);
+                            }}
+                            className={cn(
+                              'flex min-h-13 items-center gap-2.5 rounded-2xl border px-3.5 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                              !revealed
+                                ? 'border-line bg-surface text-ink hover:border-accent/50 hover:bg-accent-soft/40 cursor-pointer'
+                                : isCorrectRevealed
+                                  ? 'border-good bg-good-soft text-good cursor-default'
+                                  : isWrongSelected
+                                    ? 'border-again bg-again-soft text-again cursor-default'
+                                    : 'border-line bg-subtle/40 text-muted cursor-default',
+                            )}
+                          >
+                            <kbd
+                              aria-hidden="true"
+                              className={cn(
+                                'flex h-6 w-6 shrink-0 items-center justify-center rounded-md border font-mono text-xs font-medium',
+                                !revealed
+                                  ? 'border-line bg-subtle text-muted'
+                                  : isCorrectRevealed
+                                    ? 'border-good/40 bg-surface text-good'
+                                    : isWrongSelected
+                                      ? 'border-again/40 bg-surface text-again'
+                                      : 'border-line bg-surface/60 text-muted',
+                              )}
+                            >
+                              {idx + 1}
+                            </kbd>
+                            <span
+                              className={cn(
+                                'min-w-0 flex-1 break-words text-sm font-medium leading-snug',
+                                effectiveView === 'mcq_vi_en' && 'font-serif text-base',
+                              )}
+                            >
+                              {opt.label}
+                            </span>
+                            {isCorrectRevealed ? (
+                              <>
+                                <CheckCircle2
+                                  className="h-4 w-4 shrink-0 text-good"
+                                  aria-hidden="true"
+                                />
+                                <span className="sr-only"> (Đáp án đúng)</span>
+                              </>
+                            ) : isWrongSelected ? (
+                              <>
+                                <XCircle
+                                  className="h-4 w-4 shrink-0 text-again"
+                                  aria-hidden="true"
+                                />
+                                <span className="sr-only"> (Bạn chọn sai)</span>
+                              </>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {mcqReady && mcqOptions.length < 4 ? (
+                      <p className="mt-2 text-xs text-muted">
+                        Thư viện hiện chỉ có {mcqOptions.length} lựa chọn khác nhau cho thẻ này.
+                      </p>
+                    ) : null}
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -1167,9 +1549,42 @@ export function StudySession({
                       )
                     ) : null}
 
+                    {/* MCQ verification banner */}
+                    {isMcqView(effectiveView) && selectedMcqOption !== null ? (
+                      selectedMcqOption.isCorrect ? (
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          className="mx-auto max-w-lg rounded-2xl border border-good/35 bg-good-soft px-4 py-3 text-center text-good"
+                        >
+                          <div className="flex items-center justify-center gap-2 text-sm font-semibold">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>Chính xác</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          className="mx-auto max-w-lg rounded-2xl border border-again/35 bg-again-soft px-4 py-3 text-center text-again"
+                        >
+                          <div className="flex items-center justify-center gap-2 text-sm font-semibold">
+                            <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>Chưa chính xác</span>
+                            <span className="sr-only">
+                              {' — Đáp án đúng: '}
+                              {effectiveView === 'mcq_en_vi'
+                                ? currentCard.meaningVi
+                                : currentCard.term}
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    ) : null}
+
                     {/* Core reveal block */}
                     <div className="space-y-1.5 text-center">
-                      {effectiveView !== 'standard' ? (
+                      {effectiveView !== 'standard' && effectiveView !== 'mcq_en_vi' ? (
                         <div className="flex flex-col items-center">
                           <p className="font-serif text-2xl font-semibold text-accent sm:text-3xl">
                             {currentCard.term}
@@ -1180,7 +1595,7 @@ export function StudySession({
                         </div>
                       ) : null}
 
-                      {effectiveView === 'standard' ? (
+                      {effectiveView === 'standard' || effectiveView === 'mcq_en_vi' ? (
                         <p className="text-xl font-semibold text-ink sm:text-2xl">
                           {currentCard.meaningVi}
                         </p>
@@ -1314,6 +1729,38 @@ export function StudySession({
                   E
                 </kbd>{' '}
                 sửa ·{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  Esc
+                </kbd>{' '}
+                thoát
+              </>
+            ) : isMcqView(effectiveView) && !revealed ? (
+              <>
+                Phím tắt:{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  1–4
+                </kbd>{' '}
+                chọn đáp án ·{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  Space
+                </kbd>{' '}
+                hiện đáp án ·{' '}
+                {effectiveView === 'mcq_en_vi' ? (
+                  <>
+                    <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                      A
+                    </kbd>{' '}
+                    phát âm ·{' '}
+                  </>
+                ) : null}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  E
+                </kbd>{' '}
+                sửa ·{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  Z
+                </kbd>{' '}
+                hoàn tác ·{' '}
                 <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
                   Esc
                 </kbd>{' '}

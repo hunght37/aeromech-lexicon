@@ -30,46 +30,58 @@ function makeCard(id: string, cardType: CardType, term: string = 'lift force'): 
 
 describe('card variants helpers', () => {
   it('VAR-01: returns sibling card types in canonical CARD_TYPE_ORDER', () => {
-    expect(getSiblingCardTypes('basic')).toEqual(['reverse', 'typed']);
-    expect(getSiblingCardTypes('reverse')).toEqual(['basic', 'typed']);
-    expect(getSiblingCardTypes('typed')).toEqual(['basic', 'reverse']);
+    expect(getSiblingCardTypes('basic')).toEqual(['reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en']);
+    expect(getSiblingCardTypes('reverse')).toEqual(['basic', 'typed', 'mcq_en_vi', 'mcq_vi_en']);
+    expect(getSiblingCardTypes('typed')).toEqual(['basic', 'reverse', 'mcq_en_vi', 'mcq_vi_en']);
+    expect(getSiblingCardTypes('mcq_en_vi')).toEqual(['basic', 'reverse', 'typed', 'mcq_vi_en']);
+    expect(getSiblingCardTypes('mcq_vi_en')).toEqual(['basic', 'reverse', 'typed', 'mcq_en_vi']);
   });
 
   it('VAR-02: plans missing sibling types across Cases A, B, B prime, C, D and duplicates', () => {
     // Case A: nothing exists
     expect(planMissingSiblingCardTypes('basic', [])).toEqual({
-      typesToCreate: ['reverse', 'typed'],
+      typesToCreate: ['reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'],
       skippedTypes: [],
     });
 
-    // Case B: one sibling exists
+    // Case B: some siblings exist
     expect(planMissingSiblingCardTypes('basic', ['reverse'])).toEqual({
-      typesToCreate: ['typed'],
+      typesToCreate: ['typed', 'mcq_en_vi', 'mcq_vi_en'],
       skippedTypes: ['reverse'],
     });
-    expect(planMissingSiblingCardTypes('typed', ['basic'])).toEqual({
-      typesToCreate: ['reverse'],
-      skippedTypes: ['basic'],
+    expect(planMissingSiblingCardTypes('mcq_en_vi', ['basic', 'mcq_vi_en'])).toEqual({
+      typesToCreate: ['reverse', 'typed'],
+      skippedTypes: ['basic', 'mcq_vi_en'],
     });
 
     // Case B': only primary type exists
     expect(planMissingSiblingCardTypes('basic', ['basic'])).toEqual({
-      typesToCreate: ['reverse', 'typed'],
+      typesToCreate: ['reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'],
       skippedTypes: [],
     });
 
-    // Case C: both siblings exist
-    expect(planMissingSiblingCardTypes('basic', ['typed', 'reverse'])).toEqual({
-      typesToCreate: [],
-      skippedTypes: ['reverse', 'typed'],
-    });
-
-    // Case D: all three exist (with duplicates in iterable)
+    // Case C: all siblings exist
     expect(
-      planMissingSiblingCardTypes('reverse', ['basic', 'reverse', 'typed', 'basic', 'typed']),
+      planMissingSiblingCardTypes('basic', ['mcq_vi_en', 'typed', 'reverse', 'mcq_en_vi']),
     ).toEqual({
       typesToCreate: [],
-      skippedTypes: ['basic', 'typed'],
+      skippedTypes: ['reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'],
+    });
+
+    // Case D: all five exist (with duplicates in iterable)
+    expect(
+      planMissingSiblingCardTypes('reverse', [
+        'basic',
+        'reverse',
+        'typed',
+        'mcq_en_vi',
+        'mcq_vi_en',
+        'basic',
+        'typed',
+      ]),
+    ).toEqual({
+      typesToCreate: [],
+      skippedTypes: ['basic', 'typed', 'mcq_en_vi', 'mcq_vi_en'],
     });
   });
 
@@ -77,6 +89,8 @@ describe('card variants helpers', () => {
     const basic = makeCard('c1', 'basic', 'Reynolds number');
     const reverse = makeCard('c2', 'reverse', 'Reynolds number');
     const typed = makeCard('c3', 'typed', 'Reynolds number');
+    const mcqEnVi = makeCard('c4', 'mcq_en_vi', 'Reynolds number');
+    const mcqViEn = makeCard('c5', 'mcq_vi_en', 'Reynolds number');
 
     expect(
       formatCardCreateToastMessage('Reynolds number', {
@@ -89,29 +103,31 @@ describe('card variants helpers', () => {
     expect(
       formatCardCreateToastMessage('Reynolds number', {
         card: basic,
-        createdCards: [basic, reverse, typed],
+        createdCards: [basic, reverse, typed, mcqEnVi, mcqViEn],
         skippedTypes: [],
       }),
-    ).toBe('Đã thêm thẻ "Reynolds number" và tự tạo thêm Thẻ ngược, Nhập chính xác từ.');
+    ).toBe(
+      'Đã thêm thẻ "Reynolds number" và tự tạo thêm Thẻ ngược, Nhập chính xác từ, Trắc nghiệm (Anh → Việt), Trắc nghiệm (Việt → Anh).',
+    );
 
     expect(
       formatCardCreateToastMessage('Reynolds number', {
         card: basic,
-        createdCards: [basic, typed],
-        skippedTypes: ['reverse'],
+        createdCards: [basic, typed, mcqEnVi],
+        skippedTypes: ['reverse', 'mcq_vi_en'],
       }),
     ).toBe(
-      'Đã thêm thẻ "Reynolds number" (+ Nhập chính xác từ; bỏ qua Thẻ ngược đã có).',
+      'Đã thêm thẻ "Reynolds number" (+ Nhập chính xác từ, Trắc nghiệm (Anh → Việt); bỏ qua Thẻ ngược, Trắc nghiệm (Việt → Anh) đã có).',
     );
 
     expect(
       formatCardCreateToastMessage('Reynolds number', {
         card: basic,
         createdCards: [basic],
-        skippedTypes: ['reverse', 'typed'],
+        skippedTypes: ['reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'],
       }),
     ).toBe(
-      'Đã thêm thẻ "Reynolds number" (đã có sẵn Thẻ ngược, Nhập chính xác từ trong bộ thẻ).',
+      'Đã thêm thẻ "Reynolds number" (đã có sẵn Thẻ ngược, Nhập chính xác từ, Trắc nghiệm (Anh → Việt), Trắc nghiệm (Việt → Anh) trong bộ thẻ).',
     );
 
     // Filtered/reordered createdCards must never silently drop a sibling card

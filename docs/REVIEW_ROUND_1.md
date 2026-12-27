@@ -1211,3 +1211,98 @@
 | `R1P-09` (Slot 2 không có dấu `*` thị giác dù giữ `aria-required="true"`; `R1O-03` assertion biên phụ trong `tests/pos.test.ts`; các ghi chú cũ `R1O-05..09` ngoài diff) | Ẩn `*` ở Slot 2 là chủ đích UX theo yêu cầu người dùng; `tests/pos.test.ts` và các file ngoài phạm vi không thuộc đợt sửa 2026-12-28. | Yêu cầu trực tiếp người dùng & `docs/PLAN.md` §1 (`:2468`) / `AGENTS.md` §7 |
 | `R1P-10` (Chưa chạy lại `npm run build` và chưa kiểm thử trình duyệt thực `CFM-POS-01..06` ở `375px`–`1440px`, Sáng/Tối, IME, screen reader) | `reviewer-1` đã kiểm tra trực tiếp bundle CSS build sẵn `.next/static/chunks/0a0vcore15wk1.css` (`00:09:40`), nhưng môi trường CLI của `reviewer-1` không chạy headless browser hay ghi đè `.next`; `coder` bắt buộc chạy lại `npm run build` sau khi sửa trước khi sang `reviewer-2`. | `AGENTS.md` §1, §7 & giới hạn môi trường CLI |
 | `R1P-11` (Đóng/thay thế `R1O-01` & `R1O-02` từ đợt Review 2026-12-27) | `R1O-01` (nguy cơ `truncate` tại `640px` với `sm:inline`) không còn áp dụng vì popover là danh sách dọc 1 cột `w-full sm:w-56`; `R1O-02` (nhãn `sr-only` của `#card-pos`) không còn áp dụng vì `#card-pos` nay có `<Label htmlFor="card-pos">Từ loại</Label>` hiển thị trực tiếp. | `docs/PLAN.md` §2 & §4.2 (thiết kế 2026-12-28) |
+
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-28 (Trắc nghiệm / Multiple Choice Card Types)
+
+- **Ngày thực hiện**: 2026-12-28 (tra cứu `graphify`, kiểm tra `git diff`, đọc toàn bộ 3 file mới, 13 file chỉnh sửa và đối chiếu `src/server/supabase-mappers.ts`, `src/components/ui/badge.tsx`, `src/core/card-variants.ts`, `src/app/api/study/queue/route.ts`, `src/app/api/cards/route.ts`, `src/hooks/useLexiconApi.ts`, `src/app/globals.css`, các migration Supabase trước đó và `docs/PLAN.md` dòng `2647–2953`)
+- **Phạm vi**: Đủ **16 file** theo kế hoạch:
+  - **Tạo mới (3)**: `src/core/mcq.ts`, `supabase/migrations/20261228000000_add_mcq_card_types.sql`, `tests/mcq.test.ts`.
+  - **Chỉnh sửa (13)**: `src/core/types.ts`, `src/core/validation.ts`, `src/server/db.ts`, `src/server/repository.ts`, `src/server/supabase-repository.ts`, `src/components/CardFormModal.tsx`, `src/components/StudySession.tsx`, `src/components/CardBrowser.tsx`, `tests/card-variants.test.ts`, `tests/repository.test.ts`, `tests/validation.test.ts`, `tests/api-integration.test.ts`, `tests/supabase-helpers.test.ts`.
+  - **Kiểm tra tương thích (không đổi)**: `src/server/supabase-mappers.ts`, `src/components/ui/badge.tsx`, `src/core/card-variants.ts`, `src/core/text.ts`, `src/app/api/study/queue/route.ts`, `src/app/api/cards/route.ts`, `src/hooks/useLexiconApi.ts`.
+- **ID prefix mới**: `R1Q-*` *(tiếp nối `R1P-*`)*
+- **Phán quyết (Verdict)**: **`REQUEST_CHANGES`** *(0 P0 · 0 P1 · **1 P2** · **6 P3** trong phạm vi — theo `AGENTS.md` §7 phải sửa xong và chạy lại `npm run typecheck`, `npm test`, `npm run build` đều exit code `0` trước khi chuyển sang `reviewer-2`)*
+- **Thống kê phát hiện cần hành động**: **P0: 0** · **P1: 0** · **P2: 1** · **P3: 6** (Tổng: 7 mục cần hành động)
+- **Mục chủ đích giữ nguyên / hoãn / ngoài phạm vi**: 8 mục (`R1Q-08`..`R1Q-15`) — ghi rõ ở mục 3.
+
+### 1. Kết quả kiểm chứng
+
+| Kiểm tra | Trạng thái | Ghi chú thực tế |
+|----------|------------|-----------------|
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (exit 0)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`). |
+| `npm test` (`vitest run`) | **PASS (exit 0)** | **17/17 test files, 147/147 tests passed** (`1.12s`), gồm `tests/mcq.test.ts` (**7/7**), `REP-13`, `VAL-05`, `VAR-01..03`, `SUP-02`, `API-I03/I08/I09`. |
+| Artifact CSS build (`.next/static/chunks/0jjjc16edoer7.css`) | **PASS** *(không chạy lại `next build` bởi `reviewer-1`)* | Timestamp `12/28/2026 00:31:51`. Xác nhận có đầy đủ: `min-h-13`, `sm:grid-cols-6`, `sm:col-span-3`, `sm:col-span-2`, `bg-good-soft`, `bg-again-soft`, `hover:bg-accent-soft/40`, `bg-subtle/40`, `bg-surface/60`, `border-good/40`, `border-again/40`. |
+| Quét mẫu cấm trên toàn bộ 17 file | **PASS** | 0 kết quả cho `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `eval(`, `new Function`, `window.confirm`, `localStorage`, `sessionStorage`. |
+| Độ thuần & thuật toán `src/core/mcq.ts` | **PASS** *(lưu ý `R1Q-04`)* | Chỉ import `normalizeForCompare` (`./text`) và `type { Card }` (`./types`); 0 React/DOM/`next/*`/`node:sqlite`. Dùng `Map`/`Set` (chống prototype pollution). Loại trừ cả `candNormTerm === targetNormTerm` lẫn `candNormMeaning === targetNormMeaning`, khử trùng nhãn hiển thị, ưu tiên cùng bộ (`otherDeckMap.delete(candNormLabel)`), Fisher–Yates không thiên lệch trên bản sao mảng, `safeRandom` kẹp `[0, 1 - Number.EPSILON]`, gán ID mờ `opt-0..opt-3` sau khi xáo trộn. |
+| SQLite migration `src/server/db.ts` | **PASS** *(lưu ý `R1Q-06`)* | `PRAGMA foreign_keys = OFF` chạy **bên ngoài** `runInTransaction` (`:141`), `PRAGMA foreign_keys = ON` luôn khôi phục trong `finally` (`:201`). Đối chiếu **23/23 cột**, kiểu dữ liệu, `DEFAULT`, `CHECK`, `FOREIGN KEY (deck_id) REFERENCES decks(id) ON DELETE CASCADE` và **3/3 index** khớp `SCHEMA_SQL`. `CASE` xử lý `NULL` và chuỗi lạ về `'basic'`. `needsCardTypeRebuild` khớp đúng `CARD_TYPE_CHECK_SQL`. `REP-13` kiểm chứng giữ nguyên `review_logs`, `PRAGMA foreign_keys === 1`, `PRAGMA foreign_key_check === []`, từ chối `'mcq'`. |
+| Supabase migration `20261228000000_add_mcq_card_types.sql` | **PASS** | `Compare-Object` từng dòng với `20261227000000_add_speech_and_bulk_rpc.sql` (`bulk_cards_tx`) và `20261227020000_drop_definition_en.sql` (`create_card_with_variants_tx`): **chỉ** đổi đúng 1 dòng trong `bulk_cards_tx` (`5` loại) và 3 dòng trong `create_card_with_variants_tx` (`5` loại, `> 4` siblings). Không tái xuất hiện `definition_en`, không chạm `auto_play_audio`/`speech_rate`, giữ nguyên `pg_advisory_xact_lock`, `SECURITY INVOKER`, `set search_path = ''`, `revoke`/`grant`. Quét mọi `CHECK (...)` trong `supabase/migrations/*.sql`: không có constraint nào khác trên `public.cards` chứa `card_type`. |
+| Repository (`repository.ts`, `supabase-repository.ts`, `supabase-mappers.ts`) | **PASS** *(lưu ý `R1Q-04`)* | Cả 2 repo tái sử dụng `cards` đã nạp 1 lần → **0 truy vấn / round-trip thêm, 0 N+1**. Supabase `listAllRawCards(false)` lọc `.eq('user_id', userId)` + RLS. `supabase-mappers.ts` (`asCardType`, `mapPgCreateCardVariantsResult`) dùng `VALID_CARD_TYPES` (5 loại), lọc sạch `'mcq'` và `'__proto__'`. `GET /api/cards` (`:35`) dùng `VALID_CARD_TYPES`. |
+| Audio anti-spoiler (`mcq_vi_en`) trên cả 3 đường | **PASS** | Auto-play (`StudySession.tsx:478-480`), nút loa (`:1099`), và phím `A` (`:843-848`) đều chặn trên `mcq_vi_en` khi `!revealed`, cho phép trên `mcq_en_vi` khi `!revealed` và mọi view khi `revealed`. |
+| Tương tác `Space`/`Enter`, `aria-disabled`, `selectedOptionId`, `CardFormModal`, `CardBrowser`, WCAG AA | **PASS** *(lưu ý `R1Q-01`, `R1Q-02`, `R1Q-03`, `R1Q-05`, `R1Q-07`)* | `isInteractiveControl` (`:230-234`, `:860`) chặn double-trigger `Enter`/`Space` trên nút lựa chọn; `aria-disabled` + `tabIndex={-1}` + early-return trong `onClick` khi `revealed`. `CardFormModal` grid `grid-cols-1 sm:grid-cols-6` (`3+2`, ở `640px`: `180.6px`/ô hàng 1, `275px`/ô hàng 2), `isReversedPrompt` đúng cho `reverse`/`mcq_vi_en`, popover `pos` giữ nguyên. `Badge` `CardBrowser` có `aria-hidden="true"` trên icon. Tính độ tương phản WCAG AA trên cả Light/Dark: `ink/surface` (`16.91:1` L / `15.02:1` D), `ink/accent-soft@40%` (`16.03:1` L / `14.17:1` D), `muted/subtle` (`5.85:1` L / `5.61:1` D), `muted/subtle@40%` (`6.46:1` L / `6.10:1` D), `good/good-soft` (`6.81:1` L / `10.27:1` D), `again/again-soft` (`5.91:1` L / `8.30:1` D), `accent/accent-soft` (`10.04:1` L / `6.24:1` D), `hard/hard-soft` (`6.84:1` L / `9.59:1` D) — toàn bộ `≥ 5.61:1`. Thanh 4 tab `MODE_OPTIONS` ước tính `~262px ≤ 333px` ở `375px` và có `flex-wrap`. |
+
+### 2. Phát hiện CẦN HÀNH ĐỘNG (Actionable Findings)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (0)
+*Không phát hiện lỗi P1.*
+
+#### P2 — Minor (1)
+
+##### `R1Q-01` — `StudySession.tsx`: Giữ phím `1–4` (`e.repeat`) trên thẻ trắc nghiệm sẽ vừa chọn đáp án vừa tự động chấm SRS
+- **Vị trí**: `src/components/StudySession.tsx:850-876`.
+- **Mô tả & tác động**: Phím `1–4` nay dùng chung cho cả **chọn đáp án MCQ** (`!revealed`, `:850-858`) và **đánh giá SRS** (`revealed`, `:873-876`). Khi người học giữ phím `1`, `2`, `3` hoặc `4` hơi lâu trên màn trắc nghiệm, sự kiện `keydown` đầu (`e.repeat === false`) sẽ gọi `handleSelectMcqOption(opt)` và bật `revealed = true`; ngay sau đó sự kiện lặp phím từ hệ điều hành (`e.repeat === true`) rơi thẳng vào nhánh `:873-876` và gọi `handleRate(Number(key) as Rating)` — âm thầm lưu lượt ôn `Again`/`Hard`/`Good`/`Easy` ngoài ý muốn (trước đây phím lật `Space`/`Enter` tách biệt phím đánh giá `1–4` nên không xảy ra).
+- **Cách khắc phục đề xuất**: Chặn `e.repeat` trước nhánh chọn đáp án MCQ (`:850`), nhánh `Space`/`Enter` (`:859`) và nhánh đánh giá SRS (`:873`):
+  ```ts
+  if (e.repeat) return; // đặt ngay sau xử lý Esc / trước các nhánh 1-4, Space, Enter
+  ```
+  *(Hoặc đặt `if (e.repeat) return;` riêng bên trong các nhánh `!revealed && isMcqView(...)`, `!revealed && (key === ' ' || key === 'enter')`, và `revealed && (key === '1' || ...)` nếu vẫn muốn giữ khả năng giữ phím khác.)*
+
+#### P3 — Suggestion trong phạm vi (6)
+
+##### `R1Q-02` — `StudySession.tsx`: Gọi `Math.random()` trong `useMemo` làm impure render
+- **Vị trí**: `src/components/StudySession.tsx:355-381`.
+- **Mô tả**: `buildMcqOptions(...)` mặc định dùng `Math.random()`. Dù `StudySession` chỉ render câu hỏi phía client (không gây lệch SSR hydration) và dependencies ổn định, việc gọi `Math.random()` trong `useMemo` vi phạm tính thuần khi render của React 19 (Strict Mode double-invoke trong dev, và về mặt hợp đồng React không cam kết `useMemo` là cache ngữ nghĩa vĩnh viễn). Nếu `mcqOptions` bị tính lại sau khi người học chọn `opt-0..opt-3` (ID mờ gán sau xáo trộn), `selectedMcqOption.isCorrect` có thể bị đảo ngược.
+- **Cách khắc phục đề xuất**: Chuyển việc sinh `mcqOptions` sang `useEffect` lưu trong `useState<McqOption[]>` (hoặc cache theo tuple key trong `useRef` / truyền PRNG tất định được seed từ state/ref) để pha render hoàn toàn thuần khiết; reset ngay khi đổi `currentCardId`/`effectiveView`/`mcqPool`.
+
+##### `R1Q-03` — `CardFormModal.tsx`: Chuỗi mô tả `autoCreateMissingTypes` lặp từ `"và"` 3 lần với 4 loại thẻ anh em
+- **Vị trí**: `src/components/CardFormModal.tsx:627-631`.
+- **Mô tả**: `.join(' và ')` phù hợp khi chỉ có 2 thẻ anh em, nhưng với 4 thẻ anh em sẽ hiển thị: `"Tự tạo thêm Thẻ ngược và Nhập chính xác từ và Trắc nghiệm (Anh → Việt) và Trắc nghiệm (Việt → Anh) nếu thuật ngữ chưa có trong bộ thẻ."`
+- **Cách khắc phục đề xuất**: Đổi `.join(' và ')` thành `.join(', ')` (nhất quán với `src/core/card-variants.ts:44`).
+
+##### `R1Q-04` — `src/core/mcq.ts` + repositories: `MAX_MCQ_POOL_ENTRIES = 5_000` khi học Tất cả bộ thẻ có thể loại mất đáp án nhiễu cùng bộ của các bộ thẻ cũ
+- **Vị trí**: `src/core/mcq.ts:42-86`, `src/server/repository.ts:856`, `src/server/supabase-repository.ts:755`.
+- **Mô tả**: Cả hai repo đọc `listAllRawCards` theo thứ tự `created_at DESC, id ASC`. Khi học 1 bộ cụ thể (`deckId !== undefined`), `buildMcqPool` ưu tiên toàn bộ thẻ cùng bộ (gồm cả thẻ chưa đến hạn) trước khi chạm cap. Tuy nhiên, khi học **Tất cả bộ thẻ** (`deckId === undefined`) với thư viện `> 5.000` thẻ không tạm ẩn, `buildMcqPool(cards, undefined)` dừng ở 5.000 thẻ mới nhất — có thể cắt mất các bộ thẻ cũ hơn (kể cả thẻ cùng bộ với thẻ đang nằm trong `result.queue`), làm mất ưu tiên nhiễu cùng bộ.
+- **Cách khắc phục đề xuất**: Mở rộng tham số `preferredDeckIds?: string | ReadonlySet<string>` ở `buildMcqPool` và truyền `deckId ?? new Set(result.queue.map((c) => c.deckId))` từ `repository.ts:856` và `supabase-repository.ts:755`; bổ sung 1 test case `preferredDeckIds` vượt cap trong `tests/mcq.test.ts`.
+
+##### `R1Q-05` — `StudySession.tsx`: Fallback `catch (refreshErr)` sau khi sửa inline `term`/`meaningVi` giữ `mcqPool` cũ
+- **Vị trí**: `src/components/StudySession.tsx:599-626`.
+- **Mô tả**: Nếu người học sửa inline `term` hoặc `meaningVi` của thẻ `A` thành công (`PATCH` OK) nhưng `fetchStudyQueue` lỗi mạng ngay sau đó, `setQueueState` cập nhật `queue` nhưng giữ `prev.mcqPool` cũ vẫn chứa `(term, meaningVi)` trước khi sửa của thẻ `A`. Khi `mcqOptions` tính lại cho giá trị mới, cặp cũ không còn khớp `targetNormTerm`/`targetNormMeaning` nên có thể xuất hiện làm đáp án nhiễu sai ngay cạnh đáp án đúng mới!
+- **Cách khắc phục đề xuất**: Trong `catch (refreshErr)`, nếu có `prevCard`, cập nhật `prev.mcqPool` cục bộ (chỉ loại bỏ bản ghi cũ trùng `(deckId, normalizeForCompare(term), normalizeForCompare(meaningVi))` nếu không có thẻ nào khác trong `prev.queue` trùng cặp đó, và thêm entry mới của `updated` nếu `!updated.suspended`).
+
+##### `R1Q-06` — `src/server/db.ts`: Đặt `PRAGMA foreign_key_check` trước `COMMIT` thay vì sau
+- **Vị trí**: `src/server/db.ts:196-199`.
+- **Mô tả**: `PRAGMA foreign_key_check` hiện chạy **sau** khi `runInTransaction` đã `COMMIT`. Với DB legacy vốn bị lỗi khóa ngoại, bảng đã bị ghi đè xuống đĩa trước khi lỗi được ném (dù `finally` vẫn bật lại `PRAGMA foreign_keys = ON` và `openLexiconDatabase` đóng handle).
+- **Cách khắc phục đề xuất**: Chuyển khối `const fkIssues = db.prepare('PRAGMA foreign_key_check').all(); if (fkIssues.length > 0) throw ...;` vào ngay cuối callback trong `runInTransaction(db, () => { ... })` để SQLite tự `ROLLBACK` trọn vẹn khi có lỗi.
+
+##### `R1Q-07` — `CardBrowser.tsx`: `<SelectTrigger className="h-8 w-44 text-xs">` dễ cắt chữ với nhãn `"Trắc nghiệm (Anh → Việt)"`
+- **Vị trí**: `src/components/CardBrowser.tsx:517`.
+- **Mô tả**: `w-44` (`176px`) trước đây vừa cho `"Nhập chính xác từ"` (17 ký tự). Hai nhãn mới dài 24 ký tự nên phần chữ hiển thị khả dụng (`~132px` sau padding và chevron) có thể bị cắt ellipsis trên trigger thanh thao tác hàng loạt (các mục trong menu xổ xuống vẫn hiển thị đủ).
+- **Cách khắc phục đề xuất**: Mở rộng `w-44` lên `w-56` (`224px` — cộng `gap-1.5` + nút `Đổi loại` ≈ `302px`, vẫn gọn 1 hàng trong khung `375px`) hoặc hiển thị `shortLabelVi` trên trigger.
+
+### 3. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN / NGOÀI PHẠM VI
+
+| Mã ID | Lý do không sửa / hoãn | Nguồn quyết định |
+|-------|------------------------|------------------|
+| `R1Q-08` (`src/core/excel.ts`, `src/components/ImportWizard.tsx`, `scripts/generate-*-xlsx.mjs`, `public/*.xlsx` giữ 8 cột & `cardType: 'basic'` khi import mới; `src/core/seed.ts` giữ thẻ mẫu `'basic'`) | Ngoài phạm vi tính năng Trắc nghiệm; chiến lược `update` khi import vẫn bảo toàn `cardType` hiện có. | `docs/PLAN.md` §1 (`:2669-2671`) |
+| `R1Q-09` (`StudyMode`, `SettingsModal.tsx` và cột DB `default_study_mode` không thêm `'mcq'`) | Chủ đích giữ gọn schema DB và cấu hình mặc định hiện hữu. | `docs/PLAN.md` §1 (`:2672`) |
+| `R1Q-10` (`src/core/srs.ts` giữ nguyên `buildStudyQueue()`; `src/app/api/study/queue/route.ts` & `src/hooks/useLexiconApi.ts` giữ nguyên chữ ký; chuỗi `'mcq'` trơn tiếp tục bị từ chối ở validation/API/DB/mappers) | Giữ sạch động cơ SRS khỏi logic đáp án nhiễu, tương thích ngược API và giữ nguyên toàn bộ negative test `'mcq'`. | `docs/PLAN.md` §1 (`:2673-2675`) |
+| `R1Q-11` (`supabase/migrations/20261228000000_add_mcq_card_types.sql:14` dùng `like '%card_type%'` trên `public.cards` và chưa thực thi trực tiếp trên Postgres sống) | Đã quét toàn bộ migration xác nhận `public.cards` không có `CHECK` nào khác chứa `card_type` và khối `do $$` chạy lại an toàn (idempotent); môi trường CLI của `reviewer-1` không có instance Postgres sống. | Quét `supabase/migrations/*.sql` & giới hạn môi trường CLI |
+| `R1Q-12` (`src/server/db.ts:136-138` nhận diện bảng cần rebuild bằng `cardsMeta.sql.includes("'mcq_en_vi'")` / `"'mcq_vi_en'"`) | Nhất quán với mẫu `settingsMeta.sql.toLowerCase().includes('cloze')` sẵn có tại dòng `208`; mọi bảng tạo/nâng cấp đều dùng chung `CARD_TYPE_CHECK_SQL`. | `docs/PLAN.md` §3.4 & pattern `src/server/db.ts:208` |
+| `R1Q-13` (Kiểm chứng `UI-MANUAL` trên trình duyệt thực `375px`/`1440px`, Sáng/Tối, IME, screen reader & chạy lại `npm run build` từ `coder`) | Dự án không cài jsdom/Testing Library theo `AGENTS.md` §1; `reviewer-1` đã kiểm chứng CSS bundle build sẵn `0jjjc16edoer7.css`, tỷ lệ tương phản WCAG AA, `tsc --noEmit` (`exit 0`) và `vitest run` (`147/147`). `coder` bắt buộc chạy lại `typecheck`/`test`/`build` exit code `0` sau khi sửa trước khi sang `reviewer-2`. | `AGENTS.md` §1, §7 & giới hạn môi trường CLI |
+| `R1Q-14` (`StudySession.tsx:1197`: khi `mcqOptions.length === 1` nút duy nhất chiếm nửa trái `sm:grid-cols-2`; `mcq_en_vi` không tự phát lại âm thanh khi lộ đáp án) | Chỉ mang tính thẩm mỹ nhẹ; không phát lại trên `mcq_en_vi` sau khi lộ đáp án tránh lặp âm thanh gây khó chịu. | `docs/PLAN.md` §4.2 & YAGNI |
+| `R1Q-15` (Các mục `R1P-01`..`R1P-04` trong `CardFormModal.tsx` từ đợt 2026-12-28 trước đó) | Thuộc phần popover `Từ loại` ngoài phạm vi diff của đợt Trắc nghiệm; không trộn sửa vào task này. | Phạm vi task từ caller |

@@ -7,6 +7,8 @@ import {
   Eye,
   EyeOff,
   Keyboard,
+  ListChecks,
+  ListTodo,
   Pencil,
   Plus,
   RotateCcw,
@@ -508,13 +510,16 @@ export function CardBrowser({
             Bỏ chọn
           </Button>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 max-w-full items-center gap-1.5">
             <Select
               value={bulkCardType}
               onValueChange={(v) => setBulkCardType(v as CardType)}
               disabled={bulkBusy}
             >
-              <SelectTrigger className="h-8 w-44 text-xs" aria-label="Chọn loại thẻ hàng loạt">
+              <SelectTrigger
+                className="h-8 w-56 min-w-0 max-w-full text-xs"
+                aria-label="Chọn loại thẻ hàng loạt"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -529,6 +534,7 @@ export function CardBrowser({
               type="button"
               variant="outline"
               size="sm"
+              className="shrink-0"
               disabled={bulkBusy}
               onClick={() =>
                 void executeBulkAction({
@@ -712,6 +718,16 @@ export function CardBrowser({
                           <Badge variant="easy" className="px-1.5 py-0 text-[10px]">
                             <Keyboard className="h-3 w-3" aria-hidden="true" />
                             <span>{CARD_TYPE_SHORT_LABEL.get('typed')}</span>
+                          </Badge>
+                        ) : card.cardType === 'mcq_en_vi' ? (
+                          <Badge variant="default" className="px-1.5 py-0 text-[10px]">
+                            <ListChecks className="h-3 w-3" aria-hidden="true" />
+                            <span>{CARD_TYPE_SHORT_LABEL.get('mcq_en_vi')}</span>
+                          </Badge>
+                        ) : card.cardType === 'mcq_vi_en' ? (
+                          <Badge variant="hard" className="px-1.5 py-0 text-[10px]">
+                            <ListTodo className="h-3 w-3" aria-hidden="true" />
+                            <span>{CARD_TYPE_SHORT_LABEL.get('mcq_vi_en')}</span>
                           </Badge>
                         ) : null}
                       </div>

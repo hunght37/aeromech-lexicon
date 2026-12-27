@@ -1,7 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Check, ChevronDown, CreditCard, Keyboard } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronDown,
+  CreditCard,
+  Keyboard,
+  ListChecks,
+  ListTodo,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -26,7 +34,8 @@ import { getSiblingCardTypes } from '@/core/card-variants';
 import { POS_OPTIONS, parsePosSelection, togglePosToken, type PosCode } from '@/core/pos';
 import { splitTagsInput } from '@/core/text';
 import type { Card, CardContentInput, CardType, DeckWithStats } from '@/core/types';
-import { CARD_TYPE_META, MAX_CELL_LENGTH } from '@/core/types';
+import { CARD_TYPE_META, CARD_TYPE_ORDER, MAX_CELL_LENGTH } from '@/core/types';
+import { VALID_CARD_TYPES } from '@/core/validation';
 import { cn } from '@/lib/utils';
 
 const POS_INPUT_IDS: Record<PosCode, string> = {
@@ -59,6 +68,8 @@ const CARD_TYPE_ICONS: Record<CardType, React.ComponentType<{ className?: string
   basic: CreditCard,
   reverse: ArrowLeftRight,
   typed: Keyboard,
+  mcq_en_vi: ListChecks,
+  mcq_vi_en: ListTodo,
 };
 
 type CardFormErrorField = 'deck' | 'term' | 'meaningVi';
@@ -259,7 +270,7 @@ export function CardFormModal({
       setError('Vui lòng chọn bộ thẻ đích.');
       return;
     }
-    if (cardType === 'reverse') {
+    if (cardType === 'reverse' || cardType === 'mcq_vi_en') {
       if (!cleanMeaning) {
         setErrorField('meaningVi');
         setError('Vui lòng nhập tiếng Việt.');
@@ -313,12 +324,12 @@ export function CardFormModal({
     }
   }
 
-  const isReverse = cardType === 'reverse';
+  const isReversedPrompt = cardType === 'reverse' || cardType === 'mcq_vi_en';
   const selectedPosCodes = parsePosSelection(pos);
 
   const englishField = (
     <div key="card-term" className="space-y-1.5">
-      <Label htmlFor="card-term">{isReverse ? 'Tiếng Anh' : 'Tiếng Anh *'}</Label>
+      <Label htmlFor="card-term">{isReversedPrompt ? 'Tiếng Anh' : 'Tiếng Anh *'}</Label>
       <Input
         id="card-term"
         value={term}
@@ -354,7 +365,7 @@ export function CardFormModal({
 
   const vietnameseField = (
     <div key="card-meaning-vi" className="space-y-1.5">
-      <Label htmlFor="card-meaning-vi">{isReverse ? 'Tiếng Việt *' : 'Tiếng Việt'}</Label>
+      <Label htmlFor="card-meaning-vi">{isReversedPrompt ? 'Tiếng Việt *' : 'Tiếng Việt'}</Label>
       <Input
         id="card-meaning-vi"
         value={meaningVi}
@@ -566,23 +577,28 @@ export function CardFormModal({
               <RadioGroup
                 value={cardType}
                 onValueChange={(value) => {
-                  if (value === 'basic' || value === 'reverse' || value === 'typed') {
-                    setCardType(value);
+                  if (VALID_CARD_TYPES.has(value)) {
+                    setCardType(value as CardType);
                   }
                 }}
                 aria-labelledby="card-type-label"
-                className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+                className="grid grid-cols-1 gap-2 sm:grid-cols-6"
               >
                 {CARD_TYPE_META.map((opt) => {
                   const Icon = CARD_TYPE_ICONS[opt.value];
                   const active = cardType === opt.value;
                   const optionId = `card-type-${opt.value}`;
+                  const colSpanClass =
+                    opt.value === 'mcq_en_vi' || opt.value === 'mcq_vi_en'
+                      ? 'sm:col-span-3'
+                      : 'sm:col-span-2';
                   return (
                     <label
                       key={opt.value}
                       htmlFor={optionId}
                       className={cn(
                         'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition-colors cursor-pointer',
+                        colSpanClass,
                         active
                           ? 'border-accent bg-accent-soft text-accent font-medium'
                           : 'border-line bg-surface text-ink hover:border-accent/40 hover:bg-subtle/50',
@@ -606,12 +622,12 @@ export function CardFormModal({
                     htmlFor="card-auto-create-variants"
                     className="block cursor-pointer text-sm font-medium text-ink"
                   >
-                    Tự động tạo 2 loại thẻ còn lại chưa có
+                    {`Tự động tạo ${CARD_TYPE_ORDER.length - 1} loại thẻ còn lại chưa có`}
                   </label>
                   <p id="card-auto-create-variants-desc" className="text-xs text-muted">
                     {`Tự tạo thêm ${getSiblingCardTypes(cardType)
                       .map((t) => CARD_TYPE_LABEL_MAP.get(t) ?? t)
-                      .join(' và ')} nếu thuật ngữ chưa có trong bộ thẻ.`}
+                      .join(', ')} nếu thuật ngữ chưa có trong bộ thẻ.`}
                   </p>
                 </div>
                 <Switch
@@ -624,7 +640,7 @@ export function CardFormModal({
               </div>
             ) : null}
 
-            {isReverse
+            {isReversedPrompt
               ? [vietnameseField, englishField, ipaField, posField]
               : [englishField, vietnameseField, ipaField, posField]}
 

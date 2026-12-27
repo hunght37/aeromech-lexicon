@@ -1493,3 +1493,132 @@ Round 1 ghi nhận `0` phát hiện cần hành động (`APPROVE`) và `12` m�
 ---
 
 **Phán quyết cuối cùng (Round 2 — `R2P-*`):** `REQUEST_CHANGES`
+
+
+## Đợt Review Bổ Sung — 2026-12-28 (Trắc nghiệm / Multiple Choice Card Types)
+
+- **Ngày thực hiện**: 2026-12-28 (kiểm chứng đối kháng độc lập qua `graphify`, `git diff`, đọc toàn bộ `src/core/mcq.ts`, `supabase/migrations/20261228000000_add_mcq_card_types.sql`, `tests/mcq.test.ts`, các đoạn sửa/liên quan trong `StudySession.tsx`, `CardFormModal.tsx`, `CardBrowser.tsx`, `db.ts`, `repository.ts`, `supabase-repository.ts`, `types.ts`, `validation.ts`, `card-variants.ts`, `text.ts`, `dialog.tsx`, `button.tsx`, `select.tsx`, `radio-group.tsx`, `badge.tsx`, `globals.css`, `src/app/api/study/queue/route.ts`, `tests/repository.test.ts` (`REP-13`), `tests/card-variants.test.ts`, `tests/api-integration.test.ts`, `tests/supabase-helpers.test.ts`, `tests/validation.test.ts`, đối chiếu migration `20261227000000` & `20261227020000`, bundle CSS `.next/static/chunks/0jjjc16edoer7.css`, và `docs/REVIEW_ROUND_1.md` mục `R1Q-*`).
+- **Phạm vi**: Đủ **16 file** của tính năng Trắc nghiệm (`3` file tạo mới + `13` file chỉnh sửa) và kiểm chứng độc lập toàn bộ 7 bản vá Round 1 (`R1Q-01`..`R1Q-07`).
+- **ID prefix mới**: `R2Q-*` *(tiếp nối `R2P-*`)*.
+- **Phán quyết (Verdict)**: **`REQUEST_CHANGES`** *(0 P0 · 0 P1 · 0 P2 · **5 P3** trong phạm vi — cả 7 bản vá Round 1 về cốt lõi đều đã hoạt động đúng; phát hiện **5 điểm P3 nhỏ cần hành động** gọn trong `StudySession.tsx` và `CardBrowser.tsx`. Theo `AGENTS.md` §7, sửa xong và kiểm chứng lại `npm run typecheck`, `npm test`, `npm run build` đều exit code `0` trước khi chuyển sang `security-auditor`.)*
+- **Thống kê phát hiện cần hành động**: **P0: 0** · **P1: 0** · **P2: 0** · **P3: 5** (Tổng: 5 mục cần hành động).
+- **Mục chủ đích giữ nguyên / hoãn / ngoài phạm vi**: 14 mục (`R1Q-08`..`R1Q-15` kế thừa từ Round 1 + `R2Q-06`..`R2Q-11` ghi nhận độc lập ở Round 2).
+
+> Chỉ nối thêm mục này vào cuối `docs/REVIEW_ROUND_2.md` (giữ nguyên toàn bộ lịch sử trước đó); không chỉnh sửa bất kỳ tệp nào trong `src/`, `tests/`, `supabase/`, hay các tài liệu khác.
+
+### 1. Kết quả kiểm chứng đối kháng độc lập (Windows PowerShell 5.1)
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| `git status` & phạm vi file | **PASS** | Đúng 16 file mã nguồn/test/migration (+ `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`); 0 file ngoài phạm vi. |
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (`TYPECHECK_EXIT=0`)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`), 0 dead code / unused imports. |
+| `npm test` (`vitest run`) | **PASS (`TEST_EXIT=0`)** | **17/17 test files, 147/147 tests passed** (`1.12s`), gồm `tests/mcq.test.ts` (**7/7**), `REP-13`, `VAL-05`, `VAR-01..03`, `SUP-02`, `API-I03/I08/I09`. |
+| Bundle CSS Tailwind v4 | **PASS** *(không chạy lại `next build`)* | `.next/static/chunks/0jjjc16edoer7.css` (`48,206` bytes, `12/28/2026 12:36:29 AM`, mới hơn toàn bộ file nguồn sửa lúc `12:36:17 AM`). Kiểm tra chuỗi chính xác `CSS_MISSING: []` (đủ `min-h-13`, `sm:grid-cols-6`, `sm:col-span-3`, `sm:col-span-2`, `bg-good-soft`, `bg-again-soft`, `border-good/40`, `border-again/40`, `border-good/35`, `border-again/35`, `border-accent/50`, `bg-accent-soft/40`, `bg-subtle/40`, `bg-surface/60`, `w-56`, `max-w-full`, `grid-cols-1`, `sm:grid-cols-2`, `sr-only`, `break-words`, `focus-visible:outline-2/offset-2/ring`, `border-hard/25`, `bg-hard-soft`, `text-hard`). |
+| Mã hóa UTF-8, NFC, mẫu cấm & duplicate IDs | **PASS** | Toàn bộ 11 file mã nguồn/migration/test chính: `bom=false`, `nfc=true`, `fffd=false`, `0` hit mẫu cấm (`any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `eval(`, `new Function`, `window.confirm`, `localStorage`, `sessionStorage`). Kiểm tra ID tĩnh: `CardFormModal.tsx` (`17` ID, `DUPS: []`, `MISSING_FOR: []`, `MISSING_ARIA_REF: []`), `StudySession.tsx`/`CardBrowser.tsx` (`0` static ID, `0` trùng lặp). |
+| `src/core/mcq.ts` & tích hợp API/repo | **PASS** *(lưu ý `R2Q-09`)* | Thuần TypeScript (chỉ import `normalizeForCompare` và `type { Card }`), không mutate mảng đầu vào, dùng `Map`/`Set` (chống prototype pollution), `safeRandom` kẹp `[0, 1 - Number.EPSILON]`, Fisher–Yates sau đó mới gán `opt-0..opt-3`, xử lý đúng `preferredDeckIds` (`Set` rỗng → `null`, vượt `maxEntries` → thoát sớm ở vòng lặp 1), loại trừ đồng thời `candNormTerm === targetNormTerm` lẫn `candNormMeaning === targetNormMeaning`, ưu tiên cùng bộ (`otherDeckMap.delete`). `src/app/api/study/queue/route.ts` trả thẳng `mcqPool` không cắt bỏ; SQLite & Supabase đều không phát sinh truy vấn/round-trip thêm. |
+| `supabase/migrations/20261228000000_add_mcq_card_types.sql` | **PASS** *(lưu ý `R1Q-11`)* | `Compare-Object` từng dòng xác nhận: `bulk_cards_tx` chỉ đổi đúng 1 dòng (`5` loại), `create_card_with_variants_tx` chỉ đổi đúng 3 dòng (`5` loại, `> 4` siblings). Không tái xuất hiện `definition_en`; `array_ndims`/`array_length` chặn `NULL`, mảng rỗng, 2D và `> 500`; `SECURITY INVOKER`, `set search_path = ''`, `pg_advisory_xact_lock`, `revoke`/`grant` khớp chữ ký hàm; `public.cards` không có `CHECK` nào khác chứa `card_type` trên toàn bộ `supabase/migrations/*.sql`; chạy lại idempotent. |
+| Audio anti-spoiler (`mcq_vi_en`) & phím số | **PASS** *(lưu ý `R2Q-04`, `R2Q-05`)* | Cả 3 đường: auto-play (`StudySession.tsx:497-500`), nút loa (`:1167`), phím `A` (`:908-913`) đều chặn `mcq_vi_en` khi `!revealed` và cho phép khi `revealed` hoặc trên `mcq_en_vi`. Phím tắt lựa chọn đánh số `1/2/3/4` (không dùng `A/B/C/D`), không nhầm với phím `A` phát âm. Gợi ý phím tắt trước/sau khi lật (`:1681`, `:1713`) phản ánh đúng ngữ cảnh. |
+| Responsive `375px` → `1440px` & bọc chữ tiếng Việt | **PASS** *(lưu ý `R2Q-03`)* | • **`StudySession.tsx` 4 tab `MODE_OPTIONS` ở `375px`**: `<main>` có `px-4` (`343px` khả dụng); 4 tab `px-2 text-[11px] whitespace-nowrap` + chrome ≈ `~276px <= 343px` (1 hàng gọn gàng, có `max-w-full flex-wrap`); nút `Hoàn tác` xuống hàng kế tiếp sạch sẽ.<br>• **Ô đáp án MCQ**: `min-h-13 py-3 leading-snug break-words min-w-0 flex-1` — không cắt dấu tiếng Việt xếp tầng (`ế`, `ể`, `ệ`, `ổ`, `ữ`, `ậ`), tự giãn chiều cao theo nội dung.<br>• **`CardFormModal.tsx` grid `sm:grid-cols-6` (`3+2`)**: ở `375px` xếp 5 dòng (`293px` ruột, đủ 1 dòng cho `"Trắc nghiệm (Anh → Việt)"`); ở `640px` hàng 1 rộng `180.67px`/ô (tự xuống dòng đều chiều cao), hàng 2 rộng `275px`/ô (`~203px` chữ, vừa 1 dòng, lấp kín 6/6 cột); ở `768px`/`1440px` (`max-w-2xl`) rộng rãi (`202px` / `307px`). Radix `RadioGroup` hỗ trợ đầy đủ phím mũi tên xoay vòng.<br>• **`CardBrowser.tsx` badge `TN A→V` / `TN V→A`**: `whitespace-nowrap`, `flex-wrap`, gọn (`~56px`) trong cột `min-w-[180px]`. |
+| Reduced Motion & `AGENTS.md` | **PASS** | `globals.css:169-185` giảm chuyển động toàn cục; `MotionConfig reducedMotion="user"`; không dùng emoji, mọi icon trang trí có `aria-hidden="true"`, không vi phạm ranh giới `src/core/`. |
+
+### 2. Lens A — Xác minh 7 bản vá Round 1 (`R1Q-01`..`R1Q-07`)
+
+| Mã ID | Mức độ | Trạng thái | Bằng chứng độc lập & lần vết |
+|-------|--------|------------|-------------------------------|
+| `R1Q-01` | P2 | **VERIFIED FIXED** *(mở rộng thêm `R2Q-04`)* | `StudySession.tsx:916` (`1–4` pre-reveal), `:927` (`Space`/`Enter`), `:942` (`1–4` post-reveal) đều có `if (e.repeat) return;`. Giữ phím `1–4` không còn tự chấm SRS sau khi chọn đáp án. Phần `A`/`H`/`Z`/`Ctrl+Z` chưa có `e.repeat` được tách ghi nhận ở **`R2Q-04`**. |
+| `R1Q-02` | P3 | **VERIFIED FIXED** *(lưu ý `R2Q-01`)* | `buildMcqOptions()` đã rời khỏi `useMemo` sang `useEffect` (`StudySession.tsx:370-398`) lưu trong `mcqState` (render thuần khiết React 19). Chuyển `basic` → `Trắc nghiệm` → `Đảo chiều` → `Trắc nghiệm` đặt `mcqKey = null` rồi gọi `setMcqState(null)` nên lần quay lại xáo trộn sạch. Undo gọi `resetCardTransientState()` trước khi `mcqPool` mới tạo phương án mới. Không tìm thấy luồng hiện tại nào đổi `mcqPool` mà không xóa `selectedOptionId`; tuy nhiên rủi ro tiềm ẩn khi decouple `selectedOptionId` & khung trống 1 frame được ghi nhận ở **`R2Q-01`**. |
+| `R1Q-03` | P3 | **VERIFIED FIXED** | `CardFormModal.tsx:630` đổi `.join(' và ')` → `.join(', ')` (khớp `card-variants.ts:44`). Kiểm chứng hình học `sm:grid-cols-6` (`3+2`) ở `375px`/`640px`/`768px`/`1440px` không cắt chữ hay trống ô. |
+| `R1Q-04` | P3 | **VERIFIED FIXED** | `src/core/mcq.ts:42-93` hỗ trợ `preferredDeckIds?: string \| ReadonlySet<string>`; `new Set()` (`size === 0`) quy về `null` (chạy nhánh `else` an toàn); tập ưu tiên `> maxEntries` trả sớm trong vòng 1 đúng cap. `repository.ts:856` và `supabase-repository.ts:755` đều truyền `deckId ?? new Set(result.queue.map((c) => c.deckId))`. Đã có test trong `MCQ-07`. |
+| `R1Q-05` | P3 | **VERIFIED FIXED** *(mở rộng thêm `R2Q-02`)* | `StudySession.tsx:623-669` xử lý an toàn khi `prev.mcqPool` là `undefined`, kiểm tra `deckId` độc lập khi trùng `term` khác bộ, xóa entry cũ (nếu không còn thẻ khác trùng trong `prev.queue`) và thêm entry mới NFC-trimmed nếu `!updated.suspended`. Giới hạn thẻ trùng ngoài `prev.queue` ghi ở `R2Q-06`; 3 nhánh cập nhật cục bộ khác còn thiếu ghi ở **`R2Q-02`**. |
+| `R1Q-06` | P3 | **VERIFIED FIXED** | `src/server/db.ts:141` tắt `PRAGMA foreign_keys = OFF` ngoài transaction; `:195-198` chạy `PRAGMA foreign_key_check` **bên trong** `runInTransaction` trước `COMMIT` (tự `ROLLBACK` nếu có lỗi FK); `:201` khôi phục `PRAGMA foreign_keys = ON` trong `finally`. `cards_new` khớp 23/23 cột & 3/3 index với `SCHEMA_SQL`. (Xem thêm `R2Q-07` về phạm vi test `REP-13`.) |
+| `R1Q-07` | P3 | **VERIFIED FIXED** *(còn khe hẹp `R2Q-03`)* | `CardBrowser.tsx:519` mở rộng `w-44` → `w-56 max-w-full`, đủ chỗ cho `"Trắc nghiệm (Anh → Việt)"`. Ở `375px` thanh cuộn `0px`, `224 + 6 + ~72 ≈ 302px <= 313px`. Khe hẹp khi có thanh cuộn cổ điển `17px` trên Windows (`296px < 302px`) ghi ở **`R2Q-03`**. |
+
+### 3. Bảng kiểm chứng độ tương phản WCAG 2.1 (`src/app/globals.css`, Sáng & Tối)
+
+| Cặp màu / Thành phần | Light | Dark | Ngưỡng | Trạng thái |
+|----------------------|------:|-----:|--------|------------|
+| Ô lựa chọn mặc định — `ink` / `surface` | `16.91:1` | `15.02:1` | AA `>= 4.5:1` | **PASS** |
+| Ô lựa chọn hover — `ink` / `accent-soft@40%` | `16.03:1` | `14.20:1` | AA `>= 4.5:1` | **PASS** |
+| Ô không chọn sau lật — `muted` / `subtle@40%` | `6.45:1` | `6.12:1` | AA `>= 4.5:1` | **PASS** |
+| Phím `<kbd>` mặc định (`muted`/`subtle`) & không chọn (`muted`/`surface@60%`) | `5.85:1` / `6.73:1` | `5.61:1` / `6.28:1` | AA `>= 4.5:1` | **PASS** |
+| Ô đúng & banner đúng — `good` / `good-soft` (`<kbd>`: `good`/`surface`) | `6.81:1` (`7.13:1`) | `10.27:1` (`11.72:1`) | AA `>= 4.5:1` | **PASS** |
+| Ô sai & banner sai — `again` / `again-soft` (`<kbd>`: `again`/`surface`) | `5.91:1` (`6.47:1`) | `8.30:1` (`8.67:1`) | AA `>= 4.5:1` | **PASS** |
+| Viền ô đúng (`border-good`/`good-soft`) & ô sai (`border-again`/`again-soft`) | `6.81:1` / `5.91:1` | `10.27:1` / `8.30:1` | SC 1.4.11 `>= 3:1` | **PASS** |
+| Focus ring (`outline-ring`) trên `surface` / `accent-soft@40%` / `good-soft` | `11.50 / 10.90 / 10.99:1` | `7.30 / 6.90 / 6.39:1` | SC 1.4.11 `>= 3:1` | **PASS** |
+| Badge `TN A→V` (`accent`/`accent-soft`) & `TN V→A` (`hard`/`hard-soft`) | `10.04:1` / `6.84:1` | `6.24:1` / `9.59:1` | AA `>= 4.5:1` | **PASS** |
+| Tab `MODE_OPTIONS` active (`ink`/`surface`) & inactive (`muted`/`subtle`) | `16.91:1` / `5.85:1` | `15.02:1` / `5.61:1` | AA `>= 4.5:1` | **PASS** |
+| CardForm thẻ loại thẻ active (`accent`/`accent-soft`), inactive (`ink`/`surface`), hover (`ink`/`subtle@50%`) | `10.04 / 16.91 / 15.66:1` | `6.24 / 15.02 / 14.02:1` | AA `>= 4.5:1` | **PASS** |
+| CardForm viền radio chưa chọn (`muted`/`surface`) & đã chọn (`accent`/`accent-soft`) | `6.89:1` / `10.04:1` | `6.42:1` / `6.24:1` | SC 1.4.11 `>= 3:1` | **PASS** |
+| Viền trang trí `border-line`, `border-accent/50` hover, `<kbd>` border `good/40` / `again/40` | `1.32–2.76:1` | `1.26–3.02:1` | Trang trí | Info (`R2Q-08`) |
+
+### 4. Phát hiện CẦN HÀNH ĐỘNG (Actionable Findings — sửa & kiểm chứng trước `security-auditor`)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (0)
+*Không phát hiện lỗi P1.*
+
+#### P2 — Minor (0)
+*Không phát hiện lỗi P2.*
+
+#### P3 — Actionable trong phạm vi (5)
+
+##### `R2Q-01` — `StudySession.tsx`: `mcqState` tách rời `selectedOptionId` (rủi ro tiềm ẩn đảo `isCorrect`) và khung lựa chọn rỗng `0px` trong 1 frame đầu
+- **Vị trí**: `src/components/StudySession.tsx:370-401`, `:419-425`, `:1263-1325`.
+- **Mô tả**:
+  1. `useEffect` (`:370-398`) phụ thuộc tham chiếu `mcqPool` và xáo trộn lại `opt-0..opt-3` bất kể trạng thái `revealed`, trong khi effect reset `selectedOptionId` (`:419-425`) chỉ phụ thuộc `[currentCardId, effectiveView]`. Hiện chưa có nhánh UI nào đổi `mcqPool` mà không reset `selectedOptionId`, nhưng nếu sau này có bất kỳ làm mới nền hoặc chỉnh sửa thẻ khác khi người học đã chọn `opt-2`, `mcqState` sẽ xáo trộn lại và đảo ngược `selectedMcqOption.isCorrect`.
+  2. Mỗi khi đổi thẻ, bấm `Trắc nghiệm`, hoặc bấm `Again` trên hàng đợi 1 thẻ, `mcqReady` tạm thời là `false` trong 1 render frame (`mcqOptions = []`), làm lưới lựa chọn co về `0px` rồi bật mở lại ngay frame sau (giật bố cục nhẹ nút **Hiện đáp án**).
+- **Cách khắc phục đề xuất**: Gộp `selectedOptionId` vào chung `mcqState` (hoặc reset `setSelectedOptionId(null)` mỗi khi effect `:370-398` sinh lại phương án khi `!revealed`, và giữ nguyên `options` cũ nếu `revealed === true`); đồng thời đặt `min-h-[7.25rem]` (hoặc placeholder giữ chỗ khi `!mcqReady`) cho vùng `<div role="group">` (`:1263`) để tránh nhảy dọc trong frame chuyển tiếp.
+
+##### `R2Q-02` — `StudySession.tsx`: 3 nhánh cập nhật cục bộ `queueState` bỏ sót `prev.mcqPool`
+- **Vị trí**: `src/components/StudySession.tsx:561-576`, `:696-708`, `:759`.
+- **Mô tả**: Bản vá `R1Q-05` đã cập nhật `prev.mcqPool` cho nhánh fallback `termOrMeaningChanged` (`:623-669`), nhưng còn sót 3 nhánh cùng tệp:
+  1. `handleSaveEditedCard` khi `removedFromQueue === true` (tạm ẩn hoặc chuyển bộ ở chế độ 1 bộ) và `fetchStudyQueue` lỗi (`:561-576`) → gọi `removeCardFromQueueState` nhưng **chưa loại bỏ** thẻ vừa tạm ẩn khỏi `prev.mcqPool`.
+  2. `handleSuspendCurrentCard` khi `suspendedOk === true` và `fetchStudyQueue` lỗi (`:759`) → tương tự, thẻ vừa tạm ẩn vẫn nằm lại trong `prev.mcqPool` và có thể hiện làm đáp án nhiễu cho thẻ kế tiếp.
+  3. `handleSaveEditedCard` khi `isAllDecks === true`, đổi `deckId` nhưng **không đổi** `term`/`meaningVi` (`:696-708`) → `prev.queue` mang `deckId` mới nhưng `prev.mcqPool` vẫn giữ `deckId` cũ (sai lệch ưu tiên nhiễu cùng bộ cho tới lần `fetchStudyQueue` sau).
+- **Cách khắc phục đề xuất**: Tách một helper nhỏ `patchMcqPool(prevPool, prevQueue, prevCard, nextCard)` dùng chung logic `:623-669` và gọi trong cả 3 nhánh trên (xóa entry khi `nextCard.suspended` hoặc đổi `deckId`, thêm entry mới khi `!nextCard.suspended`).
+
+##### `R2Q-03` — `CardBrowser.tsx`: Hàng thao tác hàng loạt `Đổi loại` tràn nhẹ `~6px` ở `375px` khi có thanh cuộn cổ điển `17px`
+- **Vị trí**: `src/components/CardBrowser.tsx:513`, `:519`, `:530-544`.
+- **Mô tả & bằng chứng hình học**: Với thanh cuộn `0px`, bề rộng ruột thanh thao tác hàng loạt ở `375px` là `375 - 32 (<main> px-4) - 30 (px-3.5 + border) = 313px`, đủ chứa `w-56` (`224px`) + `gap-1.5` (`6px`) + `Đổi loại` (`~72px`) = `~302px`. Tuy nhiên trên Windows với thanh cuộn cổ điển `17px` (`clientWidth = 358px`), ruột thanh chỉ còn **`296px < 302px`**. Do wrapper `<div className="flex items-center gap-1.5">` (`:513`) thiếu `min-w-0 max-w-full`, thuộc tính `max-w-full` trên `SelectTrigger` (`:519`) bị kẹp theo chính wrapper (`302px`) thay vì thanh cha (`296px`), gây tràn ngang `~6px` (và mạnh hơn dưới `364px` hoặc khi phóng to chữ).
+- **Cách khắc phục đề xuất**: Đổi dòng `:513` thành `<div className="flex min-w-0 max-w-full items-center gap-1.5">`, thêm `min-w-0` vào `SelectTrigger` (`:519`), và thêm `shrink-0` vào nút `Đổi loại` (`:530`).
+
+##### `R2Q-04` — `StudySession.tsx`: Phím `A`, `H`, `Z` / `Ctrl+Z` / `Cmd+Z` còn thiếu chặn `e.repeat`
+- **Vị trí**: `src/components/StudySession.tsx:872`, `:883`, `:890`, `:902`, `:908`.
+- **Mô tả**: Ba nhánh `1–4` pre-reveal (`:916`), `Space`/`Enter` (`:927`) và `1–4` post-reveal (`:942`) đã chặn `e.repeat` sạch (`R1Q-01`). Tuy nhiên (tồn tại từ trước nhưng liên quan trực tiếp đến kiểm toán `e.repeat` trên mọi đường phím tắt học tập): giữ `A` (`:908`) lặp `speech.speak()` liên tục (ngắt âm / spam toast nếu không hỗ trợ); giữ `H` (`:902`) bung toàn bộ các mức gợi ý tức thì; giữ `Z` / `Ctrl+Z` (`:872`, `:883`, `:890`) có thể hoàn tác nối tiếp nhiều thẻ liên tục khi SQLite cục bộ phản hồi nhanh.
+- **Cách khắc phục đề xuất**: Thêm `if (e.repeat) return;` ngay trong nhánh `Ctrl/Cmd+Z` (`:872`), `Z` (`:883`, `:890`), `H` (`:902`) và `A` (`:908`) — giữ nguyên hoàn toàn hành vi nhấn đơn và không ảnh hưởng `Esc`.
+
+##### `R2Q-05` — `StudySession.tsx`: Banner `aria-live="polite"` khi chọn sai MCQ chưa công bố đáp án đúng cho trình đọc màn hình
+- **Vị trí**: `src/components/StudySession.tsx:1514-1524`.
+- **Mô tả**: Khi người học chọn sai một phương án trắc nghiệm, banner `role="status" aria-live="polite"` chỉ đọc `"Chưa chính xác"`. Người dùng trình đọc màn hình phải di chuyển tiêu điểm tìm nút mang `(Đáp án đúng)` hoặc xuống khối đáp án bên dưới mới biết kết quả đúng.
+- **Cách khắc phục đề xuất**: Bổ sung chuỗi `sr-only` ngay bên trong banner chọn sai tại `:1521`:
+  ```tsx
+  <span>Chưa chính xác</span>
+  <span className="sr-only">
+    {' '}— Đáp án đúng: {effectiveView === 'mcq_en_vi' ? currentCard.meaningVi : currentCard.term}
+  </span>
+  ```
+
+### 5. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN / NGOÀI PHẠM VI
+
+| Mã ID | Lý do không sửa / hoãn | Nguồn quyết định |
+|-------|------------------------|------------------|
+| `R1Q-08` (`excel.ts`, `ImportWizard.tsx`, `scripts/generate-*-xlsx.mjs`, `public/*.xlsx`, `seed.ts` giữ 8 cột & `cardType: 'basic'` khi nhập mới) | Ngoài phạm vi đợt Trắc nghiệm; chiến lược `update` vẫn bảo toàn `cardType` hiện có. | `docs/PLAN.md` §1 (`:2669-2671`) |
+| `R1Q-09` (`StudyMode`, `SettingsModal.tsx`, cột `default_study_mode` không thêm `'mcq'`) | Chủ đích giữ gọn schema DB và cấu hình mặc định hiện hữu. | `docs/PLAN.md` §1 (`:2672`) |
+| `R1Q-10` (`buildStudyQueue()`, `GET /api/study/queue`, `useLexiconApi.ts` giữ nguyên chữ ký; chuỗi `'mcq'` trơn tiếp tục bị từ chối) | Giữ sạch động cơ SRS và tương thích ngược API + negative test `'mcq'`. | `docs/PLAN.md` §1 (`:2673-2675`) |
+| `R1Q-11` (`supabase/migrations/20261228000000_add_mcq_card_types.sql:14` dùng `like '%card_type%'` & chưa chạy trên Postgres sống trong CLI) | Đã quét toàn bộ migration xác nhận `public.cards` không có `CHECK` khác chứa `card_type` và `Compare-Object` khớp 100% logic cũ; môi trường CLI không có Postgres sống. | Quét `supabase/migrations/*.sql` & giới hạn CLI |
+| `R1Q-12` (`src/server/db.ts:136-138` nhận diện bảng cần rebuild bằng `.includes("'mcq_en_vi'")` / `"'mcq_vi_en'"`) | Nhất quán với pattern `settingsMeta.sql.toLowerCase().includes('cloze')` sẵn có tại dòng `208`. | `docs/PLAN.md` §3.4 & pattern `src/server/db.ts:208` |
+| `R1Q-13` (Kiểm chứng trình duyệt thực `375px`–`1440px`, Sáng/Tối, IME, screen reader & chạy lại `npm run build` từ `coder`) | Dự án không cài jsdom/Testing Library theo `AGENTS.md` §1; `reviewer-2` đã kiểm chứng CSS bundle `.next/static/chunks/0jjjc16edoer7.css`, contrast WCAG, `tsc --noEmit` (`exit 0`) và `vitest run` (`147/147`). `coder` chạy lại `typecheck`/`test`/`build` sau khi sửa `R2Q-01..05`. | `AGENTS.md` §1, §7 & giới hạn CLI |
+| `R1Q-14` (`mcqOptions.length === 1` chiếm nửa trái `sm:grid-cols-2`; `mcq_en_vi` không tự phát lại âm thanh sau khi lộ đáp án) | Chỉ là thẩm mỹ nhẹ; không phát lặp trên `mcq_en_vi` tránh khó chịu khi ôn nhanh. | `docs/PLAN.md` §4.2 & YAGNI |
+| `R1Q-15` (Các mục `R1P-*` / `R2P-*` của popover `Từ loại` trong `CardFormModal.tsx`) | Ngoài phạm vi diff của đợt Trắc nghiệm. | Phạm vi task từ caller |
+| `R2Q-06` *(mới ghi nhận)* — `R1Q-05` fallback (`StudySession.tsx:627-634`): `oldStillInQueue` chỉ quét `prev.queue` nên khi xóa/sửa thẻ có thẻ trùng `(deckId, term, meaningVi)` **chưa đến hạn** ngoài queue thì tạm thời rụng 1 đáp án nhiễu hợp lệ cho tới lần `fetchStudyQueue` kế tiếp | Fail-closed an toàn (không bao giờ tạo đáp án nhiễu sai/trùng) và client không giữ toàn bộ danh sách thẻ ngoài queue. | Giới hạn dữ liệu client & YAGNI |
+| `R2Q-07` *(mới ghi nhận)* — `REP-13` (`tests/repository.test.ts:734-875`) chỉ kiểm thử luồng chuẩn của migration 3→5 loại, chưa có test tiêm lỗi vi phạm khóa ngoại để xác nhận nhánh `ROLLBACK` | Vị trí `PRAGMA foreign_key_check` trước `COMMIT` đã được xác minh trực tiếp tại `src/server/db.ts:195-198`; bổ sung test lỗi là tùy chọn ngoài phạm vi bug. | Kiểm tra mã nguồn & YAGNI |
+| `R2Q-08` *(mới ghi nhận)* — Viền trang trí mảnh `border-line` (`1.26–1.32:1`), hover `border-accent/50` (`2.76–2.88:1`), `<kbd>` border `good/40` & `again/40` (`1.95–3.02:1`) | Thuộc hệ viền trang trí Editorial Scholarly Studio; chữ (`5.61–16.91:1`), viền kết quả (`5.91–11.72:1`) và focus ring (`6.39–11.50:1`) đều vượt chuẩn WCAG AA / SC 1.4.11. | Hệ thiết kế hiện hữu & `R2O-07` / `R2P-07` |
+| `R2Q-09` *(mới ghi nhận)* — `src/core/mcq.ts:62` ghép khóa dedupe bằng `\u001f` (va chạm lý thuyết nếu chuỗi chứa ký tự điều khiển ASCII `0x1F`) | Rủi ro cực thấp với dữ liệu từ vựng học thuật; không gây lỗi bảo mật hay treo ứng dụng. | YAGNI / minimal diff |
+| `R2Q-10` *(mới ghi nhận)* — `StudySession.tsx:992` `role="tablist"` chưa gắn `aria-controls`/`role="tabpanel"`; banner `role="status"` (`:1501`) mount có điều kiện theo đúng mẫu typed banner (`:1456`, `:1471`); chiều cao modal tạo mới `CardFormModal` trên `1440×900` (`~832px > 810px`) cuộn êm trong `scrollContainerRef` | Hành vi sẵn có của layout/a11y chung (`role="tablist"` và typed banner nằm ngoài diff MCQ); modal tạo mới cuộn tự nhiên bên trong `max-h-[calc(90vh-2px)] overflow-y-auto`. | Phạm vi diff & mẫu UI hiện hữu |
+| `R2Q-11` *(mới ghi nhận)* — `StudySession.tsx:1275`: nút đáp án khi `!revealed && busy === true` vẫn giữ `tabIndex` và chưa giảm độ đậm thị giác dù `aria-disabled={true}` chặn click | `busy` chỉ diễn ra rất ngắn trong lúc lưu sửa/tạm ẩn; tránh nhấp nháy opacity gây rối mắt. | YAGNI / minimal diff |
+
+---
+
+**Phán quyết cuối cùng (Round 2 — `R2Q-*`):** `REQUEST_CHANGES`

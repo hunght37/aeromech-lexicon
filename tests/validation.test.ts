@@ -96,7 +96,7 @@ describe('validation & prototype pollution guards', () => {
     expect(def.ok).toBe(true);
     if (def.ok) expect(def.value.cardType).toBe('basic');
 
-    for (const ct of ['basic', 'reverse', 'typed'] as const) {
+    for (const ct of ['basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'] as const) {
       const ok = validateCardCreate({
         deckId: 'd1',
         cardType: ct,

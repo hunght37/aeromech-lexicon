@@ -296,33 +296,45 @@ describe('Supabase config & mapper helpers', () => {
       updated_at: '1700000000000',
     });
 
-    // (1) 3 created cards with snake_case bigint strings
-    const three = mapPgCreateCardVariantsResult({
+    // (1) 5 created cards with snake_case bigint strings
+    const five = mapPgCreateCardVariantsResult({
       card: makeRow('c1', 'basic'),
-      createdCards: [makeRow('c1', 'basic'), makeRow('c2', 'reverse'), makeRow('c3', 'typed')],
+      createdCards: [
+        makeRow('c1', 'basic'),
+        makeRow('c2', 'reverse'),
+        makeRow('c3', 'typed'),
+        makeRow('c4', 'mcq_en_vi'),
+        makeRow('c5', 'mcq_vi_en'),
+      ],
       skippedTypes: [],
     });
-    expect(three.card.id).toBe('c1');
-    expect(three.card.srs.dueAt).toBe(1_700_000_000_000);
-    expect(three.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse', 'typed']);
-    expect(three.skippedTypes).toEqual([]);
+    expect(five.card.id).toBe('c1');
+    expect(five.card.srs.dueAt).toBe(1_700_000_000_000);
+    expect(five.createdCards.map((c) => c.cardType)).toEqual([
+      'basic',
+      'reverse',
+      'typed',
+      'mcq_en_vi',
+      'mcq_vi_en',
+    ]);
+    expect(five.skippedTypes).toEqual([]);
 
-    // (2) 2 created cards + 1 skippedType
+    // (2) 2 created cards + skippedTypes including MCQ
     const two = mapPgCreateCardVariantsResult({
       card: makeRow('c1', 'basic'),
       createdCards: [makeRow('c1', 'basic'), makeRow('c3', 'typed')],
-      skippedTypes: ['reverse'],
+      skippedTypes: ['reverse', 'mcq_en_vi', 'mcq_vi_en'],
     });
     expect(two.createdCards.map((c) => c.cardType)).toEqual(['basic', 'typed']);
-    expect(two.skippedTypes).toEqual(['reverse']);
+    expect(two.skippedTypes).toEqual(['reverse', 'mcq_en_vi', 'mcq_vi_en']);
 
-    // (3) Filters unknown values in skippedTypes
+    // (3) Filters unknown values in skippedTypes (bare 'mcq' still dropped)
     const filtered = mapPgCreateCardVariantsResult({
       card: makeRow('c1', 'basic'),
       createdCards: [makeRow('c1', 'basic')],
-      skippedTypes: ['reverse', 'mcq', 42, null, '__proto__', 'typed'],
+      skippedTypes: ['reverse', 'mcq', 42, null, '__proto__', 'mcq_en_vi', 'typed', 'mcq_vi_en'],
     });
-    expect(filtered.skippedTypes).toEqual(['reverse', 'typed']);
+    expect(filtered.skippedTypes).toEqual(['reverse', 'mcq_en_vi', 'typed', 'mcq_vi_en']);
 
     // (3b) Fallback when createdCards is omitted, empty, or contains malformed entries
     const omittedCreated = mapPgCreateCardVariantsResult({

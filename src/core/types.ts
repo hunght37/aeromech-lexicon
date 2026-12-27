@@ -1,5 +1,7 @@
+import type { McqPoolEntry } from './mcq';
+
 export type CardState = 'new' | 'learning' | 'review' | 'relearning';
-export type CardType = 'basic' | 'reverse' | 'typed';
+export type CardType = 'basic' | 'reverse' | 'typed' | 'mcq_en_vi' | 'mcq_vi_en';
 export type Rating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
 export type StudyMode = 'standard' | 'reverse';
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -203,6 +205,7 @@ export interface StudyQueueResult {
   limitReachedNew: boolean;
   limitReachedReview: boolean;
   daily: DailyProgress;
+  mcqPool?: McqPoolEntry[];
 }
 
 export interface BootstrapSnapshot {
@@ -323,7 +326,13 @@ export const DEFAULT_SETTINGS: StudySettings = {
   speechRate: 1,
 };
 
-export const CARD_TYPE_ORDER = ['basic', 'reverse', 'typed'] as const satisfies readonly CardType[];
+export const CARD_TYPE_ORDER = [
+  'basic',
+  'reverse',
+  'typed',
+  'mcq_en_vi',
+  'mcq_vi_en',
+] as const satisfies readonly CardType[];
 
 export interface CreateCardResult {
   card: Card;
@@ -339,6 +348,8 @@ export const CARD_TYPE_META: ReadonlyArray<{
   { value: 'basic', labelVi: 'Thẻ bình thường', shortLabelVi: 'Thường' },
   { value: 'reverse', labelVi: 'Thẻ ngược', shortLabelVi: 'Ngược' },
   { value: 'typed', labelVi: 'Nhập chính xác từ', shortLabelVi: 'Gõ từ' },
+  { value: 'mcq_en_vi', labelVi: 'Trắc nghiệm (Anh → Việt)', shortLabelVi: 'TN A→V' },
+  { value: 'mcq_vi_en', labelVi: 'Trắc nghiệm (Việt → Anh)', shortLabelVi: 'TN V→A' },
 ];
 
 export const CARD_FIELD_META: ReadonlyArray<CardFieldMeta> = [
