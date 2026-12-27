@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkTypedAnswer } from '@/core/typed-answer';
+import { buildTypedHint, checkTypedAnswer } from '@/core/typed-answer';
 
 describe('checkTypedAnswer', () => {
   it('TYPED-01: accepts exact match and collapses surrounding/repeated whitespace', () => {
@@ -221,5 +221,126 @@ describe('checkTypedAnswer', () => {
       { text: 'x', status: 'wrong' },
       { text: 'y', status: 'missing' },
     ]);
+  });
+
+  it('TYPED-11: buildTypedHint never exposes the full answer on empty or very short terms', () => {
+    expect(buildTypedHint('', 1)).toEqual({
+      level: 1,
+      maxLevel: 1,
+      hintText: '',
+      revealedCount: 0,
+      totalMaskables: 0,
+      canRevealMore: false,
+    });
+    expect(buildTypedHint('   ', 3).hintText).toBe('');
+
+    const single = buildTypedHint('α', 1);
+    expect(single).toEqual({
+      level: 1,
+      maxLevel: 1,
+      hintText: '_',
+      revealedCount: 0,
+      totalMaskables: 1,
+      canRevealMore: false,
+    });
+
+    const two = buildTypedHint('Re', 1);
+    expect(two).toEqual({
+      level: 1,
+      maxLevel: 1,
+      hintText: 'R_',
+      revealedCount: 1,
+      totalMaskables: 2,
+      canRevealMore: false,
+    });
+
+    const three = buildTypedHint('yaw', 2);
+    expect(three).toEqual({
+      level: 1,
+      maxLevel: 1,
+      hintText: 'y__',
+      revealedCount: 1,
+      totalMaskables: 3,
+      canRevealMore: false,
+    });
+
+    const fourL1 = buildTypedHint('lift', 1);
+    expect(fourL1).toEqual({
+      level: 1,
+      maxLevel: 2,
+      hintText: 'l___',
+      revealedCount: 1,
+      totalMaskables: 4,
+      canRevealMore: true,
+    });
+    const fourL2 = buildTypedHint('lift', 2);
+    expect(fourL2).toEqual({
+      level: 2,
+      maxLevel: 2,
+      hintText: 'li__',
+      revealedCount: 2,
+      totalMaskables: 4,
+      canRevealMore: false,
+    });
+  });
+
+  it('TYPED-12: buildTypedHint prioritizes word starts after space, hyphen, slash but not apostrophe', () => {
+    expect(buildTypedHint('lift force', 1).hintText).toBe('l___ _____');
+    expect(buildTypedHint('lift force', 2).hintText).toBe('l___ f____');
+    expect(buildTypedHint('lift force', 3).hintText).toBe('li__ f____');
+
+    const bernoulli = buildTypedHint("Bernoulli's principle", 2);
+    expect(bernoulli.hintText).toBe("B________'_ p________");
+    expect(bernoulli.revealedCount).toBe(2);
+
+    const hyphenated = buildTypedHint('skin-friction drag', 3);
+    expect(hyphenated.hintText).toBe('s___-f_______ d___');
+    expect(hyphenated.revealedCount).toBe(3);
+
+    const slashed = buildTypedHint('lift/drag', 2);
+    expect(slashed.hintText).toBe('l___/d___');
+  });
+
+  it('TYPED-13: buildTypedHint keeps combining physics accents, Vietnamese NFC, invisible chars, and ZWJ emojis intact', () => {
+    const vDot = buildTypedHint('v\u0307 x', 1);
+    expect(vDot.totalMaskables).toBe(2);
+    expect(vDot.hintText).toBe('v\u0307 _');
+
+    const vn = buildTypedHint('lực nâng', 2);
+    expect(vn.hintText).toBe('l__ n___');
+    expect(vn.totalMaskables).toBe(7);
+
+    const hidden = buildTypedHint('  laminar\u200B  flow  ', 2);
+    expect(hidden.hintText).toBe('l______ f___');
+    expect(hidden.totalMaskables).toBe(11);
+
+    const splitAcute = buildTypedHint('e\u200B\u0301 x', 1);
+    expect(splitAcute.totalMaskables).toBe(2);
+    expect(splitAcute.hintText).toBe('é _');
+
+    const emoji = buildTypedHint('👨‍🚀 x', 1);
+    expect(emoji.hintText).toBe('👨‍🚀 _');
+    expect(emoji.totalMaskables).toBe(1);
+    expect(emoji.revealedCount).toBe(0);
+  });
+
+  it('TYPED-14: buildTypedHint safely clamps invalid, fractional, negative, and oversized level values', () => {
+    for (const rawLevel of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const res = buildTypedHint('aerodynamic', rawLevel);
+      expect(res.level).toBe(1);
+      expect(res.maxLevel).toBe(3);
+      expect(res.revealedCount).toBe(1);
+      expect(res.revealedCount).toBeLessThan(res.totalMaskables);
+    }
+
+    const frac = buildTypedHint('aerodynamic', 2.8);
+    expect(frac.level).toBe(2);
+    expect(frac.revealedCount).toBe(2);
+
+    const huge = buildTypedHint('aerodynamic', 99);
+    expect(huge.level).toBe(3);
+    expect(huge.revealedCount).toBe(3);
+    expect(huge.canRevealMore).toBe(false);
+    expect(huge.revealedCount).toBeLessThan(huge.totalMaskables);
   });
 });

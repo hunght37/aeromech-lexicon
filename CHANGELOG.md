@@ -21,6 +21,11 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
   - Thêm `src/core/typed-answer.ts` chấm điểm và diff theo grapheme cluster (`Intl.Segmenter`), chuẩn hóa Unicode `NFC`, phân biệt hoa/thường (`isExact`, `caseDiffers`), giữ nghiêm dấu tiếng Việt/Hy Lạp/dấu câu, giới hạn ma trận DP `MAX_DP_CELLS = 40_000`, kèm `tests/typed-answer.test.ts` (8 test).
   - Mở rộng schema & migration tương thích ngược cho cả SQLite (`src/server/db.ts`, `src/server/repository.ts`) và Supabase Postgres (`supabase/migrations/20261224172000_add_card_type.sql`, `src/server/supabase-mappers.ts`, `src/server/supabase-repository.ts`); giữ nguyên 12 cột Excel hiện có (nhập mới mặc định `'basic'`, `update` bảo toàn `cardType`).
   - Giao diện tạo thẻ đơn & học theo thẻ: nhóm Radix `RadioGroup` trong `src/components/CardFormModal.tsx`, nút **Thêm thẻ** và `+` trên từng bộ thẻ (`src/components/DeckDashboard.tsx`, `src/components/LexiconApp.tsx`), nhãn loại thẻ trong `src/components/CardBrowser.tsx`, và chế độ học mặc định **Theo thẻ** (kèm nhập gõ từ, tự focus, ký hiệu `␣`, `maxLength={MAX_CELL_LENGTH}`, ẩn phát âm/phím `A` khi chưa lật) trong `src/components/StudySession.tsx`.
+- **Giai đoạn 2A — Ôn tất cả, thao tác trong lúc học, gợi ý Gõ từ & thống kê (`2026-12-27`)** ([chi tiết](./changes/2026-12-27-giai-doan-2a-on-tat-ca-va-thong-ke.md)):
+  - **Ôn tất cả bộ thẻ**: thêm nút **Ôn tất cả** ở bàn học để ôn gộp thẻ đến hạn trên mọi bộ thẻ kèm nhãn bộ thẻ gốc và hoàn tác xuyên bộ thẻ theo hạn mức ngày chung.
+  - **Sửa & tạm ẩn ngay trong phiên học**: bấm nút **Sửa** (hoặc phím `E`) để chỉnh nội dung/chuyển bộ thẻ và nút **Tạm ẩn** để ẩn thẻ ngay khi đang học mà vẫn giữ nguyên tiến độ phiên và trạng thái hoàn tác.
+  - **Gợi ý chế độ Gõ từ**: thêm nút **Gợi ý** (hoặc phím `H`) mở dần tối đa 3 ký tự an toàn Unicode/tiếng Việt mà không bao giờ lộ toàn bộ đáp án.
+  - **Bảng phân tích ôn tập**: bổ sung biểu đồ SVG thuần hiển thị dự báo lượt ôn 14 ngày tới, tỷ lệ nhớ 30 ngày và phân bố 5 nhóm thẻ kèm số thẻ khó nhớ (hỗ trợ bàn phím và giao diện sáng/tối).
 
 ### Changed (Cải tiến & Quy trình)
 

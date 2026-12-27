@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { MAX_JSON_BODY_BYTES } from '@/core/types';
+import { ALL_DECKS_ID, MAX_JSON_BODY_BYTES } from '@/core/types';
 import { validateUndoRequest } from '@/core/validation';
 import { apiError, assertSameOrigin, readOptionalJsonBody, toErrorResponse } from '@/server/http';
 import { getActiveRepository } from '@/server/repo';
@@ -19,7 +19,13 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   try {
     const repo = await getActiveRepository();
-    const result = await repo.undoLastReview(validated.value, Date.now());
+    const undoOptions =
+      validated.value.deckId === ALL_DECKS_ID
+        ? validated.value.logId !== undefined
+          ? { logId: validated.value.logId }
+          : {}
+        : validated.value;
+    const result = await repo.undoLastReview(undoOptions, Date.now());
     if (!result) return apiError(404, 'Không còn lượt ôn nào để hoàn tác.');
     return NextResponse.json(result);
   } catch (err) {

@@ -151,12 +151,46 @@ export interface HeatmapDay {
   isFuture: boolean;
 }
 
+export interface DueForecastDay {
+  dayKey: string;
+  offsetDays: number;
+  dueCount: number;
+  isToday: boolean;
+}
+
+export interface RatingBreakdown {
+  windowDays: number;
+  again: number;
+  hard: number;
+  good: number;
+  easy: number;
+  total: number;
+  accuracyPct: number | null;
+}
+
+export interface CardDistribution {
+  total: number;
+  newCount: number;
+  learningCount: number;
+  reviewCount: number;
+  masteredCount: number;
+  suspendedCount: number;
+  leechCount: number;
+}
+
+export interface StudyInsightsData {
+  forecast14d: DueForecastDay[];
+  rating30d: RatingBreakdown;
+  distribution: CardDistribution;
+}
+
 export interface StatsSummary {
   daily: DailyProgress;
   streak: number;
   heatmap: HeatmapDay[];
   totalCards: number;
   totalDue: number;
+  insights?: StudyInsightsData;
 }
 
 export interface StudyQueueResult {
@@ -248,6 +282,7 @@ export interface CardFilters {
 }
 
 export const SCHEMA_VERSION = 1 as const;
+export const ALL_DECKS_ID = 'all' as const;
 export const LEECH_THRESHOLD = 8;
 export const THEME_COOKIE_NAME = 'lexicon_theme';
 export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;

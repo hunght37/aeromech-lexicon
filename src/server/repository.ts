@@ -9,7 +9,13 @@ import {
 } from '@/core/excel';
 import { createSeedState } from '@/core/seed';
 import { applyReview, buildStudyQueue, createInitialSrsState } from '@/core/srs';
-import { buildHeatmapSeries, computeDailyProgress, computeDeckStats, computeStreak } from '@/core/stats';
+import {
+  buildHeatmapSeries,
+  computeDailyProgress,
+  computeDeckStats,
+  computeStreak,
+  computeStudyInsights,
+} from '@/core/stats';
 import type {
   AppState,
   BootstrapSnapshot,
@@ -391,6 +397,7 @@ export function createLexiconRepository(
       heatmap: buildHeatmapSeries(logs, now, 12),
       totalCards: allCards.length,
       totalDue,
+      insights: computeStudyInsights(allCards, logs, now),
     };
   }
 

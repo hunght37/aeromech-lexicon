@@ -10,6 +10,9 @@ import {
   Clock,
   Eye,
   Keyboard,
+  Lightbulb,
+  PauseCircle,
+  Pencil,
   RotateCcw,
   Volume2,
   VolumeX,
@@ -20,13 +23,20 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
+import { CardFormModal } from '@/components/CardFormModal';
 import { MathText } from '@/components/MathText';
 import { splitListField } from '@/core/text';
 import { isLeech, previewIntervals } from '@/core/srs';
-import { checkTypedAnswer, type TypedAnswerResult, type TypedDiffStatus } from '@/core/typed-answer';
-import { CARD_TYPE_META, MAX_CELL_LENGTH } from '@/core/types';
+import {
+  buildTypedHint,
+  checkTypedAnswer,
+  type TypedAnswerResult,
+  type TypedDiffStatus,
+} from '@/core/typed-answer';
+import { ALL_DECKS_ID, CARD_TYPE_META, MAX_CELL_LENGTH } from '@/core/types';
 import type {
   Card,
+  CardContentInput,
   CardType,
   DeckWithStats,
   PronunciationAccent,
@@ -40,6 +50,7 @@ import { cn } from '@/lib/utils';
 
 interface StudySessionProps {
   deck: DeckWithStats;
+  allDecks: readonly DeckWithStats[];
   defaultMode: StudyMode;
   accent: PronunciationAccent;
   fetchStudyQueue: (
@@ -54,12 +65,44 @@ interface StudySessionProps {
     logId?: string;
     deckId?: string;
   }) => Promise<{ restoredCard: Card; undoneLogId: string; latestUndo: UndoSummary | null }>;
+  updateCard: (
+    id: string,
+    patch: Partial<CardContentInput> & { deckId?: string; suspended?: boolean },
+  ) => Promise<Card>;
   onExit: () => void;
   onToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
 type StudyOverride = 'card' | 'reverse' | 'typed';
 type EffectiveView = 'standard' | 'reverse' | 'typed';
+type StudyQueueState = StudyQueueResult & { latestUndo: UndoSummary | null };
+
+function removeCardFromQueueState(prev: StudyQueueState, cardId: string): StudyQueueState {
+  const removed = prev.queue.find((item) => item.id === cardId);
+  if (!removed) return prev;
+  const nextQueue = prev.queue.filter((item) => item.id !== cardId);
+  switch (removed.srs.state) {
+    case 'new':
+      return {
+        ...prev,
+        queue: nextQueue,
+        newAvailableCount: Math.max(0, prev.newAvailableCount - 1),
+      };
+    case 'learning':
+    case 'relearning':
+      return {
+        ...prev,
+        queue: nextQueue,
+        learningDueCount: Math.max(0, prev.learningDueCount - 1),
+      };
+    case 'review':
+      return {
+        ...prev,
+        queue: nextQueue,
+        reviewDueCount: Math.max(0, prev.reviewDueCount - 1),
+      };
+  }
+}
 
 const MODE_OPTIONS: ReadonlyArray<{ id: StudyOverride; label: string }> = [
   { id: 'card', label: 'Theo thẻ' },
@@ -173,25 +216,34 @@ function formatWaitLabel(dueAt: number, now: number): string {
 
 export function StudySession({
   deck,
+  allDecks,
   defaultMode,
   accent,
   fetchStudyQueue,
   submitReview,
   undoLastReview,
+  updateCard,
   onExit,
   onToast,
 }: StudySessionProps): React.JSX.Element {
+  const isAllDecks = deck.id === ALL_DECKS_ID;
+  const queueDeckParam = isAllDecks ? undefined : deck.id;
+  const deckNameById = useMemo(
+    () => new Map<string, string>(allDecks.map((d) => [d.id, d.name])),
+    [allDecks],
+  );
+
   const [override, setOverride] = useState<StudyOverride>(() =>
     defaultMode === 'standard' ? 'card' : defaultMode,
   );
-  const [queueState, setQueueState] = useState<
-    (StudyQueueResult & { latestUndo: UndoSummary | null }) | null
-  >(null);
+  const [queueState, setQueueState] = useState<StudyQueueState | null>(null);
   const [loading, setLoading] = useState(true);
   const [revealed, setRevealed] = useState(false);
   const [typedInput, setTypedInput] = useState('');
   const [typedResult, setTypedResult] = useState<TypedAnswerResult | null>(null);
   const [typedHint, setTypedHint] = useState('');
+  const [hintLevel, setHintLevel] = useState(0);
+  const [editingCard, setEditingCard] = useState<Card | null>(null);
   const [busy, setBusy] = useState(false);
   const [sessionReviewedCount, setSessionReviewedCount] = useState(0);
   const [includeFuture, setIncludeFuture] = useState(false);
@@ -199,6 +251,7 @@ export function StudySession({
   const typedInputRef = useRef<HTMLInputElement | null>(null);
   const modeTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const skipTypedAutofocusRef = useRef(false);
+  const editInFlightRef = useRef(false);
   const speech = useSpeech(accent);
 
   const resetCardTransientState = useCallback(() => {
@@ -206,13 +259,14 @@ export function StudySession({
     setTypedInput('');
     setTypedResult(null);
     setTypedHint('');
+    setHintLevel(0);
   }, []);
 
   const loadQueue = useCallback(
     async (early: boolean = false) => {
       setLoading(true);
       try {
-        const result = await fetchStudyQueue(deck.id, early);
+        const result = await fetchStudyQueue(queueDeckParam, early);
         setQueueState(result);
         setNowTick(Date.now());
         resetCardTransientState();
@@ -222,7 +276,7 @@ export function StudySession({
         setLoading(false);
       }
     },
-    [deck.id, fetchStudyQueue, onToast, resetCardTransientState],
+    [queueDeckParam, fetchStudyQueue, onToast, resetCardTransientState],
   );
 
   useEffect(() => {
@@ -254,10 +308,22 @@ export function StudySession({
 
   const currentCardId = currentCard?.id ?? null;
 
+  const hintPreview = useMemo(() => {
+    if (!currentCard || effectiveView !== 'typed') return null;
+    return buildTypedHint(currentCard.term, Math.max(1, hintLevel));
+  }, [currentCard, effectiveView, hintLevel]);
+
+  const activeHint = hintLevel > 0 ? hintPreview : null;
+  const canRequestHint =
+    hintPreview !== null &&
+    hintPreview.totalMaskables > 0 &&
+    (hintLevel === 0 || hintPreview.canRevealMore);
+
   useEffect(() => {
     setTypedInput('');
     setTypedResult(null);
     setTypedHint('');
+    setHintLevel(0);
   }, [currentCardId, effectiveView]);
 
   useEffect(() => {
@@ -313,6 +379,165 @@ export function StudySession({
     }
   }, [currentCard, speech, accent, onToast]);
 
+  const handleRequestHint = useCallback(() => {
+    if (!currentCard || effectiveView !== 'typed' || revealed || !hintPreview) return;
+    if (hintPreview.totalMaskables === 0) return;
+    setHintLevel((prev) => {
+      if (prev === 0) return 1;
+      if (prev >= hintPreview.maxLevel) return prev;
+      return prev + 1;
+    });
+  }, [currentCard, effectiveView, revealed, hintPreview]);
+
+  const handleSaveEditedCard = useCallback(
+    async (
+      payload: CardContentInput & { deckId: string; suspended?: boolean },
+      editingId: string | null,
+    ): Promise<void> => {
+      if (!editingId) return;
+      if (busy || editInFlightRef.current) {
+        throw new Error('Đang xử lý thao tác khác, vui lòng thử lại.');
+      }
+      const prevCard =
+        editingCard && editingCard.id === editingId
+          ? editingCard
+          : queueState?.queue.find((item) => item.id === editingId) ?? null;
+
+      editInFlightRef.current = true;
+      setBusy(true);
+      try {
+        const updated = await updateCard(editingId, payload);
+        const removedFromQueue = updated.suspended || (!isAllDecks && updated.deckId !== deck.id);
+
+        if (removedFromQueue) {
+          try {
+            const refreshed = await fetchStudyQueue(queueDeckParam, includeFuture);
+            setQueueState(refreshed);
+            setNowTick(Date.now());
+            resetCardTransientState();
+          } catch (refreshErr) {
+            setQueueState((prev) => {
+              if (!prev) return prev;
+              const movedOutOfDeck = !isAllDecks && updated.deckId !== deck.id;
+              const nextLatestUndo =
+                prev.latestUndo && prev.latestUndo.cardId === updated.id
+                  ? movedOutOfDeck
+                    ? null
+                    : { ...prev.latestUndo, term: updated.term, deckId: updated.deckId }
+                  : prev.latestUndo;
+              const nextState = removeCardFromQueueState(prev, updated.id);
+              return {
+                ...nextState,
+                latestUndo: nextLatestUndo,
+              };
+            });
+            resetCardTransientState();
+            onToast(
+              refreshErr instanceof Error
+                ? `Đã lưu thẻ nhưng không thể làm mới hàng đợi: ${refreshErr.message}`
+                : 'Đã lưu thẻ nhưng không thể làm mới hàng đợi.',
+              'error',
+            );
+            return;
+          }
+          onToast(
+            updated.suspended
+              ? `Đã lưu và tạm ẩn "${updated.term}".`
+              : `Đã chuyển "${updated.term}" sang bộ thẻ khác.`,
+            'info',
+          );
+          return;
+        }
+
+        setQueueState((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            queue: prev.queue.map((item) => (item.id === updated.id ? updated : item)),
+            latestUndo:
+              prev.latestUndo && prev.latestUndo.cardId === updated.id
+                ? { ...prev.latestUndo, term: updated.term, deckId: updated.deckId }
+                : prev.latestUndo,
+          };
+        });
+
+        const contentChanged =
+          prevCard !== null &&
+          (updated.term !== prevCard.term ||
+            updated.meaningVi !== prevCard.meaningVi ||
+            updated.cardType !== prevCard.cardType);
+        if (contentChanged) {
+          setTypedInput('');
+          setTypedResult(null);
+          setTypedHint('');
+          setHintLevel(0);
+          if (override === 'card' && prevCard && updated.cardType !== prevCard.cardType) {
+            setRevealed(false);
+          }
+        }
+        onToast(`Đã cập nhật thẻ "${updated.term}".`, 'success');
+      } finally {
+        editInFlightRef.current = false;
+        setBusy(false);
+      }
+    },
+    [
+      busy,
+      editingCard,
+      queueState?.queue,
+      updateCard,
+      isAllDecks,
+      deck.id,
+      fetchStudyQueue,
+      queueDeckParam,
+      includeFuture,
+      resetCardTransientState,
+      onToast,
+      override,
+    ],
+  );
+
+  const handleSuspendCurrentCard = useCallback(async () => {
+    if (!currentCard || busy) return;
+    const suspendedTerm = currentCard.term;
+    setBusy(true);
+    let suspendedOk = false;
+    try {
+      await updateCard(currentCard.id, { suspended: true });
+      suspendedOk = true;
+      const refreshed = await fetchStudyQueue(queueDeckParam, includeFuture);
+      setQueueState(refreshed);
+      setNowTick(Date.now());
+      resetCardTransientState();
+      onToast(`Đã tạm ẩn "${suspendedTerm}". Có thể mở lại trong Kho thẻ.`, 'info');
+    } catch (err) {
+      if (suspendedOk) {
+        const suspendedId = currentCard.id;
+        setQueueState((prev) => (prev ? removeCardFromQueueState(prev, suspendedId) : prev));
+        resetCardTransientState();
+        onToast(
+          err instanceof Error
+            ? `Đã tạm ẩn "${suspendedTerm}" nhưng không thể làm mới hàng đợi: ${err.message}`
+            : `Đã tạm ẩn "${suspendedTerm}" nhưng không thể làm mới hàng đợi.`,
+          'error',
+        );
+      } else {
+        onToast(err instanceof Error ? err.message : 'Không thể tạm ẩn thẻ.', 'error');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [
+    currentCard,
+    busy,
+    updateCard,
+    fetchStudyQueue,
+    queueDeckParam,
+    includeFuture,
+    resetCardTransientState,
+    onToast,
+  ]);
+
   const handleRate = useCallback(
     async (rating: Rating) => {
       if (!currentCard || busy || !revealed) return;
@@ -320,7 +545,7 @@ export function StudySession({
       try {
         await submitReview(currentCard.id, rating);
         setSessionReviewedCount((c) => c + 1);
-        const refreshed = await fetchStudyQueue(deck.id, includeFuture);
+        const refreshed = await fetchStudyQueue(queueDeckParam, includeFuture);
         setQueueState(refreshed);
         setNowTick(Date.now());
         resetCardTransientState();
@@ -336,7 +561,7 @@ export function StudySession({
       revealed,
       submitReview,
       fetchStudyQueue,
-      deck.id,
+      queueDeckParam,
       includeFuture,
       onToast,
       resetCardTransientState,
@@ -347,9 +572,9 @@ export function StudySession({
     if (busy || !queueState?.latestUndo) return;
     setBusy(true);
     try {
-      const res = await undoLastReview({ deckId: deck.id });
+      const res = await undoLastReview(isAllDecks ? {} : { deckId: deck.id });
       setSessionReviewedCount((c) => Math.max(0, c - 1));
-      const refreshed = await fetchStudyQueue(deck.id, includeFuture);
+      const refreshed = await fetchStudyQueue(queueDeckParam, includeFuture);
       setQueueState(refreshed);
       setNowTick(Date.now());
       resetCardTransientState();
@@ -363,8 +588,10 @@ export function StudySession({
     busy,
     queueState?.latestUndo,
     undoLastReview,
+    isAllDecks,
     deck.id,
     fetchStudyQueue,
+    queueDeckParam,
     includeFuture,
     onToast,
     resetCardTransientState,
@@ -373,6 +600,8 @@ export function StudySession({
   // Study view keyboard shortcuts (strictly guarded against form controls and open dialogs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+
       // Do not intercept while any Radix Dialog / AlertDialog / Select listbox is open.
       if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
 
@@ -413,6 +642,18 @@ export function StudySession({
         return;
       }
 
+      if (key === 'e' && !busy) {
+        e.preventDefault();
+        setEditingCard(currentCard);
+        return;
+      }
+
+      if (key === 'h' && effectiveView === 'typed' && !revealed && canRequestHint && !busy) {
+        e.preventDefault();
+        handleRequestHint();
+        return;
+      }
+
       if (key === 'a') {
         if (effectiveView !== 'standard' && !revealed) return;
         e.preventDefault();
@@ -446,8 +687,11 @@ export function StudySession({
     currentCard,
     revealed,
     effectiveView,
+    busy,
+    canRequestHint,
     queueState?.latestUndo,
     submitTypedAnswer,
+    handleRequestHint,
     handleUndo,
     handlePronounce,
     handleRate,
@@ -615,6 +859,11 @@ export function StudySession({
                           ? 'Học lại'
                           : 'Ôn tập'}
                   </Badge>
+                  {isAllDecks && deckNameById.has(currentCard.deckId) ? (
+                    <Badge variant="outline" className="max-w-44 truncate">
+                      {deckNameById.get(currentCard.deckId)}
+                    </Badge>
+                  ) : null}
                   {override === 'card' && currentCard.cardType === 'reverse' ? (
                     <Badge variant="secondary">
                       <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
@@ -635,30 +884,58 @@ export function StudySession({
                   ) : null}
                 </div>
 
-                {effectiveView === 'standard' || revealed ? (
+                <div className="flex items-center gap-1">
+                  {effectiveView === 'standard' || revealed ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={handlePronounce}
+                      aria-label={
+                        speech.supported
+                          ? `Phát âm từ ${currentCard.term}`
+                          : 'Trình duyệt không hỗ trợ phát âm'
+                      }
+                      className="text-muted hover:text-ink"
+                    >
+                      {speech.supported ? (
+                        <Volume2
+                          className={cn('h-4 w-4', speech.speaking && 'text-accent')}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <VolumeX className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      <span className="font-mono text-xs">{accent === 'en-GB' ? 'UK' : 'US'}</span>
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={handlePronounce}
-                    aria-label={
-                      speech.supported
-                        ? `Phát âm từ ${currentCard.term}`
-                        : 'Trình duyệt không hỗ trợ phát âm'
-                    }
+                    disabled={busy}
+                    onClick={() => setEditingCard(currentCard)}
+                    aria-label="Sửa thẻ"
+                    title="Sửa thẻ (E)"
                     className="text-muted hover:text-ink"
                   >
-                    {speech.supported ? (
-                      <Volume2
-                        className={cn('h-4 w-4', speech.speaking && 'text-accent')}
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <VolumeX className="h-4 w-4" aria-hidden="true" />
-                    )}
-                    <span className="font-mono text-xs">{accent === 'en-GB' ? 'UK' : 'US'}</span>
+                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Sửa</span>
                   </Button>
-                ) : null}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void handleSuspendCurrentCard()}
+                    aria-label="Tạm ẩn thẻ"
+                    title="Tạm ẩn thẻ"
+                    className="text-muted hover:text-again"
+                  >
+                    <PauseCircle className="h-4 w-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Tạm ẩn</span>
+                  </Button>
+                </div>
               </div>
 
               {/* Front prompt */}
@@ -724,12 +1001,48 @@ export function StudySession({
                             {typedHint}
                           </p>
                         ) : null}
+                        {activeHint ? (
+                          <div
+                            role="status"
+                            aria-live="polite"
+                            className="rounded-xl border border-line bg-subtle/50 px-3.5 py-2.5 text-center"
+                          >
+                            <p className="text-[11px] font-medium text-muted tabular-nums">
+                              Gợi ý {activeHint.level}/{activeHint.maxLevel} (
+                              {activeHint.revealedCount}/{activeHint.totalMaskables} ký tự)
+                            </p>
+                            <p className="mt-1 font-mono text-base tracking-[0.18em] text-accent whitespace-pre-wrap break-words">
+                              {activeHint.hintText}
+                            </p>
+                          </div>
+                        ) : null}
                         <div className="flex flex-wrap items-center justify-center gap-2">
                           <Button type="submit" size="lg" className="min-w-36 flex-1 sm:flex-none">
                             <span>Kiểm tra</span>
                             <span className="ml-1 rounded border border-accent-contrast/35 px-1.5 py-0.5 font-mono text-[11px]">
                               Enter
                             </span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="lg"
+                            disabled={!canRequestHint || busy}
+                            onClick={handleRequestHint}
+                          >
+                            <Lightbulb className="h-4 w-4" aria-hidden="true" />
+                            <span>
+                              {hintLevel === 0
+                                ? 'Gợi ý'
+                                : hintPreview && hintPreview.canRevealMore
+                                  ? `Gợi ý (${hintLevel}/${hintPreview.maxLevel})`
+                                  : 'Đã gợi ý tối đa'}
+                            </span>
+                            {canRequestHint ? (
+                              <kbd className="ml-0.5 rounded border border-line bg-subtle px-1.5 py-0.5 font-mono text-[11px] text-muted">
+                                H
+                              </kbd>
+                            ) : null}
                           </Button>
                           <Button
                             type="button"
@@ -959,6 +1272,14 @@ export function StudySession({
                 </kbd>{' '}
                 kiểm tra ·{' '}
                 <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  H
+                </kbd>{' '}
+                gợi ý ·{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  E
+                </kbd>{' '}
+                sửa ·{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
                   Esc
                 </kbd>{' '}
                 thoát
@@ -982,6 +1303,10 @@ export function StudySession({
                   A
                 </kbd>{' '}
                 phát âm ·{' '}
+                <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
+                  E
+                </kbd>{' '}
+                sửa ·{' '}
                 <kbd className="rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[11px]">
                   Z
                 </kbd>{' '}
@@ -1056,9 +1381,15 @@ export function StudySession({
                 Hoàn thành phiên ôn tập
               </h2>
               <p className="mx-auto mt-2 max-w-md text-sm text-muted leading-relaxed">
-                Tuyệt vời — bạn đã xử lý hết các thẻ đến hạn trong bộ{' '}
-                <span className="font-medium text-ink">{deck.name}</span>. Hẹn gặp lại bạn ở lượt
-                nhắc tiếp theo!
+                Tuyệt vời — bạn đã xử lý hết các thẻ đến hạn trong{' '}
+                {isAllDecks ? (
+                  'tất cả các bộ thẻ'
+                ) : (
+                  <>
+                    bộ <span className="font-medium text-ink">{deck.name}</span>
+                  </>
+                )}
+                . Hẹn gặp lại bạn ở lượt nhắc tiếp theo!
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-2.5">
                 <Button onClick={onExit}>Về bàn học</Button>
@@ -1073,6 +1404,15 @@ export function StudySession({
           )}
         </motion.div>
       )}
+
+      <CardFormModal
+        open={editingCard !== null}
+        decks={allDecks}
+        initialDeckId={editingCard?.deckId ?? allDecks[0]?.id ?? ''}
+        editingCard={editingCard}
+        onClose={() => setEditingCard(null)}
+        onSave={handleSaveEditedCard}
+      />
     </div>
   );
 }

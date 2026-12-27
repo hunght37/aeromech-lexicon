@@ -29,11 +29,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { CardFormModal } from '@/components/CardFormModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ReviewHeatmap } from '@/components/ReviewHeatmap';
-import type {
-  Card as LexiconCard,
-  CardContentInput,
-  DeckWithStats,
-  StatsSummary,
+import { StudyInsights } from '@/components/StudyInsights';
+import {
+  ALL_DECKS_ID,
+  type Card as LexiconCard,
+  type CardContentInput,
+  type DeckWithStats,
+  type StatsSummary,
 } from '@/core/types';
 import { triggerDownloadFromUrl } from '@/utils/download';
 
@@ -182,10 +184,24 @@ export function DeckDashboard({
     <div className="space-y-6">
       {/* Header & quick actions */}
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-serif text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
             Bàn học từ vựng
           </h1>
+          {decks.length > 0 ? (
+            <Button
+              variant={stats.totalDue > 0 ? 'default' : 'outline'}
+              size="sm"
+              disabled={stats.totalCards === 0}
+              onClick={() => onStartStudy(ALL_DECKS_ID)}
+              className="whitespace-nowrap"
+            >
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {stats.totalDue > 0 ? `Ôn tất cả (${stats.totalDue})` : 'Ôn tất cả'}
+              </span>
+            </Button>
+          ) : null}
         </div>
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
@@ -240,6 +256,7 @@ export function DeckDashboard({
               <span>Thêm thẻ</span>
             </Button>
             <Button
+              variant={decks.length > 0 && stats.totalDue > 0 ? 'outline' : 'default'}
               size="sm"
               className="flex-1 justify-center gap-1.5 whitespace-nowrap px-2 sm:flex-none sm:gap-2 sm:px-3"
               onClick={openCreateDialog}
@@ -302,6 +319,8 @@ export function DeckDashboard({
         streak={stats.streak}
         totalStudiedToday={stats.daily.totalStudied}
       />
+
+      {stats.insights ? <StudyInsights insights={stats.insights} /> : null}
 
       {/* Deck list */}
       <section aria-labelledby="decks-heading" className="space-y-3">

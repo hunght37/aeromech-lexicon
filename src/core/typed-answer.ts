@@ -202,3 +202,88 @@ export function checkTypedAnswer(submitted: string, expected: string): TypedAnsw
     diff: parts,
   };
 }
+
+export const MAX_HINT_LEVEL = 3;
+
+export interface TypedHintResult {
+  level: number;
+  maxLevel: number;
+  hintText: string;
+  revealedCount: number;
+  totalMaskables: number;
+  canRevealMore: boolean;
+}
+
+const MASKABLE_GRAPHEME_RE = /[\p{L}\p{N}]/u;
+const WORD_SEPARATOR_RE = /[\s\-\/]/u;
+
+export function buildTypedHint(expected: string, level: number): TypedHintResult {
+  const normalized = normalizeTypedAnswer(expected);
+  const graphemes = splitGraphemes(normalized);
+
+  const maskableIndices: number[] = [];
+  const wordStartIndices: number[] = [];
+  const otherMaskableIndices: number[] = [];
+  let afterWordBoundary = true;
+
+  for (let i = 0; i < graphemes.length; i += 1) {
+    const ch = graphemes[i]!;
+    if (MASKABLE_GRAPHEME_RE.test(ch)) {
+      maskableIndices.push(i);
+      if (afterWordBoundary) {
+        wordStartIndices.push(i);
+        afterWordBoundary = false;
+      } else {
+        otherMaskableIndices.push(i);
+      }
+    } else if (WORD_SEPARATOR_RE.test(ch)) {
+      afterWordBoundary = true;
+    }
+  }
+
+  const totalMaskables = maskableIndices.length;
+  if (totalMaskables === 0) {
+    return {
+      level: 1,
+      maxLevel: 1,
+      hintText: '',
+      revealedCount: 0,
+      totalMaskables: 0,
+      canRevealMore: false,
+    };
+  }
+
+  const maxRevealed =
+    totalMaskables === 1
+      ? 0
+      : Math.min(totalMaskables - 1, Math.ceil(totalMaskables / 3), MAX_HINT_LEVEL);
+  const maxLevel = Math.max(1, maxRevealed);
+  const safeLevel = Math.max(1, Math.min(maxLevel, Number.isFinite(level) ? Math.floor(level) : 1));
+  const revealCount = Math.min(safeLevel, maxRevealed);
+
+  const revealedIndexSet = new Set<number>();
+  const priorityIndices = [...wordStartIndices, ...otherMaskableIndices];
+  for (let i = 0; i < revealCount && i < priorityIndices.length; i += 1) {
+    revealedIndexSet.add(priorityIndices[i]!);
+  }
+
+  const maskableIndexSet = new Set<number>(maskableIndices);
+  let hintText = '';
+  for (let i = 0; i < graphemes.length; i += 1) {
+    const ch = graphemes[i]!;
+    if (maskableIndexSet.has(i) && !revealedIndexSet.has(i)) {
+      hintText += '_';
+    } else {
+      hintText += ch;
+    }
+  }
+
+  return {
+    level: safeLevel,
+    maxLevel,
+    hintText,
+    revealedCount: revealedIndexSet.size,
+    totalMaskables,
+    canRevealMore: safeLevel < maxLevel && revealedIndexSet.size < maxRevealed,
+  };
+}

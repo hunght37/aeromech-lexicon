@@ -1034,4 +1034,278 @@ Giải quyết trọn gói các phát hiện tồn đọng thuộc **Gói A** (*
 7. Chạy `npm run typecheck`, `npm test`, `npm run build` — cả 3 phải trả về exit code `0`. Kiểm tra `git diff` đúng phạm vi 11 file (không chạm DB/Supabase/`CHANGELOG.md`/`changes/`).
 8. Tuân thủ cổng tuần tự trong `AGENTS.md` §7: `reviewer-1` → sửa & kiểm chứng `0` → `reviewer-2` độc lập → sửa & kiểm chứng `0` → `security-auditor` → sửa & kiểm chứng `0` → `changelog-writer` (ghi `changes/2026-12-27-<slug>.md`, thêm 1 dòng vào `changes/README.md`, cập nhật `CHANGELOG.md` gọn hướng người dùng).
 
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-27 (Giai đoạn 2A: Ôn tất cả, sửa/tạm ẩn khi học, gợi ý Gõ từ & thống kê SVG)
+
+### 1. Phạm vi, Bất biến & Quyết định Kiến trúc
+
+Tách riêng **Giai đoạn 2A** thành 1 atomic commit theo `AGENTS.md` (`1 task = 1 atomic commit`):
+- **KHÔNG thay đổi lược đồ DB**: 0 migration SQLite, 0 migration Supabase, không chạm `src/server/db.ts` hay `supabase/migrations/*`.
+- **KHÔNG thêm dependency mới**: không đụng `package.json`/lockfile; toàn bộ biểu đồ dùng **SVG thuần + biến CSS Tailwind v4** (không dùng thư viện chart, không hard-code mã `#hex` trong component).
+- **Ngoài phạm vi (hoãn sang Giai đoạn 2B)**: thao tác hàng loạt/bộ lọc mở rộng ở `CardBrowser`, cấu hình `autoPlayAudio`/`speechRate` có migration DB. Không đưa chi tiết triển khai 2B vào đợt này.
+- **Không sửa** `AGENTS.md`, `CHANGELOG.md`, `changes/` trong bước `coder` (chỉ cập nhật ở cổng `changelog-writer`).
+
+| Hạng mục | Tóm tắt giải pháp | Lớp chính |
+|----------|-------------------|-----------|
+| 1. Ôn tất cả (`all`) | Học gộp thẻ đến hạn trên toàn bộ bộ thẻ với bộ thẻ ảo `"Tất cả bộ thẻ"`; hạn mức ngày & Undo toàn cục; chuẩn hóa `'all' → undefined` ở cả queue & undo API | `types.ts`, `queue/route.ts`, `undo/route.ts`, `LexiconApp.tsx`, `DeckDashboard.tsx`, `StudySession.tsx` |
+| 2. Sửa & Tạm ẩn trong `StudySession` | Nút **Sửa** (phím tắt `E`) mở `CardFormModal` với danh sách bộ thẻ thật; cập nhật tại chỗ nếu thẻ còn trong hàng đợi, tải lại hàng đợi nếu tạm ẩn/chuyển bộ thẻ. Nút **Tạm ẩn** trực tiếp (không gán phím tắt đơn tránh bấm nhầm) + toast rõ ràng | `StudySession.tsx`, `LexiconApp.tsx` |
+| 3. Gợi ý trong chế độ `Gõ từ` | Hàm thuần `buildTypedHint()` an toàn Unicode/grapheme (`Intl.Segmenter`), tăng dần tối đa 3 mức, chặn cứng `< total` để **không bao giờ lộ đáp án**; nút **Gợi ý** + phím `H` khi `!revealed` và focus không nằm trong ô nhập | `typed-answer.ts`, `StudySession.tsx` |
+| 4. Bảng thống kê SVG `StudyInsights` | Mở rộng `StatsSummary` với `insights?: StudyInsightsData` (tùy chọn để tương thích ngược khi rolling deploy); tính ngay từ `allCards` & `logs` sẵn có ở cả SQLite và Supabase (0 query phụ): dự báo 14 ngày tới, tỷ lệ đánh giá 30 ngày, phân bổ thẻ | `types.ts`, `stats.ts`, `repository.ts`, `supabase-repository.ts`, `StudyInsights.tsx`, `DeckDashboard.tsx` |
+
+---
+
+### 2. Kiểu dữ liệu & Hợp đồng Hàm thuần (`src/core/`)
+
+#### 2.1 `src/core/types.ts`
+Thêm hằng số dùng chung và các interface mới (thêm `insights?: StudyInsightsData` dạng optional vào `StatsSummary` để an toàn khi client/server chuyển tiếp phiên bản):
+
+```ts
+export const ALL_DECKS_ID = 'all' as const;
+
+export interface DueForecastDay {
+  dayKey: string;      // YYYY-MM-DD theo giờ địa phương
+  offsetDays: number;  // 0 = quá hạn + hôm nay; 1..14 = các ngày kế tiếp
+  dueCount: number;
+  isToday: boolean;
+}
+
+export interface RatingBreakdown {
+  windowDays: number;         // 30
+  again: number;
+  hard: number;
+  good: number;
+  easy: number;
+  total: number;
+  accuracyPct: number | null; // null khi total === 0; Math.round(((hard+good+easy)/total)*100)
+}
+
+export interface CardDistribution {
+  total: number;
+  newCount: number;       // state === 'new' && !suspended
+  learningCount: number;  // (state === 'learning' || state === 'relearning') && !suspended
+  reviewCount: number;    // state === 'review' && intervalDays < MASTERED_INTERVAL_DAYS && !suspended
+  masteredCount: number;  // state === 'review' && intervalDays >= MASTERED_INTERVAL_DAYS && !suspended
+  suspendedCount: number; // suspended === true
+  leechCount: number;     // srs.lapses >= LEECH_THRESHOLD (có thể giao với các nhóm trên, khớp DeckStats)
+}
+
+export interface StudyInsightsData {
+  forecast14d: DueForecastDay[];
+  rating30d: RatingBreakdown;
+  distribution: CardDistribution;
+}
+```
+Cập nhật `StatsSummary`: thêm `insights?: StudyInsightsData;`.
+
+#### 2.2 `src/core/typed-answer.ts`
+Thêm hàm thuần xác định gợi ý tăng dần, tái sử dụng `normalizeTypedAnswer()` và `splitGraphemes()` hiện có:
+
+```ts
+export const MAX_HINT_LEVEL = 3;
+
+export interface TypedHintResult {
+  level: number;          // đã kẹp vào [1, maxLevel]
+  maxLevel: number;       // >= 1
+  hintText: string;       // chuỗi khung ký tự (dùng '_' cho ký tự bị che)
+  revealedCount: number;  // số grapheme chữ/số đang mở
+  totalMaskables: number; // tổng số grapheme chữ/số (/[\p{L}\p{N}]/u)
+  canRevealMore: boolean; // level < maxLevel && revealedCount < maxRevealed
+}
+
+export function buildTypedHint(expected: string, level: number): TypedHintResult;
+```
+
+**Bất biến & quy tắc chi tiết**:
+- Chuẩn hóa đầu vào bằng `normalizeTypedAnswer(expected)` (bỏ ký tự vô hình PDF `\u00AD`, `\u200B`, `\u200E`, `\u200F`, `\uFEFF`, `NFC`, trim, gộp khoảng trắng), sau đó tách grapheme bằng `splitGraphemes()` để giữ nguyên dấu kết hợp vật lý (`v\u0307`, `ρ\u0304`), dấu tiếng Việt và chuỗi emoji ZWJ.
+- Phân loại: grapheme khớp `/[\p{L}\p{N}]/u` là *maskable* (che bằng `'_'`); khoảng trắng, gạch nối `-`, dấu nháy `'`, dấu `/` và dấu câu được **giữ nguyên**.
+- **Chặn cứng không lộ đáp án**:
+  - `total === 0`: `{ level: 1, maxLevel: 1, hintText: '', revealedCount: 0, totalMaskables: 0, canRevealMore: false }`.
+  - `total === 1` (vd: `"α"`): `maxRevealed = 0` → `hintText: '_'`, `revealedCount: 0`, `maxLevel: 1`, `canRevealMore: false`.
+  - `total >= 2`: `maxRevealed = Math.min(total - 1, Math.ceil(total / 3), MAX_HINT_LEVEL)`, `maxLevel = Math.max(1, maxRevealed)`. **Luôn đảm bảo `revealedCount < total`** với mọi `total >= 1`.
+- **Thứ tự ưu tiên mở ký tự** (mở đúng `safeLevel` grapheme với `safeLevel` kẹp nguyên trong `[1, maxLevel]`):
+  1. Ký tự *maskable* đầu tiên của mỗi từ — bắt đầu ở đầu chuỗi hoặc ngay sau ký tự phân tách từ `/[\s\-\/]/u` *(CỐ Ý không coi dấu nháy `'` là ranh giới từ để `"Bernoulli's principle"` ưu tiên `'B'`, `'p'` chứ không mở `'s'`)*.
+  2. Các ký tự *maskable* còn lại theo thứ tự trái → phải.
+- Nếu `level` không hợp lệ (`0`, âm, `NaN`, `Infinity`, số thập phân, `> maxLevel`): kẹp an toàn về số nguyên trong `[1, maxLevel]` (`Number.isFinite(level) ? Math.floor(level) : 1`).
+- Độ phức tạp: $O(n)$ thời gian & bộ nhớ, không có regex backtracking/ReDoS.
+
+#### 2.3 `src/core/stats.ts`
+**Quan trọng (tránh circular import)**: `src/core/srs.ts` đang import `src/core/stats.ts`, vì vậy **KHÔNG** import `addLocalDaysStartMs` từ `./srs`. Dùng trực tiếp helper `getLocalStartOfDay(year, month, day)` có sẵn trong `src/core/stats.ts` (cho kết quả mốc `00:00:00.000` địa phương giống hệt `addLocalDaysStartMs`, an toàn DST và qua tháng/năm).
+
+```ts
+export const FORECAST_DAYS = 14;
+export const RATING_WINDOW_DAYS = 30;
+
+export function buildDueForecast(
+  cards: readonly Card[],
+  now: number,
+  days: number = FORECAST_DAYS,
+): DueForecastDay[];
+
+export function computeRatingBreakdown(
+  logs: readonly ReviewLog[],
+  now: number,
+  windowDays: number = RATING_WINDOW_DAYS,
+): RatingBreakdown;
+
+export function computeCardDistribution(cards: readonly Card[]): CardDistribution;
+
+export function computeStudyInsights(
+  cards: readonly Card[],
+  logs: readonly ReviewLog[],
+  now: number,
+): StudyInsightsData;
+```
+
+**Bất biến & quy tắc chi tiết**:
+1. **`buildDueForecast(cards, now, days = 14)`**:
+   - `safeDays = Math.max(1, Math.min(90, Math.floor(days)))`; trả về `safeDays + 1` phần tử (`offsetDays = 0..safeDays`).
+   - Dựng `dayIndexByKey = new Map<string, number>()` từ `getLocalDateKey(getLocalStartOfDay(y, m, d + offset).getTime())`. **Không** cộng `86_400_000 * offset` để tránh lệch 1 ngày khi đổi giờ mùa hè (DST).
+   - Bỏ qua thẻ `card.suspended === true` và thẻ `card.srs.state === 'new'` *(thẻ mới phụ thuộc `dailyNewLimit`, không có lịch hẹn ôn thực sự)*.
+   - Bỏ qua nếu `!Number.isFinite(card.srs.dueAt)`.
+   - Nếu `dueAt < todayStart` hoặc `getLocalDateKey(dueAt) === todayKey` → cộng vào `result[0]` (`offsetDays = 0`, gộp quá hạn + hôm nay).
+   - Ngược lại, nếu `dueAt < endBoundary` (`00:00` ngày `today + safeDays + 1`) → tra `dayIndexByKey.get(getLocalDateKey(dueAt))` và cộng vào đúng cột.
+2. **`computeRatingBreakdown(logs, now, windowDays = 30)`**:
+   - `safeWindow = Math.max(1, Math.min(365, Math.floor(windowDays)))`.
+   - Dựng `allowedDays = new Set<string>()` cho `offset = 0 .. safeWindow - 1` ngày lịch địa phương gần nhất (gồm hôm nay). Mọi log cũ hơn hoặc ghi ngày tương lai bất thường đều bị loại.
+   - Đếm `rating` (`1..4`) bằng câu lệnh tường minh; `total = again + hard + good + easy`; `accuracyPct = total === 0 ? null : Math.round(((hard + good + easy) / total) * 100)`.
+3. **`computeCardDistribution(cards)`**:
+   - Đếm `leechCount` khi `card.srs.lapses >= LEECH_THRESHOLD` (tính cả thẻ `suspended`, khớp 100% logic `computeDeckStats`).
+   - Các nhóm phân bổ loại trừ lẫn nhau: `suspendedCount`, `newCount`, `learningCount` (`learning` + `relearning`), `reviewCount` (`review` và `intervalDays < MASTERED_INTERVAL_DAYS`), `masteredCount` (`review` và `intervalDays >= MASTERED_INTERVAL_DAYS`).
+   - **Bất biến**: `newCount + learningCount + reviewCount + masteredCount + suspendedCount === total`.
+   - **Khớp tuyệt đối với `DeckStats`**: `sum(deck.stats.newCount) === newCount`, `sum(deck.stats.mastered) === masteredCount`, `sum(deck.stats.suspended) === suspendedCount`, `sum(deck.stats.leechCount) === leechCount`.
+
+---
+
+### 3. Hợp đồng API & Repository (`src/server/`, `src/app/api/`)
+
+| Endpoint / Method | Thay đổi hợp đồng trong Giai đoạn 2A | Ghi chú bảo mật & tương thích |
+|-------------------|--------------------------------------|-------------------------------|
+| `GET /api/study/queue?deckId=all&includeFuture=1` | Giữ nguyên hành vi hiện có (`deckId === 'all'` hoặc bỏ trống → `undefined`). Dùng lại hằng `ALL_DECKS_ID` để tránh chuỗi cứng. Thứ tự ưu tiên `learning`/`relearning` đến hạn → `review` đến hạn → `new` và giới hạn ngày toàn cục đều do `buildStudyQueue()` đảm bảo sẵn. | Kiểm tra `validateId` khi `deckId` khác `ALL_DECKS_ID`. |
+| `POST /api/study/undo` | **Sửa**: chuẩn hóa `deckId === ALL_DECKS_ID` → `undefined` trước khi gọi `repo.undoLastReview()` để payload `{ deckId: 'all' }` cũng hoàn tác lượt ôn mới nhất trên **bất kỳ bộ thẻ nào** (thay vì trả `404`). Giữ hành vi khi body rỗng/`{}`. | Vẫn qua `assertSameOrigin`, `readOptionalJsonBody`, `validateUndoRequest`. Client chế độ `all` vẫn chủ động gửi `{}` (bỏ `deckId`). |
+| `GET /api/stats` & `GET /api/bootstrap` & `POST /api/study/review` & `POST /api/study/undo` | Payload `stats` giờ luôn đính kèm `insights: StudyInsightsData`. | `insights` là optional trên type `StatsSummary` để an toàn khi rolling deploy. Không tăng số query DB trên SQLite lẫn Supabase. |
+| `PATCH /api/cards/[id]` | Giữ nguyên hợp đồng. Đã xác nhận cả SQLite và Supabase khi sửa nội dung hoặc `suspended` đều **không chạm `last_reviewed_at`**, nên hoàn tác (`undo`) lượt ôn gần nhất của thẻ đó vẫn hoạt động nguyên vẹn. | Không cần đổi API/RPC. |
+
+- **`src/server/repository.ts`**: Trong `getStatsWithCards(allCards, settings, now)`, thêm `insights: computeStudyInsights(allCards, logs, now)`.
+- **`src/server/supabase-repository.ts`**: Trong `computeStatsSnapshot(rawDecks, allCards, logs, settings, now)`, thêm `insights: computeStudyInsights(allCards, logs, now)`.
+- Xác nhận RPC `public.undo_latest_review_tx(p_log_id := null)` đã hỗ trợ hoàn tác toàn cục khi không truyền `deckId` — không cần migration Supabase.
+
+---
+
+### 4. Đặc tả Giao diện & Khả năng truy cập (`src/components/`)
+
+#### 4.1 `src/components/StudyInsights.tsx` (tạo mới)
+- Props: `{ insights: StudyInsightsData }`.
+- Vỏ card đồng bộ `ReviewHeatmap`: `rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)] dark:shadow-[var(--shadow-card-dark)]`.
+- Tiêu đề gọn: `Phân tích ôn tập` (không chèn văn bản quảng cáo).
+- Lưới responsive `grid gap-5 lg:grid-cols-12` (mobile `375px` xếp 1 cột dọc, 0 tràn ngang):
+  1. **Dự báo 14 ngày tới** (`lg:col-span-6`):
+     - Ghi chú phụ: `Chỉ tính thẻ đang học và ôn tập (không gồm thẻ mới).`
+     - Biểu đồ cột SVG thuần (`viewBox="0 0 360 132"`, `className="block h-auto w-full"`, `role="group"`, `aria-label` tóm tắt tổng lượt + số thẻ hôm nay).
+     - 15 cột (`offsetDays = 0..14`): cột `0` (`Hôm nay`) tô `var(--accent)`, cột `1..14` tô `var(--accent)` với `fillOpacity="0.68"` (`> 4:1` tương phản trên nền thẻ ở cả sáng/tối), cột `dueCount === 0` vẽ vạch nền mảnh `2px` (`var(--border)`).
+     - Nhãn trục X thưa (`Hôm nay`, `+3`, `+7`, `+10`, `+14`) màu `var(--text-secondary)` (`≥ 6.4:1`).
+     - Hỗ trợ di chuột / focus / nhấn chọn để xem chi tiết từng ngày ở dòng `min-h-[1rem]` cố định (`aria-live="polite"`) với roving `tabIndex` và phím mũi tên `ArrowLeft`/`ArrowRight`/`Home`/`End` (giống `ReviewHeatmap`). Kẹp an toàn chỉ số focus khi mảng dữ liệu thay đổi độ dài.
+  2. **Tỷ lệ nhớ 30 ngày** (`lg:col-span-3`):
+     - Số lớn monospace `tabular-nums`: `accuracyPct !== null ? "${accuracyPct}%" : "—"`, phụ chú tổng lượt đánh giá (hoặc `Chưa có lượt đánh giá`).
+     - Thanh SVG chồng ngang (`height="12"`, `rx="6"`, `role="img"`, `aria-label` nêu rõ số lượt `Quên`/`Khó`/`Nhớ`/`Dễ`), rỗng dùng nền `var(--bg-subtle)` viền `var(--border)`, có đường ngăn `stroke="var(--bg-surface)" strokeWidth="1.5"` giữa các đoạn để dễ phân biệt khi mù màu.
+     - Chú thích 2×2 dùng chấm màu + chữ `text-ink`/`text-muted` (`≥ 4.5:1`), không dùng chữ màu sáng trên nền trắng.
+  3. **Phân bổ thẻ** (`lg:col-span-3`):
+     - Hiển thị tổng số thẻ (`tabular-nums`).
+     - Thanh SVG chồng ngang 5 đoạn loại trừ lẫn nhau: Mới (`var(--rating-easy)`), Đang học (`var(--rating-hard)`), Đang ôn (`var(--accent)`), Thuộc ≥21 ngày (`var(--rating-good)`), Tạm ẩn (`var(--text-secondary)`), ngăn đoạn bằng `stroke="var(--bg-surface)"`.
+     - Chú thích số lượng từng nhóm; nếu `leechCount > 0`, hiển thị dòng cảnh báo tách biệt bên ngoài thanh 100%: `Khó nhớ (≥8 lần quên): N thẻ`.
+- Mọi SVG **chỉ dùng biến CSS `var(--*)`**; cấm hard-code `#hex`, cấm `dangerouslySetInnerHTML`.
+
+#### 4.2 `src/components/DeckDashboard.tsx`
+- **Nút `"Ôn tất cả"`** (chỉ hiện khi `decks.length > 0`), đặt gọn cạnh tiêu đề `Bàn học từ vựng` để thấy ngay trên cả `375px` và `1440px` mà không phá bố cục 2 hàng của 5 nút tiện ích trên mobile:
+  - Khi `stats.totalDue > 0`: `variant="default"`, nhãn `Ôn tất cả (${stats.totalDue})`, gọi `onStartStudy(ALL_DECKS_ID)`. Lúc này `Tạo bộ thẻ` hạ xuống `variant="outline"` để giữ đúng 1 CTA primary nổi bật.
+  - Khi `stats.totalDue === 0`: `variant="outline"`, nhãn `Ôn tất cả`, **vẫn bấm được** khi `stats.totalCards > 0` (để vào màn học xem `"Ôn sớm ngay"` nếu có thẻ đang chờ nhịp học ngắn hoặc hoàn tác lượt cuối); chỉ `disabled` khi `stats.totalCards === 0`. Khi đó `Tạo bộ thẻ` giữ `variant="default"`.
+- Render `{stats.insights ? <StudyInsights insights={stats.insights} /> : null}` ngay bên dưới `<ReviewHeatmap />`.
+
+#### 4.3 `src/components/LexiconApp.tsx`
+- Dùng `ALL_DECKS_ID`: khi `studyDeckId === ALL_DECKS_ID && api.decks.length > 0`, dựng bộ thẻ ảo:
+  - `id: ALL_DECKS_ID`, `name: 'Tất cả bộ thẻ'`, `description: 'Ôn tập kết hợp toàn bộ các bộ thẻ'`, `createdAt: 0`, `updatedAt: 0`, `stats` cộng gộp từ `api.decks`.
+- Nếu `studyDeckId === ALL_DECKS_ID` mà `api.decks.length === 0` (ví dụ sau khi xóa hết deck), tự rơi về `DeckDashboard` thay vì kẹt ở màn học trống.
+- Truyền thêm `allDecks={api.decks}` (chỉ các bộ thẻ thật — **không** kèm bộ thẻ ảo) và `updateCard={api.updateCard}` vào `<StudySession />`.
+
+#### 4.4 `src/components/StudySession.tsx`
+- Mở rộng props:
+  - `allDecks: readonly DeckWithStats[];`
+  - `updateCard: (id: string, patch: Partial<CardContentInput> & { deckId?: string; suspended?: boolean }) => Promise<Card>;`
+- Xác định `const isAllDecks = deck.id === ALL_DECKS_ID;` và `const queueDeckParam = isAllDecks ? undefined : deck.id;`:
+  - `fetchStudyQueue(queueDeckParam, early)`.
+  - `undoLastReview(isAllDecks ? {} : { deckId: deck.id })`.
+  - Khi `isAllDecks`: hiển thị `<Badge variant="outline">` tên bộ thẻ gốc của `currentCard` (tra từ `Map<string, string>` dựng từ `allDecks`) ngay ở dòng metadata đầu thẻ.
+- **Sửa thẻ (`E`) & Tạm ẩn thẻ** (đặt ở góc phải dòng metadata cùng nút phát âm; trên `375px` hiện icon gọn `hidden sm:inline` cho chữ):
+  - **Chống lộ đáp án qua trình đọc màn hình**: **KHÔNG** nhúng `currentCard.term` vào `aria-label` của 2 nút này (vì nút hiện cả trước khi lật ở chế độ `Đảo chiều`/`Gõ từ`); luôn dùng `aria-label="Sửa thẻ"` và `aria-label="Tạm ẩn thẻ"`.
+  - **Nút Sửa**: mở `<CardFormModal open={editModalOpen} decks={allDecks} editingCard={currentCard} ... />`. Khi lưu:
+    1. Gọi `const updated = await updateCard(editingId, payload);` (lỗi ném ra để `CardFormModal` báo inline trong dialog, không đóng modal).
+    2. `removedFromQueue = updated.suspended || (!isAllDecks && updated.deckId !== deck.id)`.
+    3. Nếu `removedFromQueue`: bọc `fetchStudyQueue(queueDeckParam, includeFuture)` trong `try/catch` riêng (nếu save đã thành công mà refresh lỗi thì vẫn đóng modal + toast lỗi làm mới); giữ nguyên `sessionReviewedCount`, reset trạng thái tạm của thẻ; toast `Đã lưu và tạm ẩn "${updated.term}".` hoặc `Đã chuyển "${updated.term}" sang bộ thẻ khác.`.
+    4. Nếu thẻ còn trong hàng đợi: cập nhật tại chỗ trong `queueState.queue` (và đồng bộ `latestUndo.term`/`deckId` nếu trùng `cardId`) để không đảo thứ tự hàng đợi; giữ nguyên `sessionReviewedCount`. Nếu `term`, `meaningVi` hoặc `cardType` đổi → reset `typedInput`, `typedResult`, `typedHint`, `hintLevel` (và nếu `override === 'card' && updated.cardType !== currentCard.cardType` thì đặt `revealed = false`). Toast `Đã cập nhật thẻ "${updated.term}".`.
+  - **Nút Tạm ẩn**: **không** gắn phím tắt đơn; bấm trực tiếp → `setBusy(true)` → `updateCard(currentCard.id, { suspended: true })` → tải lại hàng đợi → giữ nguyên `sessionReviewedCount` → reset trạng thái tạm → toast `Đã tạm ẩn "${currentCard.term}". Có thể mở lại trong Kho thẻ.`.
+- **Gợi ý `Gõ từ` (`H`)**:
+  - State `hintLevel` (bắt đầu `0`, tăng từng bước tới `hintResult.maxLevel`, reset về `0` trong `resetCardTransientState()`, khi đổi thẻ/chế độ, hoặc khi sửa `term`/`meaningVi`/`cardType`).
+  - Tính `hintPreview = currentCard && effectiveView === 'typed' ? buildTypedHint(currentCard.term, Math.max(1, hintLevel)) : null`.
+  - Nút **Gợi ý** (`Lightbulb` icon) đặt cạnh `Hiện đáp án` khi `effectiveView === 'typed' && !revealed`, `disabled` khi `hintLevel > 0 && !hintPreview?.canRevealMore` hoặc `hintPreview?.totalMaskables === 0 || (hintPreview?.totalMaskables === 1 && hintLevel >= 1)`. Hiển thị nhãn mức (`Gợi ý` / `Gợi ý (1/3)` / `Đã gợi ý tối đa`) kèm `<kbd>H</kbd>`.
+  - Khung gợi ý (`role="status"`, `aria-live="polite"`) hiện bên dưới ô nhập khi `hintLevel > 0`: tiêu đề nhỏ `Gợi ý ${hint.level}/${hint.maxLevel} (${hint.revealedCount}/${hint.totalMaskables} ký tự)` + `<p className="font-mono text-base tracking-[0.18em] text-accent whitespace-pre-wrap break-words">{hint.hintText}</p>`.
+- **An toàn phím tắt (`onKeyDown`)**:
+  - Thêm `if (e.defaultPrevented) return;` ở dòng đầu tiên trước kiểm tra dialog/listbox — chặn tuyệt đối trường hợp `Esc` đóng `CardFormModal` bị lọt xuống thoát luôn `StudySession`.
+  - Phím `E`: chạy khi `currentCard && !busy`, không ở input/textarea/select/contentEditable, không IME (`isComposing || keyCode === 229`), không Ctrl/Meta/Alt, không mở dialog/listbox. Hoạt động cả trước và sau khi lật đáp án.
+  - Phím `H`: chỉ chạy khi `currentCard && effectiveView === 'typed' && !revealed` và cùng bộ guard trên (đang gõ trong `<input>` sẽ nhập ký tự `'h'` bình thường).
+  - Cập nhật dòng chú thích phím tắt dưới thẻ bổ sung `H gợi ý` (khi `typed && !revealed`) và `E sửa`.
+
+---
+
+### 5. Danh mục File & Kiểm kê
+
+| Trạng thái | File | Nội dung thay đổi |
+|------------|------|-------------------|
+| Tạo mới | `src/components/StudyInsights.tsx` | Panel SVG thuần: dự báo 14 ngày, tỷ lệ nhớ 30 ngày, phân bổ thẻ |
+| Sửa | `src/core/types.ts` | `ALL_DECKS_ID`, `DueForecastDay`, `RatingBreakdown`, `CardDistribution`, `StudyInsightsData`, `StatsSummary.insights?` |
+| Sửa | `src/core/typed-answer.ts` | `MAX_HINT_LEVEL`, `TypedHintResult`, `buildTypedHint` |
+| Sửa | `src/core/stats.ts` | `FORECAST_DAYS`, `RATING_WINDOW_DAYS`, `buildDueForecast`, `computeRatingBreakdown`, `computeCardDistribution`, `computeStudyInsights` |
+| Sửa | `src/server/repository.ts` | Gắn `insights` vào `getStatsWithCards()` |
+| Sửa | `src/server/supabase-repository.ts` | Gắn `insights` vào `computeStatsSnapshot()` |
+| Sửa | `src/app/api/study/queue/route.ts` | Dùng `ALL_DECKS_ID` thay chuỗi cứng `'all'` |
+| Sửa | `src/app/api/study/undo/route.ts` | Chuẩn hóa `deckId === ALL_DECKS_ID` → `undefined` |
+| Sửa | `src/components/LexiconApp.tsx` | Bộ thẻ ảo `"Tất cả bộ thẻ"`, truyền `allDecks` & `updateCard`, fallback khi 0 bộ thẻ |
+| Sửa | `src/components/DeckDashboard.tsx` | Nút `"Ôn tất cả"` (phối hợp variant primary duy nhất) + gắn `<StudyInsights />` |
+| Sửa | `src/components/StudySession.tsx` | Chế độ all-decks + badge bộ thẻ, Sửa (`E`) + `CardFormModal`, Tạm ẩn, Gợi ý `Gõ từ` (`H`), guard `e.defaultPrevented`, `aria-label` không lộ đáp án |
+| Sửa | `tests/stats.test.ts` | Thêm `STA-04`..`STA-07` |
+| Sửa | `tests/typed-answer.test.ts` | Thêm `TYPED-11`..`TYPED-14` |
+| Sửa | `tests/repository.test.ts` | Thêm `REP-10` |
+| Sửa | `tests/api-integration.test.ts` | Thêm `API-I07` |
+
+*(Tổng: 1 file tạo mới, 14 file chỉnh sửa; 0 migration DB; 0 thay đổi `package.json`.)*
+
+---
+
+### 6. Trường hợp Biên trọng yếu & Ma trận Kiểm thử (Pinned Tests)
+
+| ID | File test | Trường hợp biên | Kỳ vọng chính xác |
+|----|-----------|-----------------|-------------------|
+| `STA-04` | `tests/stats.test.ts` | `buildDueForecast`: thẻ quá hạn 30 ngày, `23:59` hôm nay, đúng ngày `+14`, ngày `+15`, thẻ `new` có `dueAt <= now`, thẻ `suspended`, `dueAt = NaN` | Quá hạn & `23:59` vào `offsetDays: 0`; `+14` vào phần tử cuối (`length === 15`); `+15`, `new`, `suspended`, `NaN` bị loại; `dayKey` khớp mốc `00:00` địa phương không trôi khi qua tháng/năm |
+| `STA-05` | `tests/stats.test.ts` | `computeRatingBreakdown`: rỗng, toàn `Again`, không có `Again`, log đúng ngày thứ `29` (trong cửa sổ) vs ngày thứ `30` (ngoài cửa sổ), log tương lai | Rỗng → `total: 0, accuracyPct: null`; toàn `Again` → `0`; hỗn hợp `Hard/Good/Easy` → `round((h+g+e)/total*100)`; ngày `30` & tương lai bị loại |
+| `STA-06` | `tests/stats.test.ts` | `computeCardDistribution`: đủ cả 6 trạng thái gồm thẻ `leech` đang `suspended` & `review` `< 21d` vs `>= 21d` & `relearning` | `newCount + learningCount + reviewCount + masteredCount + suspendedCount === total`; khớp 100% với tổng `DeckStats` trên các trường `newCount`, `mastered`, `suspended`, `leechCount` |
+| `STA-07` | `tests/stats.test.ts` | `computeStudyInsights`: tổng hợp trên tập rỗng & tập mẫu | Trả đủ `forecast14d` (`15` ngày), `rating30d`, `distribution`, không có `NaN` |
+| `TYPED-11` | `tests/typed-answer.test.ts` | `buildTypedHint` không bao giờ lộ đáp án ở từ rất ngắn: `""`, `"   "`, `"α"`, `"Re"`, `"yaw"`, `"lift"` | Rỗng → `''` (`0/0`); `"α"` → `'_'` (`0/1`, `canRevealMore: false`); `"Re"` → `'R_'` (`1/2`); `"yaw"` → `'y__'` (`1/3`); `"lift"` → mức 1 `'l___'`, mức 2 `'li__'` (`canRevealMore: false`) |
+| `TYPED-12` | `tests/typed-answer.test.ts` | Từ nhiều chữ, gạch nối & dấu nháy: `"lift force"`, `"Bernoulli's principle"`, `"skin-friction drag"` | `"lift force"`: mức 1 `'l___ _____'`, mức 2 `'l___ f____'`, mức 3 `'li__ f____'`; `"Bernoulli's principle"` ưu tiên `'B'` & `'p'` (bỏ qua `'s'` sau `'`); `"skin-friction drag"` giữ `-` & khoảng trắng, ưu tiên `'s'`, `'f'`, `'d'` |
+| `TYPED-13` | `tests/typed-answer.test.ts` | Unicode/grapheme & ký tự ẩn: `"v\u0307 x"`, `"lực nâng"`, `"  laminar\u200B  flow  "`, `"👨‍🚀 x"` | Không cắt đôi dấu kết hợp vật lý hay chuỗi ZWJ; chuẩn hóa bỏ `\u200B` và gộp khoảng trắng trước khi tính độ dài/gợi ý |
+| `TYPED-14` | `tests/typed-answer.test.ts` | Kẹp tham số `level`: `0`, `-5`, `NaN`, `Infinity`, `2.8`, `99` | Mọi giá trị bất thường đều kẹp an toàn về số nguyên trong `[1, maxLevel]`, `revealedCount < totalMaskables` |
+| `REP-10` | `tests/repository.test.ts` | Ôn tất cả trên SQLite `:memory:` (2 deck): thứ tự ưu tiên xuyên deck, hạn mức ngày toàn cục, Undo toàn cục qua 2 deck, sửa thẻ không làm gãy Undo, `stats.insights` khớp `listDecks()` | Hàng đợi xếp đúng `learning/relearning` → `review` → `new` bất kể deck; hạn mức `dailyNewLimit = 2` chặn tổng cả 2 deck; 2 lần Undo khôi phục đúng thẻ deck B rồi deck A; `PATCH` nội dung thẻ trước Undo giữ nguyên `last_reviewed_at` và hoàn tác được; tổng `insights.distribution` khớp `listDecks()` |
+| `API-I07` | `tests/api-integration.test.ts` | Route handlers: `GET /api/study/queue?deckId=all`, `POST /api/study/undo` với `{ deckId: 'all' }` và `{}`, `GET /api/stats` & `GET /api/bootstrap` có `insights`, `PATCH /api/cards/[id]` tạm ẩn & mở lại thẻ | `queue?deckId=all` trả thẻ cả 2 deck; `undo { deckId: 'all' }` trả `200` (không còn `404`) và hoàn tác xuyên deck; `stats.insights` có `forecast14d` 15 phần tử & khớp tổng `totalCards`; tạm ẩn giảm `dueNow`, vẫn Undo được lượt ôn cũ nếu chưa bị reset |
+| `MAN-2A` | Kiểm chứng tay / UI | `375px` & `1440px`, Sáng & Tối, `StudySession` & `DeckDashboard` | Nút `Ôn tất cả` rõ ràng, không phá toolbar 2 hàng ở `375px`; bấm `E` mở sửa & giữ `sessionReviewedCount`, `Esc` chỉ đóng modal không thoát màn học; `Tạm ẩn` hiện toast & sang thẻ kế; gõ `'e'`/`'h'` trong ô nhập không kích phím tắt; `StudyInsights` 0 tràn ngang, tương phản chữ `≥ 4.5:1` |
+
+---
+
+### 7. Thứ tự Triển khai cho `coder` & Chuỗi Cổng Bắt buộc
+
+1. Cập nhật `src/core/types.ts`, `src/core/typed-answer.ts`, `src/core/stats.ts`.
+2. Cập nhật `src/server/repository.ts`, `src/server/supabase-repository.ts`, `src/app/api/study/queue/route.ts`, `src/app/api/study/undo/route.ts`.
+3. Tạo `src/components/StudyInsights.tsx`; cập nhật `src/components/DeckDashboard.tsx`, `src/components/LexiconApp.tsx`, `src/components/StudySession.tsx`.
+4. Bổ sung test `STA-04..07`, `TYPED-11..14`, `REP-10`, `API-I07`.
+5. Chạy `npm run typecheck`, `npm test`, `npm run build` — cả 3 phải trả về exit code `0`. Kiểm tra `git diff` không chạm `supabase/`, `src/server/db.ts`, `package.json`, `AGENTS.md`, `CHANGELOG.md`, `changes/`.
+6. Chạy tuần tự các cổng bắt buộc theo `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer` (ghi `changes/2026-12-27-<slug>.md`, thêm dòng vào `changes/README.md`, cập nhật `CHANGELOG.md`).
+
+
 

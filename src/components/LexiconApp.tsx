@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { AppHeader, type AppView } from '@/components/AppHeader';
 import { CardBrowser } from '@/components/CardBrowser';
@@ -9,7 +9,7 @@ import { ImportWizard } from '@/components/ImportWizard';
 import { SettingsModal } from '@/components/SettingsModal';
 import { StudySession } from '@/components/StudySession';
 import { ToastHost } from '@/components/ToastHost';
-import type { BootstrapSnapshot } from '@/core/types';
+import { ALL_DECKS_ID, type BootstrapSnapshot, type DeckWithStats } from '@/core/types';
 import { useLexiconApi } from '@/hooks/useLexiconApi';
 
 interface LexiconAppProps {
@@ -32,7 +32,41 @@ export function LexiconApp({
   const [loggingOut, setLoggingOut] = useState(false);
   const themeToggleSeqRef = useRef(0);
 
-  const studyDeck = studyDeckId ? api.decks.find((d) => d.id === studyDeckId) ?? null : null;
+  const studyDeck = useMemo<DeckWithStats | null>(() => {
+    if (!studyDeckId) return null;
+    if (studyDeckId === ALL_DECKS_ID) {
+      if (api.decks.length === 0) return null;
+      const stats = {
+        total: 0,
+        dueNow: 0,
+        learningDue: 0,
+        reviewDue: 0,
+        newCount: 0,
+        mastered: 0,
+        suspended: 0,
+        leechCount: 0,
+      };
+      for (const d of api.decks) {
+        stats.total += d.stats.total;
+        stats.dueNow += d.stats.dueNow;
+        stats.learningDue += d.stats.learningDue;
+        stats.reviewDue += d.stats.reviewDue;
+        stats.newCount += d.stats.newCount;
+        stats.mastered += d.stats.mastered;
+        stats.suspended += d.stats.suspended;
+        stats.leechCount += d.stats.leechCount;
+      }
+      return {
+        id: ALL_DECKS_ID,
+        name: 'Tất cả bộ thẻ',
+        description: 'Ôn tập kết hợp toàn bộ các bộ thẻ',
+        createdAt: 0,
+        updatedAt: 0,
+        stats,
+      };
+    }
+    return api.decks.find((d) => d.id === studyDeckId) ?? null;
+  }, [studyDeckId, api.decks]);
 
   function handleNavigate(view: Exclude<AppView, 'study'>): void {
     setActiveView(view);
@@ -131,11 +165,13 @@ export function LexiconApp({
               {activeView === 'study' && studyDeck ? (
                 <StudySession
                   deck={studyDeck}
+                  allDecks={api.decks}
                   defaultMode={api.settings.defaultStudyMode}
                   accent={api.settings.accent}
                   fetchStudyQueue={api.fetchStudyQueue}
                   submitReview={api.submitReview}
                   undoLastReview={api.undoLastReview}
+                  updateCard={api.updateCard}
                   onExit={handleExitStudy}
                   onToast={api.pushToast}
                 />

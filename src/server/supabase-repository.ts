@@ -13,6 +13,7 @@ import {
   computeDailyProgress,
   computeDeckStats,
   computeStreak,
+  computeStudyInsights,
 } from '@/core/stats';
 import type {
   AppState,
@@ -270,6 +271,7 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
       heatmap: buildHeatmapSeries(logs, now, 12),
       totalCards: allCards.length,
       totalDue,
+      insights: computeStudyInsights(allCards, logs, now),
     };
   }
 

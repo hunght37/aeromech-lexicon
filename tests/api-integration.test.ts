@@ -519,4 +519,111 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect(resetData.bootstrap.decks).toHaveLength(2);
     expect(resetData.bootstrap.stats.totalCards).toBe(16);
   });
+
+  it('API-I07: supports queue?deckId=all, undo { deckId: "all" }, stats.insights, and suspend preserving undo', async () => {
+    const bootRes = await getBootstrap();
+    expect(bootRes.status).toBe(200);
+    const boot = (await bootRes.json()) as BootstrapSnapshot;
+    expect(boot.decks.length).toBeGreaterThanOrEqual(2);
+    expect(boot.stats.insights?.forecast14d).toHaveLength(15);
+    expect(boot.stats.insights?.distribution.total).toBe(boot.stats.totalCards);
+
+    const deckA = boot.decks[0]!;
+    const deckB = boot.decks[1]!;
+
+    const queueAllRes = await getQueue(new Request(`${BASE_URL}/api/study/queue?deckId=all`));
+    expect(queueAllRes.status).toBe(200);
+    const queueAll = (await queueAllRes.json()) as StudyQueueResult & { latestUndo: UndoSummary | null };
+    const deckIdsInQueue = new Set(queueAll.queue.map((c) => c.deckId));
+    expect(deckIdsInQueue.has(deckA.id)).toBe(true);
+    expect(deckIdsInQueue.has(deckB.id)).toBe(true);
+
+    const cardA = queueAll.queue.find((c) => c.deckId === deckA.id)!;
+    const cardB = queueAll.queue.find((c) => c.deckId === deckB.id)!;
+
+    const revARes = await postReview(
+      jsonRequest('POST', '/api/study/review', { cardId: cardA.id, rating: 4 }),
+    );
+    expect(revARes.status).toBe(200);
+    const revBRes = await postReview(
+      jsonRequest('POST', '/api/study/review', { cardId: cardB.id, rating: 3 }),
+    );
+    expect(revBRes.status).toBe(200);
+
+    // Undo using { deckId: 'all' } must succeed (200, not 404) and restore cardB across decks
+    const undoAllRes = await postUndo(jsonRequest('POST', '/api/study/undo', { deckId: 'all' }));
+    expect(undoAllRes.status).toBe(200);
+    const undoAll = (await undoAllRes.json()) as {
+      restoredCard: Card;
+      stats: StatsSummary;
+      latestUndo: UndoSummary | null;
+    };
+    expect(undoAll.restoredCard.id).toBe(cardB.id);
+    expect(undoAll.restoredCard.srs.state).toBe('new');
+    expect(undoAll.stats.insights?.forecast14d).toHaveLength(15);
+
+    // Undo using { deckId: 'all', logId } covers explicit logId branch across decks
+    const revB2Res = await postReview(
+      jsonRequest('POST', '/api/study/review', { cardId: cardB.id, rating: 3 }),
+    );
+    expect(revB2Res.status).toBe(200);
+    const revB2Data = (await revB2Res.json()) as { latestUndo: UndoSummary };
+    const undoAllByLogRes = await postUndo(
+      jsonRequest('POST', '/api/study/undo', {
+        deckId: 'all',
+        logId: revB2Data.latestUndo.logId,
+      }),
+    );
+    expect(undoAllByLogRes.status).toBe(200);
+    const undoAllByLog = (await undoAllByLogRes.json()) as { restoredCard: Card };
+    expect(undoAllByLog.restoredCard.id).toBe(cardB.id);
+    expect(undoAllByLog.restoredCard.srs.state).toBe('new');
+
+    // Check GET /api/stats exposes insights matching totalCards
+    const statsRes = await getStats();
+    expect(statsRes.status).toBe(200);
+    const stats = (await statsRes.json()) as StatsSummary;
+    expect(stats.insights?.forecast14d).toHaveLength(15);
+    expect(stats.insights?.distribution.total).toBe(stats.totalCards);
+
+    // Suspend due cardB -> strictly reduces totalDue by 1, unsuspend restores it
+    const dueBeforeSuspend = stats.totalDue;
+    const suspendB = await patchCard(
+      jsonRequest('PATCH', `/api/cards/${cardB.id}`, { suspended: true }),
+      paramsOf(cardB.id),
+    );
+    expect(suspendB.status).toBe(200);
+    const afterSuspendBStats = (await (await getStats()).json()) as StatsSummary;
+    expect(afterSuspendBStats.insights?.distribution.suspendedCount).toBe(1);
+    expect(afterSuspendBStats.totalDue).toBe(dueBeforeSuspend - 1);
+
+    const unsuspendB = await patchCard(
+      jsonRequest('PATCH', `/api/cards/${cardB.id}`, { suspended: false }),
+      paramsOf(cardB.id),
+    );
+    expect(unsuspendB.status).toBe(200);
+
+    // Suspend already-reviewed cardA -> Undo via empty body {} still succeeds and keeps suspended flag
+    const suspendA = await patchCard(
+      jsonRequest('PATCH', `/api/cards/${cardA.id}`, { suspended: true }),
+      paramsOf(cardA.id),
+    );
+    expect(suspendA.status).toBe(200);
+    const undoARes = await postUndo(jsonRequest('POST', '/api/study/undo', {}));
+    expect(undoARes.status).toBe(200);
+    const undoAData = (await undoARes.json()) as { restoredCard: Card };
+    expect(undoAData.restoredCard.id).toBe(cardA.id);
+    expect(undoAData.restoredCard.srs.state).toBe('new');
+    expect(undoAData.restoredCard.suspended).toBe(true);
+
+    // Unsuspend cardA restores original totalDue
+    const unsuspendA = await patchCard(
+      jsonRequest('PATCH', `/api/cards/${cardA.id}`, { suspended: false }),
+      paramsOf(cardA.id),
+    );
+    expect(unsuspendA.status).toBe(200);
+    const finalStats = (await (await getStats()).json()) as StatsSummary;
+    expect(finalStats.insights?.distribution.suspendedCount).toBe(0);
+    expect(finalStats.totalDue).toBe(boot.stats.totalDue);
+  });
 });

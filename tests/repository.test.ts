@@ -324,4 +324,63 @@ describe('SQLite repository (:memory:)', () => {
     const inserted = repo.listCardsByDeck(deck.id).find((c) => c.term === 'Prandtl number');
     expect(inserted?.cardType).toBe('basic');
   });
+
+  it('REP-10: supports all-decks queue ordering, global daily limit, cross-deck undo, edit-safe undo, and stats.insights alignment', () => {
+    // Reset to empty custom decks via deleting existing seed decks
+    for (const d of repo.listDecks(baseNow)) {
+      repo.deleteDeck(d.id);
+    }
+    repo.updateSettings({ dailyNewLimit: 2, dailyReviewLimit: 1 });
+
+    const deckA = repo.createDeck({ name: 'Deck A', description: '' }, baseNow);
+    const deckB = repo.createDeck({ name: 'Deck B', description: '' }, baseNow + 10);
+
+    const cNewA = repo.createCard({ deckId: deckA.id, term: 'newA', meaningVi: 'mới A' }, baseNow + 20);
+    const cNewB1 = repo.createCard({ deckId: deckB.id, term: 'newB1', meaningVi: 'mới B1' }, baseNow + 30);
+    repo.createCard({ deckId: deckB.id, term: 'newB2', meaningVi: 'mới B2' }, baseNow + 40);
+
+    // Prepare due review cards in both decks and a learning card in Deck A (reviewed yesterday so today's quotas stay full)
+    const cRevB = repo.createCard({ deckId: deckB.id, term: 'revB', meaningVi: 'ôn B' }, baseNow + 50);
+    repo.submitReview(cRevB.id, 4, baseNow - 10 * 86_400_000); // due earlier
+    const cLearnA = repo.createCard({ deckId: deckA.id, term: 'learnA', meaningVi: 'học A' }, baseNow + 60);
+    repo.submitReview(cLearnA.id, 1, baseNow - 86_400_000); // learning due since yesterday
+    const cRevA = repo.createCard({ deckId: deckA.id, term: 'revA', meaningVi: 'ôn A' }, baseNow + 70);
+    repo.submitReview(cRevA.id, 4, baseNow - 10 * 86_400_000); // second due review across decks
+
+    const queue = repo.getStudyQueue(baseNow + 1_000);
+    expect(queue.queue.map((c) => c.term)).toEqual(['learnA', 'revB', 'newA', 'newB1']);
+    expect(queue.reviewDueCount).toBe(1); // capped globally across both decks
+    expect(queue.newAvailableCount).toBe(2); // capped globally across both decks
+    // Deck A still has its own due review card, confirming the global cap excluded it
+    expect(repo.getStudyQueue(baseNow + 1_000, deckA.id).reviewDueCount).toBe(1);
+
+    // Review one card in Deck A, then one in Deck B; edit Deck B card content before Undo
+    repo.submitReview(cNewA.id, 4, baseNow + 2_000);
+    const revBRes = repo.submitReview(cNewB1.id, 4, baseNow + 3_000);
+    expect(revBRes).not.toBeNull();
+    const updatedB = repo.updateCard(cNewB1.id, { meaningVi: 'mới B1 đã sửa' }, baseNow + 3_500);
+    expect(updatedB?.srs.lastReviewedAt).toBe(revBRes?.card.srs.lastReviewedAt);
+
+    // Global undo #1 restores Deck B card while keeping edited content
+    const undo1 = repo.undoLastReview({}, baseNow + 4_000);
+    expect(undo1?.restoredCard.id).toBe(cNewB1.id);
+    expect(undo1?.restoredCard.srs.state).toBe('new');
+    expect(undo1?.restoredCard.meaningVi).toBe('mới B1 đã sửa');
+
+    // Global undo #2 restores Deck A card
+    const undo2 = repo.undoLastReview({}, baseNow + 5_000);
+    expect(undo2?.restoredCard.id).toBe(cNewA.id);
+    expect(undo2?.restoredCard.srs.state).toBe('new');
+
+    // Verify stats.insights aligns with listDecks()
+    const stats = repo.getStats(baseNow + 5_000);
+    const decks = repo.listDecks(baseNow + 5_000);
+    expect(stats.insights).toBeDefined();
+    const dist = stats.insights!.distribution;
+    expect(dist.total).toBe(decks.reduce((s, d) => s + d.stats.total, 0));
+    expect(dist.newCount).toBe(decks.reduce((s, d) => s + d.stats.newCount, 0));
+    expect(dist.masteredCount).toBe(decks.reduce((s, d) => s + d.stats.mastered, 0));
+    expect(dist.suspendedCount).toBe(decks.reduce((s, d) => s + d.stats.suspended, 0));
+    expect(dist.leechCount).toBe(decks.reduce((s, d) => s + d.stats.leechCount, 0));
+  });
 });

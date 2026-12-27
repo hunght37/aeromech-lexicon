@@ -628,3 +628,83 @@
 | `R1H-11` (`StudySession.tsx:70-72` và `CardBrowser.tsx:70-72` lặp lại `Map` 3 dòng `CARD_TYPE_SHORT_LABEL`) | P3 | Chỉ 3 dòng ánh xạ từ cùng nguồn chuẩn `CARD_TYPE_META`; không cần mở rộng API export của `src/core/types.ts` trong đợt này. | Đặc tả `docs/PLAN.md` §2.3 / YAGNI |
 | `R1H-12` (`R2G-02` ternary cuối `StudySession.tsx:635`, `R1F-02` `rx={4}` vòng `isToday`, `R1F-05` chưa có DOM unit test) | P3 | Union `EffectiveView` đã kiểm tra chặt bằng TypeScript và coercion tại DB mapper; Vitest chạy môi trường `node` không cài `jsdom` để giữ tối giản phụ thuộc (`AGENTS.md` §1). (`R1F-01` `padTop = 3` sẽ được giải quyết tự nhiên khi sửa `R1H-01`.) | `docs/PLAN.md` §2.3 & `AGENTS.md` §1 |
 | `R1H-13` (kiểm thử trực quan trình duyệt `MAN-01..04`: `1× DPR`, `320px`/`375px`/`640px`/`1440px`, Sáng & Tối) | P3 | Môi trường review CLI không chạy headless browser; cần kiểm chứng nhanh trên trình duyệt thật sau khi `coder` hoàn tất các bản vá `R1H-01`..`R1H-05`. | Giới hạn môi trường CLI của `reviewer-1` |
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-27 (Giai đoạn 2A: Ôn tất cả, sửa/tạm ẩn khi học, gợi ý Gõ từ & thống kê SVG)
+
+- **Ngày thực hiện**: 2026-12-27 (review độc lập toàn bộ 15 file trong `git status --short`: 14 file modified `src/`/`tests/` + 1 file mới `src/components/StudyInsights.tsx`, đối chiếu `AGENTS.md` và `docs/PLAN.md` mục `## Kế Hoạch Bổ Sung — 2026-12-27 (Giai đoạn 2A)`). Không chỉnh sửa `src/`, `tests/`, `AGENTS.md`, `docs/PLAN.md`, `CHANGELOG.md` hay `changes/`.
+- **Phán quyết (Verdict)**: **`CHANGES_REQUESTED`** *(**0 P0 · 0 P1 · 3 P2 · 2 P3 cần hành động** — sửa đủ `R1I-01`..`R1I-05` và chạy lại `npm run typecheck`, `npm test`, `npm run build` exit `0` trước khi chuyển sang `reviewer-2`)*
+- **Thống kê phát hiện**: **Actionable**: P0: 0 · P1: 0 · P2: 3 (`R1I-01`, `R1I-02`, `R1I-03`) · P3: 2 (`R1I-04`, `R1I-05`) | **Chủ đích giữ nguyên / hoãn**: 7 mục (`R1I-06`..`R1I-12`, bảng §3)
+
+### 1. Kết quả kiểm chứng
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| `git status --short` & phạm vi 15 file | **PASS** | Đúng 14 file modified (`queue/route.ts`, `undo/route.ts`, `DeckDashboard.tsx`, `LexiconApp.tsx`, `StudySession.tsx`, `stats.ts`, `typed-answer.ts`, `types.ts`, `repository.ts`, `supabase-repository.ts`, `api-integration.test.ts`, `repository.test.ts`, `stats.test.ts`, `typed-answer.test.ts`) + `src/components/StudyInsights.tsx` mới (+ `docs/PLAN.md`). Không chạm `src/server/db.ts`, `supabase/migrations/*`, `package.json`, `AGENTS.md`, `CHANGELOG.md`, `changes/`. |
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (`exit 0`)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`). |
+| `npm test` (`vitest run`) | **PASS (`exit 0`)** | **15/15 test files, 130/130 tests passed** (`1.00s`), gồm `typed-answer.test.ts` (14), `stats.test.ts` (7), `repository.test.ts` (9), `api-integration.test.ts` (7). Chạy riêng `TZ=America/New_York npx vitest run tests/stats.test.ts`: **7/7 passed** (`297ms`). |
+| `npm run build` (`next build`) | **PASS (`exit 0`)** | Next.js `16.5.3` (Turbopack) compile `609ms`, TS `1062ms`, xuất CSS bundle `.next/static/chunks/2jg4w2pz3yiqp.css` (`69.505` bytes). |
+| Tailwind v4 CSS bundle (`2jg4w2pz3yiqp.css`) | **PASS** | Phát sinh đủ `lg:grid-cols-12`, `lg:col-span-6`, `lg:col-span-3`, `lg:border-l`, `lg:pl-5`, `focus-visible:outline-offset-[1px]`, `tracking-[0.18em]`, `max-w-44`, `bg-again-soft`, `text-again`, `overflow-visible`. |
+| Quét mẫu cấm & inline `#hex` (11 file `src/` chạm tới) | **PASS** | 0 kết quả cho `:\s*any`, `\bas any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `.innerHTML`, `.outerHTML`, `\beval\(`, `new Function`, `window.confirm`, `localStorage`, và `#[0-9a-fA-F]{3,8}`. |
+| Kiểm tra `StudyInsights.tsx` — SVG, `focus-visible` clipping, hover guard & tương phản | **PASS (kèm `R1I-01`, `R1I-03`, `R1I-04`)** | SVG thuần, 0 chart lib, 0 inline `#hex`. Cả `onPointerEnter`/`onPointerLeave` (`:301-308`) đều guard `e.pointerType !== 'mouse'`. `safeTabStopIdx` kẹp an toàn khi `forecast14d` đổi độ dài/rỗng. Outline `focus-visible:outline-offset-[1px]` (`3px` CSS) nằm gọn trong `viewBox="0 0 360 132"` kể cả tại `320px` (`3px / 0.689 = 4.35 < 8` trái/phải, `< 10` trên, `< 20` dưới — không cắt mép). Tương phản tính bằng Node: chữ `ink`/`muted` trên `surface` `16.91:1`/`6.89:1` (Sáng), `15.02:1`/`6.42:1` (Tối); `again` trên `again-soft` `5.91:1` (Sáng), `8.30:1` (Tối); cột `accent @ 0.68` trên `surface`/`subtle`: `4.45:1`/`4.12:1` (Sáng), `4.13:1`/`3.76:1` (Tối) — đạt WCAG 1.4.11 (`≥ 3:1`). |
+| Kiểm tra `src/core/stats.ts` (`computeStudyInsights`) | **PASS** | Không import circular từ `srs.ts`; dùng `getLocalStartOfDay` (an toàn DST/qua tháng/năm). `buildDueForecast` trả `offsetDays 0..14`, loại `new`/`suspended`/`NaN`, gộp quá hạn vào `0`, kẹp `days` an toàn. `computeRatingBreakdown` trả `accuracyPct: null` khi `total === 0`, loại log quá hạn 30 ngày & tương lai, kẹp `windowDays`. `computeCardDistribution` gồm 5 nhóm loại trừ lẫn nhau cộng đúng bằng `total` và `leechCount` khớp `computeDeckStats` (gồm cả `suspended`). Cả SQLite (`repository.ts:400`) lẫn Supabase (`supabase-repository.ts:274`) đều tính từ dữ liệu đã nạp (0 query phụ). |
+| Kiểm tra `ALL_DECKS_ID` (`queue`, `undo`, SQLite, Supabase, `LexiconApp`, `DeckDashboard`) | **PASS** | `queue/route.ts` dùng `ALL_DECKS_ID`; `undo/route.ts:22-28` chuẩn hóa `deckId === ALL_DECKS_ID` → bỏ `deckId` (giữ `logId` nếu có). `validateId('all')` hợp lệ (không nằm trong `FORBIDDEN_KEYS`). SQLite `undoLastReview` (`repository.ts:757-863`) và Supabase RPC `undo_latest_review_tx(p_log_id := null)` (`20261224000000_init_aeromech_schema.sql:331-389`) đều hoàn tác toàn cục xuyên deck khi không truyền `deckId`. `LexiconApp.tsx:35-69` chỉ dựng deck ảo khi `api.decks.length > 0` và truyền `allDecks={api.decks}` (chỉ bộ thẻ thật) vào `StudySession`. `DeckDashboard.tsx:191-204, 259` đổi đúng CTA primary duy nhất và disable `Ôn tất cả` khi `totalCards === 0`. |
+| Kiểm tra `StudySession.tsx` (Sửa `E`, Tạm ẩn, Gợi ý `H`) & `buildTypedHint()` | **PASS (kèm `R1I-02`)** | `aria-label="Sửa thẻ"` / `"Tạm ẩn thẻ"` không lộ `term`. `CardFormModal` nhận `allDecks` thật và `editingCard` snapshot ổn định (`prevResetKeyRef`). `sessionReviewedCount` giữ nguyên khi sửa/tạm ẩn. `latestUndo.term`/`deckId` đồng bộ khi sửa thẻ còn trong hàng đợi. `onKeyDown` guard `e.defaultPrevented`, dialog/alertdialog/listbox, IME (`isComposing \|\| keyCode === 229`), `isTypingTarget`, Ctrl/Meta/Alt. Probe Node `v26.15.1` trên `buildTypedHint()` (19 ca biên gồm `"a\u200B\u0307"`, `"e\u200B\u0301"`, `"1\u20E3 x"`, `"a\u200D"`, `"C++"`, `"Re_0"`, `"drag force coefficient"`, `""`, `"   "`): **19/19 OK**, strip ký tự vô hình trước `NFC`, grapheme-safe, luôn `revealedCount < totalMaskables` (khi `total > 0`). |
+
+### 2. Phát hiện CẦN HÀNH ĐỘNG (phải sửa & kiểm chứng lại trước khi vào `reviewer-2`)
+
+#### P0 / P1 (0)
+*Không phát hiện lỗi P0 hoặc P1.*
+
+#### P2 — Minor (3)
+
+##### `R1I-01` — `StudyInsights.tsx`: caption `<p>` vẫn gắn `aria-live="polite"` gây đọc lặp 2 lần và spam hàng đợi screen reader
+- **Vị trí**: `src/components/StudyInsights.tsx:370-379`.
+- **Tái hiện & tác động**: Lặp lại đúng lỗi `R1H-02` đã khắc phục ở `ReviewHeatmap.tsx:249-258`. Thẻ `<p>` hiển thị caption (`:370`) có `aria-live="polite"` trong khi component đã có sẵn vùng `<span className="sr-only" aria-live="polite" aria-atomic="true">{pinAnnouncement}</span>` (`:377-379`).
+  1. Khi duyệt bằng `ArrowLeft`/`ArrowRight`/`Home`/`End`, mỗi `<rect role="button" aria-label={label}>` đã tự công bố nhãn; cập nhật `activeDay` trong `<p aria-live="polite">` khiến screen reader **đọc lặp 2 lần**.
+  2. Rê chuột qua 15 cột (`onPointerEnter`/`onPointerLeave`) liên tục đẩy nội dung ngày và câu mặc định vào hàng đợi live region.
+- **Cách khắc phục đề xuất**: Gỡ `aria-live="polite"` khỏi thẻ `<p>` ở dòng `370`, chỉ giữ `pinAnnouncement` trên `<span className="sr-only" aria-live="polite" aria-atomic="true">` (`:377-379`).
+
+##### `R1I-02` — `StudySession.tsx`: nhánh lưu/tạm ẩn thành công nhưng `fetchStudyQueue` lỗi gây toast kép và giữ thẻ cũ trên màn hình
+- **Vị trí**: `src/components/StudySession.tsx:378-399` (`handleSaveEditedCard`) và `:445-482` (`handleSuspendCurrentCard`).
+- **Tái hiện & tác động**:
+  1. Trong `handleSaveEditedCard` (`removedFromQueue === true`), nếu `updateCard()` thành công nhưng `fetchStudyQueue()` ném lỗi, `catch (refreshErr)` (`:385-391`) phát toast `'error'` rồi **rơi thẳng xuống dòng `393`** phát thêm toast `'info'` thứ hai (`Đã lưu và tạm ẩn "..."` / `Đã chuyển "..." sang bộ thẻ khác.`).
+  2. Ở cả `handleSaveEditedCard` lẫn `handleSuspendCurrentCard` (khi `suspendedOk === true`), nếu `fetchStudyQueue()` lỗi thì `queueState.queue[0]` vẫn giữ thẻ vừa tạm ẩn/chuyển bộ thẻ làm thẻ đang học hiện hành (dễ thao tác sai lên thẻ đã rời hàng đợi).
+- **Cách khắc phục đề xuất**:
+  - Trong `catch (refreshErr)` của `handleSaveEditedCard` (`removedFromQueue`): loại `updated.id` khỏi `prev.queue` (cập nhật `prev.latestUndo` thành `null` nếu `!isAllDecks && updated.deckId !== deck.id && prev.latestUndo?.cardId === updated.id`), gọi `resetCardTransientState()`, phát duy nhất 1 toast `'error'`, và `return;`.
+  - Trong `catch (err)` của `handleSuspendCurrentCard` khi `suspendedOk === true`: loại `currentCard.id` khỏi `prev.queue` và gọi `resetCardTransientState()` kèm toast `'error'`.
+
+##### `R1I-03` — `StudyInsights.tsx`: `StackedBar` dùng `preserveAspectRatio="none"` với `<clipPath rx={6}>` làm méo bo góc thành hình elip dẹt
+- **Vị trí**: `src/components/StudyInsights.tsx:64-112`.
+- **Tái hiện & tác động**: Do `viewBox="0 0 200 12"` bị kéo giãn theo chiều ngang bằng `preserveAspectRatio="none"` (đặc biệt ở breakpoint `768px–1023px` trước `lg:grid-cols-12`, thanh rộng `~930px × 12px`, hệ số giãn ngang `~4.65×`), bán kính `rx={6}` bên trong `<clipPath>` bị kéo méo thành góc elip `~28px × 6px` (và `~9.1px × 6px` ngay trên `375px`). Ngoài ra, vạch phân cách `strokeWidth={1.5}` (`vectorEffect="non-scaling-stroke"`) canh giữa biên đoạn có thể che lấp hoàn toàn đoạn nhỏ (vd: 1/500 thẻ).
+- **Cách khắc phục đề xuất**: Bỏ `<defs>/<clipPath>` và `clipPath={...}`; bọc thanh SVG trong `<div className="h-3 w-full overflow-hidden rounded-full">` (trạng thái rỗng render `<div role="img" aria-label={ariaLabel} className="h-3 w-full rounded-full border border-line bg-subtle" />`). Cân nhắc giảm nét phân cách `<line>` từ `strokeWidth={1.5}` xuống `1` (hoặc đảm bảo `stroke` nằm nhẹ ở biên đoạn) để giữ rõ các nhóm số lượng rất nhỏ.
+
+#### P3 — Suggestion trong phạm vi Giai đoạn 2A (2)
+
+##### `R1I-04` — `StudyInsights.tsx`: đồng bộ định dạng số `vi-VN` trong `aria-label`, bỏ cứng mốc `14`, và tăng nhẹ `fontSize` trục X cho `375px`
+- **Vị trí**: `src/components/StudyInsights.tsx:182, 195, 211, 252, 356`.
+- **Mô tả & đề xuất**:
+  1. Định dạng số bằng `.toLocaleString('vi-VN')` trong `ratingAriaLabel` (`:182`), `distributionAriaLabel` (`:195`) và `aria-label` của `<svg>` dự báo (`:211`) cho khớp văn bản hiển thị.
+  2. Thay điều kiện cứng `day.offsetDays === 14` (`:252`) bằng `day.offsetDays === lastOffset` (`forecast14d[forecast14d.length - 1]?.offsetDays`).
+  3. Tăng `fontSize={9}` lên `fontSize={10}` (`:356`) để nhãn trục X rõ hơn trên `375px` (tỉ lệ `303/360` biến `9` thành `~7.6px`, còn `10` thành `~8.4px` và vẫn dư chỗ trong `padBottom = 24`).
+
+##### `R1I-05` — Bổ sung 3 assertion/ca biên nhỏ trong các file test Giai đoạn 2A
+- **Vị trí**: `tests/api-integration.test.ts:544-545, 577, 596`, `tests/repository.test.ts` (`REP-10`), `tests/typed-answer.test.ts` (`TYPED-13`).
+- **Đề xuất**:
+  1. `API-I07`: kiểm tra `expect(res.status).toBe(200)` trên 2 lệnh `postReview` (`:544-545`) và 2 lệnh unsuspend `patchCard` (`:577, :596`); bổ sung kiểm tra `POST /api/study/undo` với `{ deckId: 'all', logId: ... }` để phủ nhánh `validated.value.logId !== undefined` tại `src/app/api/study/undo/route.ts:24-25`.
+  2. `REP-10`: bổ sung kiểm tra hạn mức `dailyReviewLimit` toàn cục xuyên 2 deck (hiện mới test `dailyNewLimit: 2`).
+  3. `TYPED-13`: thêm ca `'e\u200B\u0301'` để ghim regression strip ký tự vô hình trước `NFC`.
+
+### 3. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN (không chặn `reviewer-2`)
+
+| Mã ID | Mức độ | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|--------|-------------------------|------------------|
+| `R1I-06` (`StudyInsights.tsx:281`: `fillOpacity={0.68}` trên cột dự báo không phải hôm nay) | P3 | Đạt tương phản `4.45:1`/`4.12:1` (Sáng) và `4.13:1`/`3.76:1` (Tối) trên `surface`/`subtle`, vượt chuẩn đồ họa WCAG 2.1 SC 1.4.11 (`≥ 3.0:1`). | Thiết kế `docs/PLAN.md` §4.1 |
+| `R1I-07` (`StudyInsights.tsx:290-300`: vùng chạm cột rộng `~19.3px` ở `375px`) | P3 | Ràng buộc vật lý để hiển thị đủ 15 cột dự báo trong `303px` không cuộn ngang (cao `~85.9px`); mọi dữ liệu đều đọc được qua phím mũi tên và phần tóm tắt. | Bố cục không cuộn ngang tại `docs/PLAN.md` §4.1 |
+| `R1I-08` (`LexiconApp.tsx:165` vs `AppHeader`: `activeView` vẫn là `'study'` nếu `api.decks` rỗng đột ngột) | P3 | Không thể kích hoạt qua UI thông thường (không có thao tác xóa bộ thẻ trong `StudySession`); `studyDeck` đã trả `null` an toàn để rơi về `DeckDashboard`. | Ngoài phạm vi / YAGNI |
+| `R1I-09` (`src/core/typed-answer.ts:218`: `WORD_SEPARATOR_RE = /[\s\-\/]/u` không tách `–` / `_`) | P3 | Tập ký tự phân tách tối giản theo thiết kế (chủ đích bỏ qua `'` cho `"Bernoulli's principle"`). | Đặc tả `docs/PLAN.md` §2.2 |
+| `R1I-10` (`StudySession.tsx:284-287, 1216-1220`: `hintPreview` vẫn tính khi `revealed === true`; nhắc phím vẫn ghi `H gợi ý` khi hết lượt/0 ký tự) | P3 | Chi phí nhỏ không đáng kể trên thẻ đơn và không gây lỗi chức năng hay lộ đáp án. | Ngoài phạm vi / YAGNI |
+| `R1I-11` (Chưa có DOM unit test & chưa kiểm tra trình duyệt thực `MAN-2A`) | P3 | Vitest chạy môi trường `node` không cài `jsdom`/`@testing-library/react` để tối giản phụ thuộc; môi trường CLI của `reviewer-1` không chạy headless browser. Cần kiểm chứng tay `375px`/`1440px` Sáng & Tối sau khi sửa `R1I-01`..`R1I-05`. | `AGENTS.md` §1 & giới hạn môi trường CLI |
+| `R1I-12` (`DeckDashboard.tsx:187-205` tại `375px` khi `totalDue >= 100`) | P3 | Tiêu đề + `Ôn tất cả (16)` vừa `343px`; với 3 chữ số, `flex-wrap` tự xuống dòng an toàn không tràn ngang và không xáo trộn 2 hàng toolbar dưới. | Thiết kế `docs/PLAN.md` §4.2 |
