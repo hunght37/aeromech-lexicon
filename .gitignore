@@ -10,3 +10,4 @@ coverage/
 .next/
 data/
 next-env.d.ts
+graphify-out/
