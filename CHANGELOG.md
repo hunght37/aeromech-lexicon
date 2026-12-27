@@ -55,6 +55,7 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
 - **Quy tắc commit & changelog gọn nhẹ (`2026-12-25`)**: cập nhật `AGENTS.md` và `changes/README.md` theo chuẩn Conventional Commits, ghi chú ngắn trong `changes/` và thứ tự triển khai zero-downtime cho migration DB ([chi tiết](./changes/2026-12-25-xoa-formula-example-notes-cloze.md)).
 - **Tối ưu biểu đồ nhiệt, công tắc và giao diện di động (`2026-12-27`)**: làm rõ bậc màu đầu ở giao diện sáng và viền ngày chưa tới ở giao diện tối, bổ sung điều hướng bàn phím kèm chi tiết từng ngày trên biểu đồ nhiệt, tăng độ tương phản công tắc khi tắt, đồng thời xếp gọn thanh công cụ bộ thẻ và gợi ý ô *Từ loại / Phân loại* ở màn hình nhỏ ([chi tiết](./changes/2026-12-27-goi-a-sua-loi-va-toi-uu-ui.md)).
 - **Đổi tên ứng dụng sang TechLex (`2026-12-27`)**: cập nhật tên thương hiệu hiển thị trên giao diện, tiêu đề trang, tệp Excel hướng dẫn mẫu và tên file sao lưu mới (`techlex-backup-YYYY-MM-DD.json`, vẫn khôi phục bình thường các bản sao lưu cũ) mà không ảnh hưởng dữ liệu cục bộ, giao diện đã lưu hay đường dẫn tải mẫu ([chi tiết](./changes/2026-12-27-doi-ten-sang-techlex.md)).
+- **Rút gọn tiêu đề tab trình duyệt (`2026-12-27`)**: đổi `<title>` từ `TechLex — Cơ khí & Hàng không SRS` thành `TechLex` trên toàn ứng dụng (`/` và `/login`), giữ nguyên mô tả chuyên ngành ([chi tiết](./changes/2026-12-27-rut-gon-title-techlex.md)).
 
 ### Removed (Loại bỏ)
 

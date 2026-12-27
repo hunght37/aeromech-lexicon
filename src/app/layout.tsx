@@ -5,7 +5,7 @@ import { THEME_COOKIE_NAME } from '@/core/types';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'TechLex — Cơ khí & Hàng không SRS',
+  title: 'TechLex',
   description:
     'Ứng dụng flashcard ôn tập ngắt quãng SM-2 cho tiếng Anh chuyên ngành Cơ khí & Hàng không – Vũ trụ, hỗ trợ KaTeX và nhập/xuất Excel.',
 };

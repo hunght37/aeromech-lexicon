@@ -846,3 +846,32 @@
 | `R1K-10` (Phụ đề chuyên ngành `Cơ khí & Hàng không SRS` / `Mechanical & Aerospace Engineering` trong `src/app/layout.tsx:8-10`, `package.json:5`, `scripts/generate-template-xlsx.mjs:14`) | Chủ đích giữ nguyên | Yêu cầu người dùng chỉ đổi tên thương hiệu sang `TechLex`, giữ nguyên phạm vi chuyên ngành Cơ khí – Hàng không. | `docs/PLAN.md` §1 |
 | `R1K-11` (Hạ tầng ngoài code: GitHub remote `https://github.com/hunght37/aeromech-lexicon.git`, Vercel project/subdomain & Supabase Auth Site/Redirect URLs, tên hiển thị dự án Supabase, tên thư mục cục bộ) | Hoãn / Ngoài phạm vi code | Cần thao tác thủ công tùy chọn từ Project Owner bên ngoài repo. | `docs/PLAN.md` §4 |
 | `R1K-12` (`REN-06`: kiểm chứng trực quan SSR/browser trên `/` và `/login` Sáng/Tối) | Hoãn (giới hạn môi trường CLI) | Môi trường CLI của `reviewer-1` không chạy headless browser; mã nguồn `layout.tsx`, `AppHeader.tsx`, `LoginForm.tsx`, `LexiconApp.tsx` và bản build production đã được kiểm chứng đầy đủ. | `AGENTS.md` §1 & giới hạn môi trường CLI |
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-27 (Rút gọn title trang thành TechLex)
+
+- **Ngày thực hiện**: 2026-12-27 (đối chiếu `git diff -- src/app/layout.tsx` và `docs/PLAN.md` §`Rút gọn title trang thành TechLex`)
+- **Phán quyết (Verdict)**: **`APPROVE`** *(có thể chuyển sang `reviewer-2` độc lập theo `AGENTS.md` §7)*
+- **Phát hiện cần hành động**: **P0: 0** · **P1: 0** · **P2: 0** · **P3: 0** (Tổng: 0)
+
+### 1. Kết quả kiểm chứng
+
+| Kiểm tra | Trạng thái | Ghi chú thực tế |
+|----------|------------|-----------------|
+| `git status -s` & `git diff --stat` | **PASS** | Chỉ có `M src/app/layout.tsx` (1 dòng) và `M docs/PLAN.md` (+30 dòng); 0 file untracked, 0 sửa ngoài phạm vi. |
+| Diff chính xác `src/app/layout.tsx:8` | **PASS** | `-  title: 'TechLex — Cơ khí & Hàng không SRS',` → `+  title: 'TechLex',`. Giữ nguyên `metadata.description` (`:9–10`), `katex.min.css`, fonts `<link>`, và SSR cookie `lexicon_theme` (`:18–22`). |
+| Kế thừa metadata `/` & `/login` | **PASS** | `src/app/layout.tsx` là layout duy nhất trong `src/app/`; cả `src/app/page.tsx` lẫn `src/app/login/page.tsx` đều không khai báo `metadata`/`generateMetadata` nên tự kế thừa `title: 'TechLex'`. |
+| Quét metadata/title khác (`src/`, `tests/`, `public/`) | **PASS** | 0 kết quả cho `document.title`, `openGraph`, `twitter`, `appleWebApp`, `applicationName`, `manifest`, `template:`, hoặc `Cơ khí & Hàng không SRS`; `public/` chỉ có 2 file `.xlsx`. |
+| `npm run typecheck` | **PASS (exit 0)** | `tsc --noEmit` 0 lỗi. |
+| `npm test` | **PASS (exit 0)** | `15/15` test files, `135/135` tests passed (`1.34s`). |
+| `npm run build` | **PASS (exit 0)** | Next.js `16.5.3` (Turbopack), compile `825ms`, TypeScript `1750ms`, static pages `2/2` (`132ms`). |
+
+### 2. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN (không chặn `reviewer-2`)
+
+| Mã ID | Loại | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|------|-------------------------|------------------|
+| `R1L-01` (`src/app/layout.tsx:9–10`: `metadata.description`) | Chủ đích giữ nguyên | Yêu cầu người dùng chỉ rút gọn `title` thành `TechLex`; mô tả chuyên ngành Cơ khí & Hàng không – Vũ trụ giữ nguyên. | `docs/PLAN.md` §1 |
+| `R1L-02` (Không thêm test riêng cho literal `metadata.title`) | Chủ đích giữ nguyên | YAGNI cho thay đổi literal 1 dòng; `tsc --noEmit` và `next build` đã xác nhận kiểu `Metadata` hợp lệ. | `docs/PLAN.md` §4.1 |
+| `R1L-03` (Kiểm chứng SSR trực tiếp `<title>TechLex</title>` trên server sống / trình duyệt cho `/` và `/login`) | Hoãn (giới hạn môi trường CLI) | Không khởi chạy server/headless browser trong bước review tĩnh; kế thừa `RootLayout` và `next build` đã xác nhận đạt. | `AGENTS.md` §1 & giới hạn môi trường CLI |

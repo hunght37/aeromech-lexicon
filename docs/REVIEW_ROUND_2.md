@@ -1074,3 +1074,40 @@ Round 1 ghi nhận `0` phát hiện cần hành động (`APPROVE`) và `12` m�
 | `R2K-02` *(mới ghi nhận)* — `AppHeader.tsx:58-112` ở `1440px`: do `TechLex` hẹp hơn `AeroMech Lexicon` (~72px), cụm `<nav>` nằm giữa `justify-between` dịch trái nhẹ (~36px) so với trước (đặc biệt khi hiện email pill ở `lg:`) | Ghi nhận không chặn (Cosmetic) | Hành vi flexbox `justify-between` chuẩn, không tràn/chồng lấn/cắt chữ; không cần thêm CSS grid 3 cột ngoài phạm vi đổi tên. | YAGNI / phạm vi đổi tên tối thiểu |
 | `R2K-03` *(mới ghi nhận)* — `public/mau-nhap-the-huong-dan.xlsx` (`xl/styles.xml`): SheetJS CE không ghi thuộc tính `wrapText` cho `Hướng dẫn!B9` (`wch: 28`, 50 ký tự) | Ghi nhận không chặn (Pre-existing) | Giống hệt `HEAD` trước đó (cải thiện 9 ký tự so với 59 ký tự cũ); các dòng kế cận `B6..B8, B10` đã dài 61–84 ký tự. | Giới hạn định dạng SheetJS CE & ngoài phạm vi |
 | `R2K-04` *(mới ghi nhận)* — `SettingsModal.tsx:119` (`Date.now()` client) vs `src/app/api/backup/route.ts:16` (`Date.now()` server) khi bấm tải ngay sát mốc `00:00` địa phương | Ghi nhận không chặn (Pre-existing) | Có thể lệch 1 ngày tên file nếu bấm lúc `23:59:59.999` và server xử lý lúc `00:00:00.001`; hành vi có sẵn trước đợt đổi tên, không ảnh hưởng dữ liệu hay khôi phục. | Hành vi có sẵn / ngoài phạm vi |
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-27 (Rút gọn title trang thành TechLex)
+
+- **Ngày thực hiện**: 2026-12-27 (kiểm chứng đối kháng độc lập `git diff -- src/app/layout.tsx` đối chiếu `AGENTS.md`, `docs/PLAN.md` mục `## Kế Hoạch Bổ Sung — 2026-12-27 (Rút gọn title trang thành TechLex)` và `docs/REVIEW_ROUND_1.md`).
+- **Phán quyết (Verdict)**: **`APPROVE`** *(**0 P0 · 0 P1 · 0 P2 · 0 P3 cần hành động** — đủ điều kiện chuyển sang cổng `security-auditor` theo `AGENTS.md` §7)*.
+- **Thống kê phát hiện**: **Actionable**: `0` | **Explicitly kept / deferred**: `4` (`R1L-01`..`R1L-03` xác minh độc lập từ Round 1 + `R2L-01` ghi nhận quan sát không chặn mới ở Round 2).
+
+> Không chỉnh sửa bất kỳ tệp nào trong `src/`, `tests/`, `public/`, `package.json`, `AGENTS.md`, `docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`, `CHANGELOG.md` hay `changes/`. Chỉ nối thêm mục này vào cuối `docs/REVIEW_ROUND_2.md` (giữ nguyên toàn bộ các phần trước đó).
+
+### 1. Kết quả kiểm chứng độc lập (Windows PowerShell 5.1)
+
+| Kiểm tra | Trạng thái | Bằng chứng thực tế |
+|----------|------------|--------------------|
+| `git status --short` & `git diff -- src/app/layout.tsx` | **PASS** | Chỉ `M src/app/layout.tsx` (`1` dòng: `-  title: 'TechLex — Cơ khí & Hàng không SRS',` → `+  title: 'TechLex',`), cùng `M docs/PLAN.md` (`+30`) và `M docs/REVIEW_ROUND_1.md` (`+29`); `0` file untracked, `0` sửa ngoài phạm vi. |
+| Không có route/file ghi đè `<title>` hay `metadata` | **PASS** | `src/app/` chỉ có 1 layout duy nhất (`src/app/layout.tsx`) và 2 trang (`src/app/page.tsx`, `src/app/login/page.tsx` — đều không khai báo `metadata`/`generateMetadata` nên kế thừa `title: 'TechLex'`). Quét `src/`, `tests/`, `next.config.ts`, `src/proxy.ts`: `0` kết quả cho `document.title`, `openGraph`, `twitter:`, `appleWebApp`, `applicationName`, `manifest`, `titleTemplate`, `template:`, `TechLex —`. Các khớp khác chỉ là `ConfirmDialog.tsx:18` (prop `title: string`), SVG tooltip `<title>` tại `ReviewHeatmap.tsx:230` & `StudyInsights.tsx:343`. `src/proxy.ts` chỉ ủy quyền `updateSession(request)`. Mọi tham chiếu `document.` trong `src/` chỉ là `querySelector`, `documentElement.classList`, `createElement('a')`, hoặc MIME `.xlsx`. `public/` chỉ có 2 file `.xlsx`. |
+| Bảo toàn `metadata.description` & SSR dark mode cookie | **PASS** | `src/app/layout.tsx` (37 dòng): giữ nguyên `metadata.description` (`:9–10`, khớp duy nhất khi quét `Cơ khí & Hàng không` trong `src/`), `import 'katex/dist/katex.min.css'` (`:3`), Google Fonts `<link>` (`:25–30`), không inline `<script>`, đọc `THEME_COOKIE_NAME` (`'lexicon_theme'`) qua `await cookies()` (`:18–20`) để gắn `className={isDark ? 'dark' : undefined}` lên `<html lang="vi" ... suppressHydrationWarning>` (`:23`). |
+| Mã hóa UTF-8 & chuẩn hóa NFC | **PASS** | `src/app/layout.tsx`: `1424` bytes, `hasBOM: false`, `isNFC: true`, `hasCR: false` (LF), `hasReplacementChar: false`, dòng 8 chính xác là `"  title: 'TechLex',"`. |
+| `npm run typecheck` | **PASS (`TYPECHECK_EXIT=0`)** | `tsc --noEmit` 0 lỗi. |
+| `npm test` | **PASS (`TEST_EXIT=0`)** | `15/15` test files, `135/135` tests passed (`1.40s`). |
+| `npm run build` | **PASS (`BUILD_EXIT=0`)** | Next.js `16.5.3` (Turbopack), compile `835ms`, TypeScript `1941ms`, `Generating static pages (2/2)` (`122ms`), toàn bộ 27 route (gồm `/_not-found`) + proxy build sạch. |
+
+### 2. Xác minh Round 1 (`R1L-01`..`R1L-03`) & Phát hiện mới
+
+- Round 1 báo `0` phát hiện cần hành động (`APPROVE`); kiểm chứng độc lập xác nhận cả 3 mục `R1L-01`..`R1L-03` đều chính xác.
+- **Phát hiện CẦN HÀNH ĐỘNG (Actionable)**: **P0: 0 · P1: 0 · P2: 0 · P3: 0** (Tổng: `0`).
+
+### 3. Mục CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN & Ghi chú không chặn (`security-auditor`)
+
+| Mã ID | Loại | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|------|-------------------------|------------------|
+| `R1L-01` (`src/app/layout.tsx:9–10`: `metadata.description`) | Chủ đích giữ nguyên | Yêu cầu người dùng chỉ rút gọn `title` thành `TechLex`; mô tả chuyên ngành Cơ khí & Hàng không – Vũ trụ giữ nguyên. | `docs/PLAN.md` §1 |
+| `R1L-02` (Không thêm test riêng cho literal `metadata.title`) | Chủ đích giữ nguyên | YAGNI cho thay đổi literal 1 dòng; `tsc --noEmit` và `next build` đã xác nhận kiểu `Metadata` hợp lệ. | `docs/PLAN.md` §4.1 |
+| `R1L-03` (Kiểm chứng trực tiếp `<title>TechLex</title>` trên server sống / trình duyệt cho `/` và `/login`) | Hoãn (giới hạn môi trường CLI) | Không chạy server/headless browser trong bước review tĩnh; cấu trúc kế thừa `RootLayout`, diff 1 dòng và `next build` đã xác nhận đạt. | `AGENTS.md` §1 & giới hạn môi trường CLI |
+| `R2L-01` *(mới ghi nhận)* — Route mặc định `/_not-found` của Next.js | Ghi nhận không chặn (Info / Pre-existing) | Dự án chưa có `src/app/not-found.tsx` tùy chỉnh, nên trang 404 mặc định của Next.js có thể tự đặt title 404 mặc định dù dùng chung `RootLayout`. Ngoài phạm vi task rút gọn `title` ứng dụng (YAGNI). | Hành vi mặc định Next.js 16 & phạm vi `docs/PLAN.md` §1 |

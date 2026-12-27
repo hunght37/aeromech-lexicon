@@ -1687,3 +1687,33 @@ export interface BulkCardActionResult {
 5. Cập nhật `tests/api-integration.test.ts` (`API-I06`) và bổ sung assertion `REN-02`, `REN-03` trong `tests/excel.test.ts`.
 6. Kiểm chứng: chạy `npm run typecheck`, `npm test`, `npm run build`, `npm ls --depth=0`, kiểm tra quét `aeromech` theo `REN-05` — tất cả exit code `0`; kiểm tra `git diff --stat` xác nhận không chạm lịch sử, migration, hay `public/mau-tu-vung-co-khi-hang-khong.xlsx`.
 7. Tuân thủ đúng chuỗi cổng bắt buộc trong `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer` (ghi `changes/2026-12-27-doi-ten-techlex.md`, cập nhật `changes/README.md` và `CHANGELOG.md`).
+
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-27 (Rút gọn title trang thành TechLex)
+
+### 1. Mục tiêu & Phạm vi
+- Yêu cầu người dùng: `"phần title xóa đi để lại mỗi TechLex thôi"`.
+- Chỉ sửa đúng **1 dòng** trong **1 file mã nguồn**. Giữ nguyên `metadata.description` (`src/app/layout.tsx:9-10`), UI hiển thị, API, DB, test hiện có và tài liệu lịch sử.
+
+### 2. Rà soát toàn bộ nguồn browser title trong `src/`
+- **Nguồn duy nhất cần sửa**:
+  - `src/app/layout.tsx:8` — `'TechLex — Cơ khí & Hàng không SRS'` → `'TechLex'`.
+- **Đã kiểm tra, không cần sửa**:
+  - `src/app/page.tsx` và `src/app/login/page.tsx`: không khai báo `metadata` / `generateMetadata` → tự kế thừa `title: 'TechLex'`.
+  - Không có `openGraph`, `twitter`, `appleWebApp`, `titleTemplate`, `applicationName`, `manifest`, hay `document.title` trong `src/`.
+  - Các kết quả khác (`ConfirmDialog.tsx:18` prop `title: string`, `ReviewHeatmap.tsx:230` & `StudyInsights.tsx:343` SVG tooltip `<title>`, `StudySession.tsx:903` comment JSX) không phải tiêu đề trình duyệt.
+  - Không có test nào trong `tests/` assert chuỗi `<title>` cũ.
+
+### 3. Thay đổi chính xác
+
+| File | Dòng | Trước | Sau |
+|------|------|-------|-----|
+| `src/app/layout.tsx` | 8 | `  title: 'TechLex — Cơ khí & Hàng không SRS',` | `  title: 'TechLex',` |
+
+### 4. Trường hợp biên & Kiểm chứng (cho `coder`)
+1. Sửa đúng dòng 8 của `src/app/layout.tsx`; không thêm file hay test mới (YAGNI — thay đổi literal 1 dòng, SSR metadata được Next.js render trực tiếp).
+2. Chạy `npm run typecheck`, `npm test`, `npm run build` — cả 3 exit code `0`.
+3. Xác nhận `git diff` chỉ đổi đúng 1 dòng tại `src/app/layout.tsx:8` và thẻ `<title>` khi render SSR trên `/` và `/login` đều là `TechLex` (không còn `— Cơ khí & Hàng không SRS`), giữ nguyên `meta[name="description"]` và dark mode cookie `lexicon_theme`.
+4. Đi đủ cổng bắt buộc theo `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer`.

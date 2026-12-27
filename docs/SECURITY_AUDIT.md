@@ -536,3 +536,39 @@
 | `R2K-02` | Cosmetic (không chặn) | Cụm `<nav>` ở `AppHeader.tsx` (`1440px`) dịch trái nhẹ ~36px do nhãn `TechLex` hẹp hơn; không tràn/cắt chữ, không rủi ro bảo mật. | `docs/REVIEW_ROUND_2.md` §4 / YAGNI |
 | `R2K-03` | Pre-existing (không chặn) | SheetJS CE không ghi `wrapText` cho `Hướng dẫn!B9` (đã ngắn hơn 9 ký tự so với `HEAD`); thuần hiển thị. | Giới hạn SheetJS CE / ngoài phạm vi |
 | `R2K-04` | Pre-existing (không chặn) | `SettingsModal.tsx:119` và `src/app/api/backup/route.ts:16` gọi `Date.now()` riêng biệt nên sát `00:00` có thể lệch 1 ngày tên file; không ảnh hưởng dữ liệu hay khôi phục. | Hành vi sẵn có / ngoài phạm vi |
+
+
+---
+
+## Kiểm toán bổ sung — 2026-12-27 (Rút gọn title trang thành TechLex)
+
+- **Ngày thực hiện**: 2026-12-27 (sau khi hoàn tất Vòng 1 `APPROVE` với `0` mục cần hành động và Vòng 2 `APPROVE` với `0` mục cần hành động).
+- **Phạm vi**: `git diff -- src/app/layout.tsx` (đổi 1 dòng literal `metadata.title`: `'TechLex — Cơ khí & Hàng không SRS'` → `'TechLex'`), xác minh không đổi `next.config.ts`, `package.json`, `package-lock.json`, `src/proxy.ts`, `AGENTS.md`, cùng `npm audit --omit=dev --json` (chỉ đọc) và `.next/static`. Chỉ nối thêm mục này vào `docs/SECURITY_AUDIT.md` (giữ nguyên toàn bộ các phần trước).
+- **Phán quyết (Verdict)**: **`APPROVE`**
+- **Thống kê phát hiện (đợt này)**: Critical: **0** · High: **0** · Medium: **0** · Low: **0** · Info: **0** *(không phát sinh lỗ hổng hay hồi quy bảo mật nào)*.
+
+### 1. Kết quả kiểm chứng bảo mật
+
+| Hạng mục | Kết quả | Bằng chứng thực tế |
+|----------|---------|--------------------|
+| **Diff & XSS / DOM sinks** (`src/app/layout.tsx:8`) | **PASS** | `git diff -- src/app/layout.tsx` chỉ đổi 1 dòng: `-  title: 'TechLex — Cơ khí & Hàng không SRS',` → `+  title: 'TechLex',` (literal chuỗi tĩnh, React/Next.js tự escape khi render `<title>`). Quét tĩnh `src/app/layout.tsx`: **0** kết quả cho `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, `eval(`, `new Function`, `javascript:`, `window.open`, `target="_blank"`, `<script`, `localStorage`, `sessionStorage`, `document.cookie`, `@ts-ignore`, `@ts-expect-error`, `: any`, `as any`, `as unknown as`, `console.`, và **0** mẫu secret (`AKIA`, `AIza`, `sk-`, `eyJ`, `SUPABASE_SERVICE_ROLE`, `PRIVATE KEY`, `password`, `secret`). |
+| **CSP / HTTP Headers / Cookie SSR** | **PASS** | `git diff --exit-code -- next.config.ts package.json package-lock.json src/proxy.ts AGENTS.md` trả exit **`0`** (không thay đổi). Trong `src/app/layout.tsx`, giữ nguyên `metadata.description` (`:9–10`), `katex.min.css` (`:3`), Google Fonts `<link>` (`:25–30`), **0** inline `<script>`, và logic SSR cookie `THEME_COOKIE_NAME` (`'lexicon_theme'`, `await cookies()`, so khớp `=== 'dark'` tại `:18–23`). |
+| **Dependency Audit** (`npm audit --omit=dev --json`) | **PASS** | Chỉ đọc, exit **`0`**: **0 vulnerabilities** (`critical: 0`, `high: 0`, `moderate: 0`, `low: 0`, `info: 0`) trên **89** prod dependencies (`149` dev, `131` optional, `286` total). `package-lock.json` giữ nguyên `xlsx@0.20.3` từ `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`. Cảnh báo dev-only `S-04` không đổi. |
+| **Phạm vi tệp & Build Hygiene** | **PASS** | `git status -s` chỉ gồm 4 tệp tracked đã sửa (`docs/PLAN.md`, `docs/REVIEW_ROUND_1.md`, `docs/REVIEW_ROUND_2.md`, `src/app/layout.tsx`; **0** tệp untracked). `.next/static`: **0** source map `.map`. `git ls-files data/`: trống. |
+
+### 2. Mục chủ đích giữ nguyên / hoãn (tuân thủ `AGENTS.md` §7)
+
+| Mã ID | Mức độ / Loại | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|---------------|-------------------------|------------------|
+| `R1L-01` | Chủ đích giữ nguyên | Giữ nguyên `metadata.description` (`src/app/layout.tsx:9–10`) theo yêu cầu người dùng chỉ rút gọn `title` thành `TechLex`. | `docs/PLAN.md` §1 |
+| `R1L-02` | Chủ đích giữ nguyên | Không thêm test riêng cho literal `metadata.title` 1 dòng (YAGNI); `tsc --noEmit` và `next build` đã xác nhận hợp lệ. | `docs/PLAN.md` §4.1 |
+| `R1L-03` | Hoãn (giới hạn CLI) | Kiểm chứng trực tiếp `<title>TechLex</title>` trên server sống / trình duyệt cho `/` và `/login` nằm ngoài môi trường CLI không headless browser. | `AGENTS.md` §1 & giới hạn môi trường CLI |
+| `R2L-01` | Info (không chặn) | Dự án chưa có `src/app/not-found.tsx` tùy chỉnh nên `/_not-found` mặc định của Next.js 16 có thể dùng title 404 mặc định; ngoài phạm vi task (YAGNI). | `docs/REVIEW_ROUND_2.md` §3 |
+| `S-03` | Medium | Giữ `'unsafe-inline'` trong `script-src` của CSP (và chưa thêm COOP/CORP) do đánh đổi hydration Next.js 16 ở chế độ local zero-config; cần chuyển sang nonce qua `proxy.ts` trước khi triển khai công khai nhiều người dùng. | Quyết định nền (`docs/SECURITY_AUDIT.md`, ngoài phạm vi) |
+| `S-04` | Low | Cảnh báo `vitest@3.2.7` / `tinypool@1.1.1` / `@vitest/mocker@3.2.7` chỉ thuộc `devDependencies` (`npm audit --omit=dev` = 0 lỗ hổng); nâng cấp major ngoài phạm vi (`package-lock.json` không đổi). | `docs/SECURITY_AUDIT.md` & `docs/PLAN.md` |
+| `S-06` / `R2-09` | Low / P3 | `src/core/excel.ts` dùng `Object.hasOwn(workbook.Sheets, sheetName)` (đã chặn kế thừa prototype và `sheets` là `Map`), không bổ sung kiểm tra `FORBIDDEN_KEYS.has(sheetName)` dư thừa. | Ngoài phạm vi / YAGNI |
+| `S-09` | Low | `assertSameOrigin` cho phép request thiếu cả `Origin` lẫn `Sec-Fetch-Site` để tương thích CLI/test cục bộ; cần xác thực + CSRF token nếu mở rộng dịch vụ đa người dùng trên Internet. | Quyết định nền (`docs/SECURITY_AUDIT.md`, ngoài phạm vi) |
+| `S-13` | Info | Chưa loại bỏ ký tự Bidi embedding/override/isolate (`\u202A-\u202E`, `\u2066-\u2069`) trong `normalizeTypedAnswer`; không khớp giả đáp án đúng và rủi ro giả mạo hiển thị tự học SRS nằm ngoài phạm vi. | `docs/SECURITY_AUDIT.md` (Gói A) |
+| `S-14` | Low | 2 inline `style={{ backgroundColor: seg.fill }}` trong `StudyInsights.tsx` chỉ dùng CSS var tĩnh (0 injection); tiếp tục hoãn ngoài phạm vi task. | `docs/SECURITY_AUDIT.md` (Giai đoạn 2A / 2B) |
+| `S-15` | Info | `validateId()` cho phép giá trị dự trữ `'all'` trong backup JSON thủ công / `targetDeckId` (0 rủi ro auth/RLS/cross-user; `createDeck` luôn sinh `deck-${randomUUID()}`). | `docs/SECURITY_AUDIT.md` (Giai đoạn 2A) / YAGNI |
+| `S-16` | Info | `bulk_cards_tx` nhận `p_now` nếu caller xác thực gọi trực tiếp PostgREST RPC (chỉ ảnh hưởng thẻ của chính caller; API route luôn dùng server `Date.now()`). | `docs/SECURITY_AUDIT.md` (Giai đoạn 2B) / YAGNI |
