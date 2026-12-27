@@ -13,7 +13,7 @@ export async function GET(): Promise<NextResponse> {
     const repo = await getActiveRepository();
     const state = await repo.exportFullState();
     const json = serializeBackup(state, now);
-    const fileName = `aeromech-lexicon-backup-${getLocalDateKey(now)}.json`;
+    const fileName = `techlex-backup-${getLocalDateKey(now)}.json`;
 
     return new NextResponse(json, {
       status: 200,

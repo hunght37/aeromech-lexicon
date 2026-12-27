@@ -1,8 +1,8 @@
 {
-  "name": "aeromech-lexicon",
+  "name": "techlex",
   "version": "1.0.0",
   "private": true,
-  "description": "AeroMech Lexicon — Fullstack Next.js App Router spaced repetition flashcard app for Mechanical & Aerospace Engineering with KaTeX, SQLite persistence, and Excel import/export.",
+  "description": "TechLex — Fullstack Next.js App Router spaced repetition flashcard app for Mechanical & Aerospace Engineering with KaTeX, SQLite persistence, and Excel import/export.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

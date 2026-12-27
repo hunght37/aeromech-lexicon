@@ -1,6 +1,6 @@
 # Thư mục `changes/` — Nhật ký thay đổi gọn theo từng task
 
-Mỗi task thay đổi **AeroMech Lexicon** tạo đúng **1 file Markdown** theo quy ước:
+Mỗi task thay đổi **TechLex** tạo đúng **1 file Markdown** theo quy ước:
 
 ```text
 changes/YYYY-MM-DD-<slug-khong-dau>.md
@@ -34,3 +34,4 @@ changes/YYYY-MM-DD-<slug-khong-dau>.md
 - [2026-12-27-goi-a-sua-loi-va-toi-uu-ui.md](./2026-12-27-goi-a-sua-loi-va-toi-uu-ui.md) — Gói A: sửa auto-map Excel, chấm điểm gõ từ, A11y `<Switch>`/`StudySession`/`ReviewHeatmap`, tối ưu màu & `375px`; hoàn tất đủ cổng tuần tự (`APPROVE`, `0/0/0/0/1` Info `S-13`).
 - [2026-12-27-giai-doan-2a-on-tat-ca-va-thong-ke.md](./2026-12-27-giai-doan-2a-on-tat-ca-va-thong-ke.md) — Giai đoạn 2A: `Ôn tất cả` xuyên bộ thẻ, sửa (`E`)/tạm ẩn ngay trong phiên học, gợi ý `Gõ từ` (`H`) và bảng thống kê SVG `StudyInsights`; hoàn tất đủ cổng tuần tự (`APPROVE_WITH_NOTES`, `0/0/0/1/1`, `130/130` tests).
 - [2026-12-27-giai-doan-2b-thao-tac-hang-loat-va-phat-am.md](./2026-12-27-giai-doan-2b-thao-tac-hang-loat-va-phat-am.md) — Giai đoạn 2B: lọc `cardType`/`suspended`, thao tác hàng loạt 6 hành động (`POST /api/cards/bulk` + RPC `bulk_cards_tx`), cài đặt `autoPlayAudio`/`speechRate` và migration additive; hoàn tất đủ cổng tuần tự (`APPROVE`, `0/0/0/0/1` Info `S-16`, `135/135` tests).
+- [2026-12-27-doi-ten-sang-techlex.md](./2026-12-27-doi-ten-sang-techlex.md) — Đổi tên thương hiệu hướng người dùng sang **TechLex** trên 15 file (giữ nguyên DB/cookie/seed/migration/URL mẫu và tương thích restore bản sao lưu cũ); hoàn tất đủ cổng tuần tự (`APPROVE`, `0/0/0/0/0`, `135/135` tests).

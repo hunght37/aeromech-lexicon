@@ -785,3 +785,64 @@
 | `R1J-09` (`CardBrowser.tsx:241-250`: nút `Đặt lại SRS` đơn lẻ không mở `ConfirmDialog`) | P3 | Thao tác hàng loạt `resetSrs` và `delete` đều đã dùng `ConfirmDialog` (`:800-823`, 0 `window.confirm`); nút đơn lẻ giữ nguyên hành vi cũ ngoài phạm vi 2B. | Phạm vi `docs/PLAN.md` §5.3 (chỉ bulk actions) |
 | `R1J-10` (`ToastHost.tsx:15` `z-[60]` trên `AlertDialog` `z-50` khi lỗi thao tác hàng loạt) | P3 | Radix khóa `pointer-events: none` trên `body` nên nút `X` của toast không bấm được khi hộp xác nhận đang mở, nhưng toast vẫn đọc qua `aria-live` và tự tắt sau `4.8s` (hành vi phân tầng sẵn có). | Kiến trúc `ToastHost` / Radix `AlertDialog` hiện hữu |
 | `R1J-11` (Chưa có DOM unit test & chưa kiểm chứng trình duyệt thực `MAN-2B`) | P3 | Vitest chạy môi trường `node` (không cài `jsdom`/`@testing-library/react` để tối giản phụ thuộc); môi trường CLI của `reviewer-1` không chạy headless browser. Cần QA thủ công `MAN-2B` trên `375px`/`1440px`, Sáng & Tối sau khi sửa `R1J-01`..`R1J-05`. | `AGENTS.md` §1 & giới hạn môi trường CLI |
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-27 (Đổi tên dự án sang TechLex)
+
+- **Ngày thực hiện**: 2026-12-27 (đối chiếu `HEAD` `a56a02e` với working tree `git diff`)
+- **Phạm vi**: Độc lập kiểm tra toàn bộ **15 file mã nguồn/cấu hình/test/tài sản thay đổi** (14 file văn bản + `public/mau-nhap-the-huong-dan.xlsx` sinh lại) cùng `docs/PLAN.md` (`## Kế Hoạch Bổ Sung — 2026-12-27 (Đổi tên dự án sang TechLex)`), đối chiếu nghiêm ngặt với `AGENTS.md`.
+- **Phán quyết (Verdict)**: **`APPROVE`** *(không có phát hiện cần hành động; có thể chuyển sang cổng `reviewer-2` độc lập theo `AGENTS.md` §7)*
+- **Thống kê phát hiện cần hành động**: **P0: 0** · **P1: 0** · **P2: 0** · **P3: 0** (Tổng: 0 mục cần hành động)
+- **Mục chủ đích giữ nguyên / hoãn**: 12 mục (`R1K-01`..`R1K-12`) — ghi rõ ở mục 3.
+
+### 1. Kết quả kiểm chứng (chạy mới trong Windows PowerShell 5.1)
+
+| Kiểm tra | Trạng thái | Ghi chú thực tế |
+|----------|------------|-----------------|
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (exit 0)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`). |
+| `npm test` (`vitest run`) | **PASS (exit 0)** | **15/15 test files, 135/135 tests passed** (`1.06s`), bao gồm `API-I06` (`REN-01`), `XLS-06` (`REN-02`), `XLS-09` (`REN-03`), `XLS-07` (`REN-04`). |
+| `npm run build` (`next build`) | **PASS (exit 0)** | Next.js `16.5.3` (Turbopack), compile `652ms`, TypeScript `1311ms`, `Generating static pages (2/2)` sạch sẽ. |
+| `npm ls --depth=0` (`REN-05`) | **PASS (exit 0)** | Hiển thị `techlex@1.0.0`, toàn bộ dependency khớp `package.json`/`package-lock.json`. |
+| `git diff --name-only` & phạm vi 15 file | **PASS** | Đúng **15 file** kế hoạch + `docs/PLAN.md` (tổng 16 file modified, 0 file untracked): `AGENTS.md`, `changes/README.md`, `package.json`, `package-lock.json`, `public/mau-nhap-the-huong-dan.xlsx`, `scripts/generate-template-xlsx.mjs`, `src/app/api/backup/route.ts`, `src/app/layout.tsx`, `src/components/AppHeader.tsx`, `src/components/LexiconApp.tsx`, `src/components/LoginForm.tsx`, `src/components/SettingsModal.tsx`, `src/core/excel.ts`, `tests/api-integration.test.ts`, `tests/excel.test.ts`. |
+| `package-lock.json` diff chi tiết | **PASS** | Đối chiếu từng dòng với `HEAD`: **đúng 2 dòng thay đổi** — dòng `2` và dòng `8` (`"name": "aeromech-lexicon"` → `"name": "techlex"`). **0** thay đổi version, dependency hay integrity hash. |
+| `AGENTS.md` (2 block Next.js + §1–§9) | **PASS** | So khớp byte-for-byte với `HEAD`: `BEGIN:nextjs-agent-rules` (`len: 674`, khớp 100%), `BEGIN:nextjs-agent-upgrade` (`len: 347`, khớp 100%), toàn bộ `§1–§9` (`len: 24055`, khớp 100%). Chỉ cập nhật dòng `2`, `5`, `7` (giữ `AeroMech Lexicon` làm tên thư mục gốc vật lý), `8`. |
+| `public/mau-nhap-the-huong-dan.xlsx` (SheetJS + XML ZIP thô) | **PASS** | 2 sheet `['Hướng dẫn', 'Nhập thẻ tại đây']` (`30` và `4` dòng). Diff từng ô với `HEAD`: chỉ đổi đúng 2 ô **`Hướng dẫn!A1`** (`— AEROMECH LEXICON` → `— TECHLEX`) và **`Hướng dẫn!B9`** (`Mở AeroMech Lexicon` → `Mở TechLex`); sheet `Nhập thẻ tại đây` không đổi ô nào. `Formula count: 0` (cả SheetJS `cellFormula: true` lẫn quét thẻ `<f[\s>]` trong toàn bộ **11/11 entry ZIP XML**). `Props` không chứa `aeromech`; `aeromech` = `0` lần xuất hiện toàn workbook (`xl/worksheets/sheet1.xml` có `techlex=True`, `aeromech=False`, `formulaTag=False`). Dung lượng giảm `15687 → 15671` bytes đúng với độ dài chuỗi mới ngắn hơn. |
+| `public/mau-tu-vung-co-khi-hang-khong.xlsx` & file không chạm | **PASS** | `git diff --name-only` rỗng cho `public/mau-tu-vung-co-khi-hang-khong.xlsx`, `scripts/generate-sample-xlsx.mjs`, `src/server/db.ts`, `src/core/types.ts`, `src/core/seed.ts`, `supabase/migrations/`, `tests/auth-email-confirm.test.ts`, `CHANGELOG.md`. Xác nhận `mau-tu-vung-co-khi-hang-khong.xlsx` có `0` công thức, `0` `aeromech`, `0` `techlex`; `data/lexicon.db` nguyên vẹn (`4096` bytes, `LastWriteTime 12/24/2026 4:21:23 AM`). |
+| Quét hồi quy `aeromech` & `lexicon` (`REN-05`) | **PASS** | `git grep -i -n 'aeromech' -- src/ scripts/ package.json package-lock.json` trả **0 kết quả** (`exit 1`). `git grep -i -n 'aeromech'` (trừ `docs/`, `CHANGELOG.md`, `changes/`, `supabase/migrations/`) chỉ còn các mục thuộc allowlist (xem mục 3) và dòng assertion phủ định `tests/excel.test.ts:269`. `git grep -i -n 'lexicon'` chỉ còn định danh nội bộ và dòng lịch sử `changes/README.md:22`. |
+| Kiểm tra kế thừa `<title>` & backup/restore | **PASS** | `src/app/login/page.tsx` không ghi đè `metadata` nên tự kế thừa `'TechLex — Cơ khí & Hàng không SRS'` từ `src/app/layout.tsx:8`. Cả `src/app/api/backup/route.ts:16` và `src/components/SettingsModal.tsx:119` đều dùng `techlex-backup-${getLocalDateKey(...)}.json`. `serializeBackup`/`validateAppState` không chứa hay kiểm tra tên ứng dụng, nên bản sao lưu `aeromech-lexicon-backup-*.json` cũ vẫn khôi phục bình thường. |
+| Kiểm tra tệp không tồn tại theo kế hoạch | **PASS** | Xác nhận `README.md`, `vercel.json`, `supabase/config.toml` đều không tồn tại. |
+
+### 2. Phát hiện CẦN HÀNH ĐỘNG (Actionable Findings)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (0)
+*Không phát hiện lỗi P1.*
+
+#### P2 — Minor (0)
+*Không phát hiện lỗi P2.*
+
+#### P3 — Suggestion trong phạm vi (0)
+*Không phát hiện lỗi P3 cần hành động trong phạm vi đợt đổi tên. Toàn bộ 15 file diff bám sát `docs/PLAN.md` và không phát sinh hồi quy, thay đổi dependency hay sai lệch lịch sử.*
+
+*(Ghi chú tiến độ quy trình: `changes/2026-12-27-doi-ten-techlex.md` và dòng cập nhật tương ứng trong `changes/README.md` / `CHANGELOG.md` sẽ được tạo ở cổng `changelog-writer` sau khi `reviewer-2` và `security-auditor` hoàn tất theo `AGENTS.md` §7.)*
+
+### 3. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN (không chặn `reviewer-2`)
+
+| Mã ID | Mức độ / Loại | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|---------------|-------------------------|------------------|
+| `R1K-01` (`AGENTS.md:7`: ``Thư mục gốc (Workspace root): `AeroMech Lexicon` ``) | Chủ đích giữ nguyên | Phản ánh tên thư mục vật lý hiện tại trên ổ đĩa (`c:\Users\ADMIN\Documents\AeroMech Lexicon`). | `docs/PLAN.md` §2A, §4.4 |
+| `R1K-02` (`docs/*` các phần cũ, `CHANGELOG.md`, `changes/2026-*.md`, `changes/README.md:22`) | Chủ đích giữ nguyên | Hồ sơ lịch sử dự án — không viết lại lịch sử các đợt trước. | `docs/PLAN.md` §2B |
+| `R1K-03` (`supabase/migrations/20261224000000_init_aeromech_schema.sql`, `20261225000000_*.sql`, `20261227000000_*.sql` — tên file & dòng 1 `-- AeroMech Lexicon`) | Chủ đích giữ nguyên | Migration SQL đã áp dụng — cấm sửa hoặc đổi tên để tránh lệch lịch sử migration. | `docs/PLAN.md` §2B |
+| `R1K-04` (`data/lexicon.db` & `src/server/db.ts:94`) | Chủ đích giữ nguyên | Giữ đường dẫn SQLite cục bộ tránh tự tạo DB rỗng mới và mất dữ liệu hiện có. | `docs/PLAN.md` §2B |
+| `R1K-05` (`THEME_COOKIE_NAME = 'lexicon_theme'` tại `src/core/types.ts:306`) | Chủ đích giữ nguyên | Tránh làm mất tùy chọn giao diện Sáng/Tối đã lưu của người dùng. | `docs/PLAN.md` §2B |
+| `R1K-06` (`seed-aero-*` tại `src/core/seed.ts:239`) | Chủ đích giữ nguyên | Tránh phá tính lũy đẳng khi re-seed và khóa ngoại của các thẻ mẫu đã nạp. | `docs/PLAN.md` §2B |
+| `R1K-07` (`public/mau-tu-vung-co-khi-hang-khong.xlsx`, `scripts/generate-sample-xlsx.mjs`, URL `/mau-*.xlsx` tại `DeckDashboard.tsx:216-231` & `ImportWizard.tsx:274-284`) | Chủ đích giữ nguyên | Bảo toàn URL/bookmark tải template; file sample đã kiểm chứng có `0` `aeromech`, `0` công thức nên không tái sinh để tránh churn nhị phân. | `docs/PLAN.md` §2B |
+| `R1K-08` (Định danh TypeScript / animation nội bộ: `LexiconApp`, `useLexiconApi`, `UseLexiconApiResult`, `LexiconCard`, `layoutId="lexicon-active-nav"`, `layoutId="lexicon-study-mode"`, `openLexiconDatabase`, `LexiconRepository`, `AsyncLexiconRepository`, `createLexiconRepository`, `globalForLexicon`, `__lexiconRepository`, fallback `'lexicon-export'` tại `http.ts:260,274` & `download.ts:1`, tiền tố thư mục tạm test `aeromech-api-`/`aeromech-edge-`/`aeromech-fix-`/`aeromech-migrate-`) | Chủ đích giữ nguyên | Ký hiệu kỹ thuật nội bộ / tên thư mục tạm kiểm thử, không hiển thị tới người dùng; tránh diff thừa gây rủi ro. | `docs/PLAN.md` §2B |
+| `R1K-09` (`tests/auth-email-confirm.test.ts` — URL `https://aeromech-lexicon.vercel.app`) | Chủ đích giữ nguyên | Khớp tên miền Vercel live hiện tại; chỉ cập nhật nếu Project Owner đổi tên dự án / subdomain Vercel. | `docs/PLAN.md` §2B, §4.2 |
+| `R1K-10` (Phụ đề chuyên ngành `Cơ khí & Hàng không SRS` / `Mechanical & Aerospace Engineering` trong `src/app/layout.tsx:8-10`, `package.json:5`, `scripts/generate-template-xlsx.mjs:14`) | Chủ đích giữ nguyên | Yêu cầu người dùng chỉ đổi tên thương hiệu sang `TechLex`, giữ nguyên phạm vi chuyên ngành Cơ khí – Hàng không. | `docs/PLAN.md` §1 |
+| `R1K-11` (Hạ tầng ngoài code: GitHub remote `https://github.com/hunght37/aeromech-lexicon.git`, Vercel project/subdomain & Supabase Auth Site/Redirect URLs, tên hiển thị dự án Supabase, tên thư mục cục bộ) | Hoãn / Ngoài phạm vi code | Cần thao tác thủ công tùy chọn từ Project Owner bên ngoài repo. | `docs/PLAN.md` §4 |
+| `R1K-12` (`REN-06`: kiểm chứng trực quan SSR/browser trên `/` và `/login` Sáng/Tối) | Hoãn (giới hạn môi trường CLI) | Môi trường CLI của `reviewer-1` không chạy headless browser; mã nguồn `layout.tsx`, `AppHeader.tsx`, `LoginForm.tsx`, `LexiconApp.tsx` và bản build production đã được kiểm chứng đầy đủ. | `AGENTS.md` §1 & giới hạn môi trường CLI |

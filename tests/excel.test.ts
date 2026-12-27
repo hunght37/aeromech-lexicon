@@ -185,6 +185,8 @@ describe('excel import/export', () => {
     expect(sanitizeSpreadsheetCell('@SUM(A1:A2)')).toBe("'@SUM(A1:A2)");
     expect(sanitizeSpreadsheetCell('  =1+1')).toBe("'  =1+1");
     expect(sanitizeSheetName('A/B:C*D?E[F]G_12345678901234567890')).toHaveLength(31);
+    expect(sanitizeSheetName('')).toBe('TechLex');
+    expect(sanitizeSheetName('///')).toBe('TechLex');
 
     const now = Date.now();
     const card: Card = {
@@ -259,6 +261,13 @@ describe('excel import/export', () => {
     if (!parsed.ok) return;
 
     expect(parsed.value.sheetNames).toEqual(['Hướng dẫn', 'Nhập thẻ tại đây']);
+    const guideText = (parsed.value.sheets.get('Hướng dẫn') ?? [])
+      .flat()
+      .join('\n');
+    expect(guideText).toContain('TECHLEX');
+    expect(guideText).toContain('TechLex');
+    expect(guideText.toLowerCase()).not.toContain('aeromech');
+
     const matrix = parsed.value.sheets.get('Nhập thẻ tại đây') ?? [];
     const table = extractSheetTable(matrix, true);
     const mapping = autoMapColumns(table.rawHeaders);

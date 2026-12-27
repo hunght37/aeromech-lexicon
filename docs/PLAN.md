@@ -1598,3 +1598,92 @@ export interface BulkCardActionResult {
 7. Cập nhật các bài test `VAL-06..07`, `REP-08`, `REP-11`, `API-I08`, `SUP-01`.
 8. Chạy `npm run typecheck`, `npm test`, `npm run build` — cả 3 phải trả về exit code `0`. Quét kiểm tra không có `window.confirm`, `dangerouslySetInnerHTML`, `innerHTML`, `any`, `@ts-ignore`, hoặc nội suy SQL.
 9. Đi đúng chuỗi cổng bắt buộc trong `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer` (ghi `changes/2026-12-27-<slug>.md`, cập nhật `changes/README.md` và `CHANGELOG.md`).
+
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-27 (Đổi tên dự án sang TechLex)
+
+### 1. Mục tiêu & Nguyên tắc
+
+- Đổi toàn bộ định danh thương hiệu hướng người dùng từ **`AeroMech Lexicon`** (`aeromech-lexicon`, fallback sheet `AeroMech`) sang **`TechLex`** (`techlex`, fallback sheet `TechLex`).
+- **Tối giản, không phá vỡ (Zero-Breakage)**: Không đổi tên DB cục bộ, cookie theme, ID seed, URL file mẫu `.xlsx`, ký hiệu TypeScript nội bộ, lịch sử `docs/` / `CHANGELOG.md` / `changes/2026-*.md`, hay các migration SQL đã áp dụng.
+- **Không đổi phạm vi nghiệp vụ**: Giữ nguyên phụ đề chuyên ngành (`Cơ khí & Hàng không SRS` / mô tả Mechanical & Aerospace Engineering) vì người dùng chỉ yêu cầu `"đổi sang TechLex"`.
+
+### 2. Bảng đối chiếu toàn bộ lần xuất hiện trong repo (Quét không phân biệt hoa/thường: `aeromech`, `AeroMech`, `AeroMech Lexicon`, `aeromech-lexicon`, `lexicon`)
+
+#### A. Nhóm **ĐỔI TÊN** (14 file văn bản + 1 file `.xlsx` sinh lại = 15 file)
+
+| File | Dòng | Nội dung hiện tại | Hành động |
+|------|------|-------------------|-----------|
+| `package.json` | 2, 5 | `"name": "aeromech-lexicon"`; `"description": "AeroMech Lexicon — ..."` | Đổi thành `"name": "techlex"` và `"TechLex — ..."` |
+| `package-lock.json` | 2, 8 | `"name": "aeromech-lexicon"` (gốc và `packages[""]`) | Đổi đúng 2 dòng thành `"techlex"` (không chạy `npm install`, giữ nguyên versions/integrity hashes) |
+| `AGENTS.md` | 2, 5, 7, 8 | `AeroMech Lexicon` ở description, H1, workspace root, định danh | Đổi dòng 2, 5, 8 sang `TechLex`; dòng 7 giữ thông tin vật lý: `Thư mục gốc (Workspace root): \`AeroMech Lexicon\` (tên thư mục hiện tại trên ổ đĩa).` |
+| `changes/README.md` | 3 | `Mỗi task thay đổi **AeroMech Lexicon**` | Đổi thành `**TechLex**` (giữ nguyên dòng 22 lịch sử) |
+| `src/app/layout.tsx` | 8 | `title: 'AeroMech Lexicon — Cơ khí & Hàng không SRS'` | Đổi thành `'TechLex — Cơ khí & Hàng không SRS'` (`src/app/login/page.tsx` kế thừa tự động, không cần sửa) |
+| `src/components/AppHeader.tsx` | 68 | `AeroMech Lexicon` | Đổi thành `TechLex` |
+| `src/components/LoginForm.tsx` | 209 | `AeroMech Lexicon` | Đổi thành `TechLex` |
+| `src/components/LexiconApp.tsx` | 224 | `AeroMech Lexicon` (footer) | Đổi thành `TechLex` |
+| `src/components/SettingsModal.tsx` | 119 | `` `aeromech-lexicon-backup-${getLocalDateKey(Date.now())}.json` `` | Đổi thành `` `techlex-backup-${getLocalDateKey(Date.now())}.json` `` |
+| `src/app/api/backup/route.ts` | 16 | `` `aeromech-lexicon-backup-${getLocalDateKey(now)}.json` `` | Đổi thành `` `techlex-backup-${getLocalDateKey(now)}.json` `` |
+| `src/core/excel.ts` | 210, 211 | `return 'AeroMech'` (fallback tên sheet rỗng trong `sanitizeSheetName`) | Đổi thành `'TechLex'` |
+| `scripts/generate-template-xlsx.mjs` | 13, 21 | `— AEROMECH LEXICON`; `Mở AeroMech Lexicon → ...` | Đổi thành `— TECHLEX`; `Mở TechLex → ...` |
+| `public/mau-nhap-the-huong-dan.xlsx` | sheet `Hướng dẫn` dòng 1, 9 | Nội dung sinh từ `scripts/generate-template-xlsx.mjs` | Sinh lại bằng `npm run generate:template` (giữ nguyên tên file URL) |
+| `tests/api-integration.test.ts` | 485 | `toContain('aeromech-lexicon-backup-')` | Đổi thành `'techlex-backup-'` |
+| `tests/excel.test.ts` | `XLS-06`, `XLS-09` | Chưa kiểm tra fallback `'TechLex'` & nội dung brand ở sheet `Hướng dẫn` | Bổ sung assertion `sanitizeSheetName` → `'TechLex'` và kiểm tra sheet `Hướng dẫn` chứa `TechLex`, không còn `aeromech` |
+
+#### B. Nhóm **GIỮ NGUYÊN** (Không viết lại lịch sử, không phá runtime/DB/link)
+
+| File / Vị trí | Nội dung giữ nguyên | Lý do |
+|---------------|---------------------|-------|
+| `docs/*` (các phần cũ), `CHANGELOG.md`, `changes/2026-*.md`, `changes/README.md:22` | Toàn bộ nhắc đến `AeroMech Lexicon` trước đây | Lịch sử dự án — cấm viết lại lịch sử |
+| `supabase/migrations/20261224000000_init_aeromech_schema.sql` (tên file & dòng 1), `20261225000000_*.sql:1`, `20261227000000_*.sql:1` | Tên file & comment `-- AeroMech Lexicon — ...` | Migration đã áp dụng — cấm sửa hoặc đổi tên |
+| `AGENTS.md:21,30,138` | `data/lexicon.db`, `useLexiconApi`, `lexicon_theme` | Định danh kỹ thuật nội bộ |
+| `src/server/db.ts:94` | `path.join(process.cwd(), 'data', 'lexicon.db')` | Tránh tạo DB rỗng mới và mất dữ liệu cục bộ hiện có |
+| `src/core/types.ts:306` | `THEME_COOKIE_NAME = 'lexicon_theme'` | Tránh mất tùy chọn giao diện sáng/tối của người dùng |
+| `src/core/seed.ts:239` | ``id: `seed-aero-${String(i + 1).padStart(2, '0')}` `` | Tránh phá tính lũy đẳng khi re-seed và khóa ngoại của thẻ mẫu |
+| `public/mau-tu-vung-co-khi-hang-khong.xlsx` & `scripts/generate-sample-xlsx.mjs` | Tên file URL & toàn bộ nội dung | Đã kiểm tra 0 chuỗi `aeromech`/`lexicon` (cả `Props` lẫn 2 sheet); không tái sinh để tránh churn nhị phân |
+| `public/mau-nhap-the-huong-dan.xlsx` (tên file), `DeckDashboard.tsx:216-231`, `ImportWizard.tsx:274-284` | Đường dẫn `/mau-*.xlsx` | Giữ nguyên URL/bookmark tải template |
+| `src/server/http.ts:260,274`, `src/utils/download.ts:1` | Fallback `'lexicon-export'` | Từ chung tiếng Anh (`lexicon`), không chứa `AeroMech` — tránh diff thừa |
+| `src/app/page.tsx:2,33`, `src/components/LexiconApp.tsx:13,15,21,25,26`, `src/components/ToastHost.tsx:5`, `src/hooks/useLexiconApi.ts:57,112`, `src/components/DeckDashboard.tsx:35,51` | `LexiconApp`, `useLexiconApi`, `UseLexiconApiResult`, `LexiconCard` | Ký hiệu TypeScript nội bộ |
+| `src/components/AppHeader.tsx:91`, `src/components/StudySession.tsx:838` | `layoutId="lexicon-active-nav"`, `layoutId="lexicon-study-mode"` | ID animation Framer Motion nội bộ |
+| `src/server/db.ts:177`, `src/server/repo-types.ts:33`, `src/server/repo.ts:3,4,36,122`, `src/server/repository.ts:46,193,261,264,265,1215-1223`, `src/server/supabase-repository.ts:31,81` | `openLexiconDatabase`, `LexiconRepository`, `AsyncLexiconRepository`, `createLexiconRepository`, `globalForLexicon`, `__lexiconRepository` | Ký hiệu TypeScript / singleton nội bộ |
+| `tests/api-integration.test.ts:40-47,101-115,323-324,349,402-460`, `tests/edge-cases.test.ts:40,45,57,605-809`, `tests/fixes-regression.test.ts:31-49,168-194`, `tests/repository.test.ts:7-14,172-174,237` | Biến repo nội bộ, test `lexicon_theme`, URL giả `https://lexicon.local/...`, tiền tố thư mục tạm `aeromech-*-` | Định danh nội bộ trong test, không hiển thị tới người dùng |
+| `tests/auth-email-confirm.test.ts:27,56,75,100,122,138,146,152,160,165` | `https://aeromech-lexicon.vercel.app` | Khớp tên miền Vercel live hiện tại; chỉ cập nhật nếu Project Owner đổi dự án Vercel |
+
+#### C. Xác nhận các file không tồn tại / không có lần xuất hiện
+- **Không tồn tại trong repo**: `README.md`, `vercel.json`, `supabase/config.toml`.
+- **0 lần xuất hiện `aeromech` / `lexicon`**: `next.config.ts`, `components.json`, `tsconfig.json`, `vitest.config.ts`, `postcss.config.mjs`, `.gitignore`, `next-env.d.ts`, `src/app/globals.css`, `src/app/login/page.tsx`, `src/app/api/decks/[id]/export/route.ts` (xuất `${deck.name}.xlsx`), `src/lib/supabase/*`.
+
+### 3. Xác minh tương thích ngược Backup / Restore & `package-lock.json`
+
+- **Backup JSON (`src/core/validation.ts:680–989`)**: `serializeBackup` chỉ ghi `{ schemaVersion, exportedAt, decks, cards, reviewLogs, settings }`, và `validateAppState` không đọc/kiểm tra tên ứng dụng hay tên file. Do đó **mọi bản sao lưu `aeromech-lexicon-backup-*.json` cũ vẫn khôi phục 100% bình thường**; không cần migration hay shim tương thích.
+- **`package-lock.json`**: Sửa chính xác dòng 2 và dòng 8 (`lockfileVersion: 3`) thành `"techlex"` để đồng bộ với `package.json`, không chạy `npm install` (tránh thay đổi dependency ngoài phạm vi). Kiểm chứng bằng `npm ls --depth=0` và `npm audit --omit=dev`.
+
+### 4. Hành động thủ công tùy chọn ngoài phạm vi code (cho Project Owner)
+
+1. **GitHub remote**: Hiện tại `origin` trỏ tới `https://github.com/hunght37/aeromech-lexicon.git`. Nếu đổi tên repo trên GitHub sang `techlex`, cập nhật local remote bằng `git remote set-url origin https://github.com/hunght37/techlex.git`.
+2. **Vercel project & Supabase Auth**: Nếu đổi tên dự án / subdomain trên Vercel sang `techlex.vercel.app`, cần cập nhật đồng thời **Site URL** và **Redirect URLs** trong Supabase Auth (phục vụ `/auth/confirm`), sau đó mới đổi URL mẫu trong `tests/auth-email-confirm.test.ts`.
+3. **Supabase project name**: Có thể đổi tên hiển thị trong Supabase Dashboard (không đổi ref/key/schema).
+4. **Thư mục cục bộ**: Workspace hiện tại là `c:\Users\ADMIN\Documents\AeroMech Lexicon`. Nếu đổi tên thư mục sau này, cập nhật lại dòng 7 trong `AGENTS.md`.
+
+### 5. Trường hợp biên & Ma trận kiểm thử được ghim
+
+| ID | File test / Kiểm tra | Tình huống biên | Kỳ vọng chính xác |
+|----|----------------------|-----------------|-------------------|
+| `REN-01` | `tests/api-integration.test.ts` (`API-I06`) | Tải backup mới qua `GET /api/backup` và khôi phục lại qua `POST /api/backup/restore` (cùng payload không chứa trường brand/app) | `Content-Disposition` chứa `techlex-backup-`; restore trả `200`, bảo toàn đủ `decks`/`cards`/`reviewLogs`/`settings` |
+| `REN-02` | `tests/excel.test.ts` (`XLS-06`) | `sanitizeSheetName('')` và `sanitizeSheetName('///')` khi tên bộ thẻ sau làm sạch bị rỗng | Trả về đúng `'TechLex'`; tên dài hơn 31 ký tự vẫn bị cắt đúng 31 ký tự |
+| `REN-03` | `tests/excel.test.ts` (`XLS-09`) | Phân tích lại `public/mau-nhap-the-huong-dan.xlsx` sau khi chạy `npm run generate:template` | 2 sheet `['Hướng dẫn', 'Nhập thẻ tại đây']`, 9/9 cột tự map, 3 dòng ví dụ hợp lệ, sheet `Hướng dẫn` chứa `TechLex`/`TECHLEX` và 0 chuỗi `aeromech` (case-insensitive) |
+| `REN-04` | `tests/excel.test.ts` (`XLS-07`) | Giữ nguyên `public/mau-tu-vung-co-khi-hang-khong.xlsx` | Đọc sạch 2 sheet, 25 dòng, 9/9 cột, không phát sinh diff nhị phân thừa |
+| `REN-05` | `npm ls --depth=0` + quét hồi quy PowerShell | Đồng bộ `package.json`/`package-lock.json` và quét chuỗi `aeromech` ngoài allowlist lịch sử/migration/test-infra | `npm ls --depth=0` exit `0` với tên gói `techlex@1.0.0`; 0 chuỗi `aeromech` rò rỉ trong `src/`, `scripts/`, `package.json`, `package-lock.json` (dòng 1–20), `public/mau-nhap-the-huong-dan.xlsx` |
+| `REN-06` | Kiểm tra giao diện thủ công / SSR | Mở `/` (header, `<title>`, footer) và `/login` ở cả Sáng/Tối | Hiển thị đúng `TechLex` (`<title>` = `TechLex — Cơ khí & Hàng không SRS`), không lỗi hydration, dark mode cookie `lexicon_theme` hoạt động nguyên vẹn |
+
+### 6. Các bước triển khai tuần tự cho `coder`
+
+1. Cập nhật `package.json` (dòng 2, 5), `package-lock.json` (dòng 2, 8), `AGENTS.md` (dòng 2, 5, 7, 8), và `changes/README.md` (dòng 3).
+2. Cập nhật brand hiển thị trong `src/app/layout.tsx`, `src/components/AppHeader.tsx`, `src/components/LoginForm.tsx`, `src/components/LexiconApp.tsx`.
+3. Cập nhật tên file backup trong `src/app/api/backup/route.ts` và `src/components/SettingsModal.tsx`; cập nhật fallback `'TechLex'` trong `src/core/excel.ts` (`sanitizeSheetName`).
+4. Cập nhật `scripts/generate-template-xlsx.mjs` (dòng 13, 21) và chạy `npm run generate:template` để sinh lại `public/mau-nhap-the-huong-dan.xlsx`.
+5. Cập nhật `tests/api-integration.test.ts` (`API-I06`) và bổ sung assertion `REN-02`, `REN-03` trong `tests/excel.test.ts`.
+6. Kiểm chứng: chạy `npm run typecheck`, `npm test`, `npm run build`, `npm ls --depth=0`, kiểm tra quét `aeromech` theo `REN-05` — tất cả exit code `0`; kiểm tra `git diff --stat` xác nhận không chạm lịch sử, migration, hay `public/mau-tu-vung-co-khi-hang-khong.xlsx`.
+7. Tuân thủ đúng chuỗi cổng bắt buộc trong `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer` (ghi `changes/2026-12-27-doi-ten-techlex.md`, cập nhật `changes/README.md` và `CHANGELOG.md`).

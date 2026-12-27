@@ -116,7 +116,7 @@ export function SettingsModal({
     try {
       await triggerDownloadFromUrl(
         '/api/backup',
-        `aeromech-lexicon-backup-${getLocalDateKey(Date.now())}.json`,
+        `techlex-backup-${getLocalDateKey(Date.now())}.json`,
       );
       onToast('Đã tải xuống bản sao lưu JSON.', 'success');
     } catch (err) {

@@ -206,7 +206,7 @@ export function LoginForm({ initialError = null }: LoginFormProps): React.JSX.El
             </span>
             <div>
               <h1 className="font-serif text-2xl font-semibold tracking-tight text-ink">
-                AeroMech Lexicon
+                TechLex
               </h1>
             </div>
           </div>

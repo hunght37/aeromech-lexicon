@@ -65,7 +65,7 @@ export function AppHeader({
             <Compass className="h-4 w-4" aria-hidden="true" />
           </span>
           <span className="font-serif text-base font-semibold tracking-tight text-ink whitespace-nowrap">
-            AeroMech Lexicon
+            TechLex
           </span>
         </button>
 

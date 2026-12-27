@@ -207,8 +207,8 @@ export function sanitizeSheetName(name: string): string {
     .replace(/[:\\/?*[\]]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!cleaned) return 'AeroMech';
-  return cleaned.slice(0, 31).trim() || 'AeroMech';
+  if (!cleaned) return 'TechLex';
+  return cleaned.slice(0, 31).trim() || 'TechLex';
 }
 
 function cellToString(cell: unknown): { text: string; truncated: boolean } {

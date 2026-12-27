@@ -1,11 +1,11 @@
 ---
-description: "Quy tắc dự án fullstack Next.js, nghiệp vụ từ vựng Cơ khí – Hàng không, KaTeX, SRS, nhập/xuất Excel, lưu trữ SQLite, bảo mật, UI/UX và quy trình 7 subagent cho AeroMech Lexicon."
+description: "Quy tắc dự án fullstack Next.js, nghiệp vụ từ vựng Cơ khí – Hàng không, KaTeX, SRS, nhập/xuất Excel, lưu trữ SQLite, bảo mật, UI/UX và quy trình 7 subagent cho TechLex."
 ---
 
-# AGENTS.md — Quy tắc dự án AeroMech Lexicon
+# AGENTS.md — Quy tắc dự án TechLex
 
-Thư mục gốc (Workspace root): `AeroMech Lexicon`.
-Định danh ứng dụng: **AeroMech Lexicon** (ứng dụng web flashcard ôn tập ngắt quãng kiểu Anki, chạy **Fullstack Next.js App Router** dành cho người học tiếng Anh chuyên ngành Cơ khí & Hàng không – Vũ trụ, hỗ trợ hiển thị công thức toán/lý bằng KaTeX, nhập/xuất từ vựng `.xlsx`/`.xls`/`.csv` phía server và lưu trữ SQLite cục bộ).
+Thư mục gốc (Workspace root): `AeroMech Lexicon` (tên thư mục hiện tại trên ổ đĩa).
+Định danh ứng dụng: **TechLex** (ứng dụng web flashcard ôn tập ngắt quãng kiểu Anki, chạy **Fullstack Next.js App Router** dành cho người học tiếng Anh chuyên ngành Cơ khí & Hàng không – Vũ trụ, hỗ trợ hiển thị công thức toán/lý bằng KaTeX, nhập/xuất từ vựng `.xlsx`/`.xls`/`.csv` phía server và lưu trữ SQLite cục bộ).
 
 Cả 7 subagent (`planner`, `coder`, `tester`, `reviewer-1`, `reviewer-2`, `security-auditor`, `changelog-writer`) BẮT BUỘC đọc và tuân thủ nghiêm ngặt các quy tắc dưới đây.
 

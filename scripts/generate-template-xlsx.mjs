@@ -10,7 +10,7 @@ const outFile = path.join(outDir, 'mau-nhap-the-huong-dan.xlsx');
 
 // Sheet 1: Self-explanatory Vietnamese guide for adding cards (9 columns)
 const guideRows = [
-  ['HƯỚNG DẪN THÊM THẺ TỪ VỰNG — AEROMECH LEXICON', '', '', ''],
+  ['HƯỚNG DẪN THÊM THẺ TỪ VỰNG — TECHLEX', '', '', ''],
   ['Dùng file này như một template chuẩn để tạo bộ thẻ Cơ khí – Hàng không mới mà không cần chỉnh sửa tay sau khi nhập.', '', '', ''],
   ['', '', '', ''],
   ['QUY TRÌNH 5 BƯỚC NHANH', '', '', ''],
@@ -18,7 +18,7 @@ const guideRows = [
   ['1', 'Chuyển sang trang tính (sheet) "Nhập thẻ tại đây"', 'KHÔNG đổi tên hoặc xóa dòng tiêu đề số 1 ở sheet "Nhập thẻ tại đây".', ''],
   ['2', 'Ghi đè hoặc xóa 3 dòng ví dụ (dòng 2–4), rồi điền từ vựng của bạn từ dòng 2 trở đi', 'Mỗi dòng là 1 thẻ từ vựng. Các dòng để trống hoàn toàn sẽ tự động được bỏ qua.', ''],
   ['3', 'Lưu file ở định dạng .xlsx (khuyến nghị), .xls hoặc .csv (UTF-8)', 'Không cần định dạng màu sắc/công thức Excel — hệ thống chỉ đọc giá trị văn bản thuần.', ''],
-  ['4', 'Mở AeroMech Lexicon → chọn "Nhập Excel" → chọn file vừa lưu', 'Tại ô "Trang tính", chọn đúng sheet "Nhập thẻ tại đây". Hệ thống sẽ tự ánh xạ đủ 9/9 cột.', ''],
+  ['4', 'Mở TechLex → chọn "Nhập Excel" → chọn file vừa lưu', 'Tại ô "Trang tính", chọn đúng sheet "Nhập thẻ tại đây". Hệ thống sẽ tự ánh xạ đủ 9/9 cột.', ''],
   ['5', 'Kiểm tra bảng xem trước 10 dòng, chọn bộ thẻ đích & cách xử lý trùng lặp rồi bấm Nhập', 'Chọn "Bỏ qua trùng", "Cập nhật nội dung (giữ lịch ôn SRS)" hoặc "Thêm mới cả hai".', ''],
   ['', '', '', ''],
   ['GIẢI THÍCH CHI TIẾT 9 CỘT TRONG SHEET "Nhập thẻ tại đây"', '', '', ''],

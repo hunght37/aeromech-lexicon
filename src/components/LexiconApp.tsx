@@ -221,7 +221,7 @@ export function LexiconApp({
         </main>
 
         <footer className="border-t border-line/70 py-4 text-center text-xs text-muted">
-          AeroMech Lexicon
+          TechLex
         </footer>
 
         <SettingsModal

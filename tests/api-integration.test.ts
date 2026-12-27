@@ -482,7 +482,7 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
 
     const backupRes = await getBackup();
     expect(backupRes.status).toBe(200);
-    expect(backupRes.headers.get('content-disposition')).toContain('aeromech-lexicon-backup-');
+    expect(backupRes.headers.get('content-disposition')).toContain('techlex-backup-');
     expect(backupRes.headers.get('x-content-type-options')).toBe('nosniff');
     const backupJson = (await backupRes.json()) as AppState;
     expect(backupJson.decks).toHaveLength(3);
