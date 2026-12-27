@@ -18,6 +18,7 @@ import {
   toRpcCardPayload,
   toRpcUpdateCardPayload,
 } from '@/server/supabase-mappers';
+import { buildCommitImportRpcPayload } from '@/server/supabase-repository';
 
 const ORIG_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const ORIG_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -376,5 +377,64 @@ describe('Supabase config & mapper helpers', () => {
       expect(caught).toBeInstanceOf(RepositoryError);
       expect((caught as RepositoryError).status).toBe(500);
     }
+  });
+
+  it('buildCommitImportRpcPayload computes exact UTF-8 byte length incrementally and throws 400 when exceeding maxBytes', () => {
+    const seed = createSeedState(1_700_000_000_000);
+    const deck = seed.decks[0]!;
+    const cardA = seed.cards[0]!;
+    const cardB = { ...seed.cards[1]!, meaningVi: 'động lực học chất lưu siêu thanh tiếng Việt có dấu' };
+
+    const built = buildCommitImportRpcPayload({
+      newDeckPayload: null,
+      targetDeckId: deck.id,
+      toInsert: [cardA, cardB],
+      toUpdate: [cardA],
+    });
+    const exactBytes = Buffer.byteLength(JSON.stringify(built), 'utf8');
+
+    // Exact boundary passes
+    expect(() =>
+      buildCommitImportRpcPayload({
+        newDeckPayload: null,
+        targetDeckId: deck.id,
+        toInsert: [cardA, cardB],
+        toUpdate: [cardA],
+        maxBytes: exactBytes,
+      }),
+    ).not.toThrow();
+
+    // 1 byte below exact boundary fails with RepositoryError(400)
+    let overError: unknown;
+    try {
+      buildCommitImportRpcPayload({
+        newDeckPayload: null,
+        targetDeckId: deck.id,
+        toInsert: [cardA, cardB],
+        toUpdate: [cardA],
+        maxBytes: exactBytes - 1,
+      });
+    } catch (err) {
+      overError = err;
+    }
+    expect(overError).toBeInstanceOf(RepositoryError);
+    expect((overError as RepositoryError).status).toBe(400);
+    expect((overError as RepositoryError).message).toContain('Dung lượng dữ liệu nhập quá lớn');
+
+    // Envelope alone exceeding maxBytes throws 400 immediately
+    let envelopeError: unknown;
+    try {
+      buildCommitImportRpcPayload({
+        newDeckPayload: deck,
+        targetDeckId: deck.id,
+        toInsert: [],
+        toUpdate: [],
+        maxBytes: 10,
+      });
+    } catch (err) {
+      envelopeError = err;
+    }
+    expect(envelopeError).toBeInstanceOf(RepositoryError);
+    expect((envelopeError as RepositoryError).status).toBe(400);
   });
 });

@@ -305,7 +305,7 @@ describe('SQLite repository (:memory:)', () => {
     }
   });
 
-  it('REP-09: preserves existing cardType when commitImport runs with strategy update', () => {
+  it('REP-09: matches (normTerm, cardType) uniformly when commitImport runs with default vs explicit cardTypes', () => {
     const deck = repo.createDeck({ name: 'Preserve CardType', description: '' }, baseNow);
     const typedCard = repo.createCard(
       { deckId: deck.id, cardType: 'typed', term: 'Mach number', meaningVi: 'số Mach cũ' },
@@ -315,6 +315,8 @@ describe('SQLite repository (:memory:)', () => {
       { deckId: deck.id, cardType: 'reverse', term: 'Reynolds number', meaningVi: 'số Reynolds cũ' },
       baseNow,
     );
+    const revTyped = repo.submitReview(typedCard.id, 4, baseNow + 100);
+    expect(revTyped).not.toBeNull();
 
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet([
@@ -326,9 +328,10 @@ describe('SQLite repository (:memory:)', () => {
     XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
     const bytes = new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
 
-    const res = repo.commitImport({
+    // Branch A: omitted cardTypes defaults to ['basic'] — leaves typed/reverse untouched, inserts 3 basic.
+    const branchA = repo.commitImport({
       fileBytes: bytes,
-      fileName: 'update-cardtype.xlsx',
+      fileName: 'update-cardtype-a.xlsx',
       sheetName: 'Sheet1',
       hasHeader: true,
       mapping: ['term', 'meaningVi'],
@@ -336,19 +339,52 @@ describe('SQLite repository (:memory:)', () => {
       deckId: deck.id,
       now: baseNow + 1_000,
     });
+    expect(branchA.updatedCount).toBe(0);
+    expect(branchA.insertedCount).toBe(3);
+    expect(repo.getCard(typedCard.id)?.meaningVi).toBe('số Mach cũ');
+    expect(repo.getCard(reverseCard.id)?.meaningVi).toBe('số Reynolds cũ');
 
-    expect(res.updatedCount).toBe(2);
-    expect(res.insertedCount).toBe(1);
+    // Branch B: explicit ['basic', 'reverse', 'typed'] on a fresh deck updates typed/reverse preserving SRS and inserts 7 missing.
+    const deckB = repo.createDeck({ name: 'Preserve CardType B', description: '' }, baseNow);
+    const typedB = repo.createCard(
+      { deckId: deckB.id, cardType: 'typed', term: 'Mach number', meaningVi: 'số Mach cũ' },
+      baseNow,
+    );
+    const reverseB = repo.createCard(
+      { deckId: deckB.id, cardType: 'reverse', term: 'Reynolds number', meaningVi: 'số Reynolds cũ' },
+      baseNow,
+    );
+    const revB = repo.submitReview(typedB.id, 4, baseNow + 100);
+    expect(revB).not.toBeNull();
 
-    const updatedTyped = repo.getCard(typedCard.id)!;
-    const updatedReverse = repo.getCard(reverseCard.id)!;
+    const branchB = repo.commitImport({
+      fileBytes: bytes,
+      fileName: 'update-cardtype-b.xlsx',
+      sheetName: 'Sheet1',
+      hasHeader: true,
+      mapping: ['term', 'meaningVi'],
+      strategy: 'update',
+      cardTypes: ['basic', 'reverse', 'typed'],
+      deckId: deckB.id,
+      now: baseNow + 2_000,
+    });
+    expect(branchB.updatedCount).toBe(2);
+    expect(branchB.insertedCount).toBe(7);
+
+    const updatedTyped = repo.getCard(typedB.id)!;
+    const updatedReverse = repo.getCard(reverseB.id)!;
     expect(updatedTyped.meaningVi).toBe('số Mach mới');
     expect(updatedTyped.cardType).toBe('typed');
+    expect(updatedTyped.srs.intervalDays).toBe(revB!.card.srs.intervalDays);
+    expect(updatedTyped.srs.easeFactor).toBe(revB!.card.srs.easeFactor);
     expect(updatedReverse.meaningVi).toBe('số Reynolds mới');
     expect(updatedReverse.cardType).toBe('reverse');
 
-    const inserted = repo.listCardsByDeck(deck.id).find((c) => c.term === 'Prandtl number');
-    expect(inserted?.cardType).toBe('basic');
+    const prandtlCards = repo
+      .listCardsByDeck(deckB.id)
+      .filter((c) => c.term === 'Prandtl number')
+      .map((c) => c.cardType);
+    expect(prandtlCards).toEqual(['basic', 'reverse', 'typed']);
   });
 
   it('REP-10: supports all-decks queue ordering, global daily limit, cross-deck undo, edit-safe undo, and stats.insights alignment', () => {
@@ -876,5 +912,115 @@ describe('SQLite repository (:memory:)', () => {
       migratedRepo?.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('REP-14: commits multi-card-type imports across skip/update/keep, preserves SRS, and enforces MAX_IMPORT_GENERATED_CARDS', () => {
+    const deck = repo.createDeck({ name: 'Multi Type Import', description: '' }, baseNow);
+    const existingBasic = repo.createCard(
+      { deckId: deck.id, cardType: 'basic', term: 'airfoil', meaningVi: 'cánh máy bay cũ' },
+      baseNow,
+    );
+    const reviewed = repo.submitReview(existingBasic.id, 4, baseNow + 50);
+    expect(reviewed).not.toBeNull();
+
+    const makeBytes = (rows: string[][]): Uint8Array => {
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+      return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
+    };
+
+    const bytes = makeBytes([
+      ['Term', 'Meaning'],
+      ['airfoil', 'biên dạng cánh mới'],
+    ]);
+    const types = ['mcq_en_vi', 'basic', 'reverse'] as const;
+
+    // skip: leaves existing basic untouched, inserts reverse & mcq_en_vi
+    const skipRes = repo.commitImport({
+      fileBytes: bytes,
+      fileName: 'multi.xlsx',
+      sheetName: 'Sheet1',
+      hasHeader: true,
+      mapping: ['term', 'meaningVi'],
+      strategy: 'skip',
+      cardTypes: types,
+      deckId: deck.id,
+      now: baseNow + 1_000,
+    });
+    expect(skipRes.insertedCount).toBe(2);
+    expect(skipRes.updatedCount).toBe(0);
+    expect(skipRes.skippedCount).toBe(1);
+    expect(repo.getCard(existingBasic.id)?.meaningVi).toBe('cánh máy bay cũ');
+    expect(
+      repo
+        .listCardsByDeck(deck.id)
+        .filter((c) => c.term === 'airfoil')
+        .map((c) => c.cardType)
+        .sort(),
+    ).toEqual(['basic', 'mcq_en_vi', 'reverse']);
+
+    // update: updates all 3 matching pairs while preserving SRS on existingBasic
+    const updateRes = repo.commitImport({
+      fileBytes: bytes,
+      fileName: 'multi.xlsx',
+      sheetName: 'Sheet1',
+      hasHeader: true,
+      mapping: ['term', 'meaningVi'],
+      strategy: 'update',
+      cardTypes: types,
+      deckId: deck.id,
+      now: baseNow + 2_000,
+    });
+    expect(updateRes.insertedCount).toBe(0);
+    expect(updateRes.updatedCount).toBe(3);
+    expect(updateRes.skippedCount).toBe(0);
+    const afterUpdate = repo.getCard(existingBasic.id)!;
+    expect(afterUpdate.meaningVi).toBe('biên dạng cánh mới');
+    expect(afterUpdate.srs.intervalDays).toBe(reviewed!.card.srs.intervalDays);
+    expect(afterUpdate.srs.easeFactor).toBe(reviewed!.card.srs.easeFactor);
+
+    // keep: inserts 3 additional copies
+    const keepRes = repo.commitImport({
+      fileBytes: bytes,
+      fileName: 'multi.xlsx',
+      sheetName: 'Sheet1',
+      hasHeader: true,
+      mapping: ['term', 'meaningVi'],
+      strategy: 'keep',
+      cardTypes: types,
+      deckId: deck.id,
+      now: baseNow + 3_000,
+    });
+    expect(keepRes.insertedCount).toBe(3);
+    expect(repo.listCardsByDeck(deck.id)).toHaveLength(6);
+
+    // Pre-flight guard: 4,001 valid rows x 5 types = 20,005 > 20,000 throws 400 and rolls back newDeckName
+    const bigRows: string[][] = [['Term', 'Meaning']];
+    for (let i = 0; i < 4_001; i += 1) {
+      bigRows.push([`term-${i}`, `nghĩa ${i}`]);
+    }
+    const bigBytes = makeBytes(bigRows);
+    const deckCountBefore = repo.listDecks(baseNow).length;
+    let limitError: unknown;
+    try {
+      repo.commitImport({
+        fileBytes: bigBytes,
+        fileName: 'too-big.xlsx',
+        sheetName: 'Sheet1',
+        hasHeader: true,
+        mapping: ['term', 'meaningVi'],
+        strategy: 'keep',
+        cardTypes: ['basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'],
+        newDeckName: 'Should Rollback',
+        now: baseNow + 4_000,
+      });
+    } catch (err) {
+      limitError = err;
+    }
+    expect(limitError).toBeInstanceOf(RepositoryError);
+    expect((limitError as RepositoryError).status).toBe(400);
+    expect((limitError as RepositoryError).message).toContain('20.000');
+    expect(repo.listDecks(baseNow)).toHaveLength(deckCountBefore);
   });
 });

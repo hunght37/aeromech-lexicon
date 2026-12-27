@@ -27,7 +27,13 @@ import type {
   StudySettings,
   UndoSummary,
 } from '@/core/types';
-import { LEECH_THRESHOLD, SCHEMA_VERSION } from '@/core/types';
+import {
+  LEECH_THRESHOLD,
+  MAX_IMPORT_GENERATED_CARDS,
+  MAX_IMPORT_RPC_BYTES,
+  SCHEMA_VERSION,
+} from '@/core/types';
+import { formatMaxImportCardsError, resolveImportCardTypes } from '@/core/validation';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { AuthRequiredError, RepositoryError } from './errors';
 import type { AsyncLexiconRepository } from './repo-types';
@@ -50,6 +56,75 @@ import {
 
 const PAGE_SIZE = 1000;
 const UNDO_SCAN_BATCH = 25;
+
+export interface CommitImportRpcPayload {
+  p_new_deck: Deck | null;
+  p_target_deck_id: string | null;
+  p_to_insert: Array<ReturnType<typeof toRpcCardPayload>>;
+  p_to_update: Array<ReturnType<typeof toRpcUpdateCardPayload>>;
+}
+
+export function buildCommitImportRpcPayload(params: {
+  newDeckPayload: Deck | null;
+  targetDeckId: string;
+  toInsert: readonly Card[];
+  toUpdate: readonly Card[];
+  maxBytes?: number;
+}): CommitImportRpcPayload {
+  const {
+    newDeckPayload,
+    targetDeckId,
+    toInsert,
+    toUpdate,
+    maxBytes = MAX_IMPORT_RPC_BYTES,
+  } = params;
+  const pTargetDeckId = newDeckPayload ? null : targetDeckId;
+  const exceedError = () =>
+    new RepositoryError(
+      400,
+      'Dung lượng dữ liệu nhập quá lớn cho một lần xử lý. Vui lòng tách nhỏ tệp Excel hoặc giảm số loại thẻ.',
+    );
+
+  let runningBytes = Buffer.byteLength(
+    JSON.stringify({
+      p_new_deck: newDeckPayload,
+      p_target_deck_id: pTargetDeckId,
+      p_to_insert: [],
+      p_to_update: [],
+    }),
+    'utf8',
+  );
+  if (runningBytes > maxBytes) {
+    throw exceedError();
+  }
+
+  const pToInsert: Array<ReturnType<typeof toRpcCardPayload>> = [];
+  for (let i = 0; i < toInsert.length; i += 1) {
+    const entry = toRpcCardPayload(toInsert[i]!);
+    runningBytes += Buffer.byteLength(JSON.stringify(entry), 'utf8') + (i > 0 ? 1 : 0);
+    if (runningBytes > maxBytes) {
+      throw exceedError();
+    }
+    pToInsert.push(entry);
+  }
+
+  const pToUpdate: Array<ReturnType<typeof toRpcUpdateCardPayload>> = [];
+  for (let i = 0; i < toUpdate.length; i += 1) {
+    const entry = toRpcUpdateCardPayload(toUpdate[i]!);
+    runningBytes += Buffer.byteLength(JSON.stringify(entry), 'utf8') + (i > 0 ? 1 : 0);
+    if (runningBytes > maxBytes) {
+      throw exceedError();
+    }
+    pToUpdate.push(entry);
+  }
+
+  return {
+    p_new_deck: newDeckPayload,
+    p_target_deck_id: pTargetDeckId,
+    p_to_insert: pToInsert,
+    p_to_update: pToUpdate,
+  };
+}
 
 async function fetchAllRows(
   fetchPage: (from: number, to: number) => PromiseLike<{
@@ -890,12 +965,20 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
         hasHeader,
         mapping,
         strategy,
+        cardTypes,
         deckId,
         newDeckName,
         now = Date.now(),
       } = params;
 
       const { supabase } = await requireAuth();
+
+      const cardTypesRes = resolveImportCardTypes(cardTypes);
+      if (!cardTypesRes.ok) {
+        throw new RepositoryError(400, cardTypesRes.error);
+      }
+      const effectiveCardTypes = cardTypesRes.value;
+
       const parsed = parseSpreadsheetBytes(fileBytes, fileName);
       if (!parsed.ok) {
         throw new RepositoryError(400, parsed.error);
@@ -944,22 +1027,40 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
         );
       }
 
+      if (strategy === 'keep') {
+        const validRows =
+          preview.counts.valid +
+          preview.counts.duplicateExisting +
+          preview.counts.duplicateInFile;
+        if (validRows * effectiveCardTypes.length > MAX_IMPORT_GENERATED_CARDS) {
+          throw new RepositoryError(400, formatMaxImportCardsError());
+        }
+      }
+
       const plan = planImportCommit({
         rows: table.rows,
         mapping,
         existingCards,
         deckId: targetDeck.id,
         strategy,
+        cardTypes: effectiveCardTypes,
+        maxGeneratedCards: MAX_IMPORT_GENERATED_CARDS,
         now,
         idFactory: () => `card-${randomUUID()}`,
       });
 
-      const { data: committedDeckIdRaw, error } = await supabase.rpc('commit_import_tx', {
-        p_new_deck: newDeckPayload,
-        p_target_deck_id: newDeckPayload ? null : targetDeck.id,
-        p_to_insert: plan.toInsert.map(toRpcCardPayload),
-        p_to_update: plan.toUpdate.map(toRpcUpdateCardPayload),
+      if (plan.limitExceeded || plan.toInsert.length + plan.toUpdate.length > MAX_IMPORT_GENERATED_CARDS) {
+        throw new RepositoryError(400, formatMaxImportCardsError());
+      }
+
+      const rpcPayload = buildCommitImportRpcPayload({
+        newDeckPayload,
+        targetDeckId: targetDeck.id,
+        toInsert: plan.toInsert,
+        toUpdate: plan.toUpdate,
       });
+
+      const { data: committedDeckIdRaw, error } = await supabase.rpc('commit_import_tx', rpcPayload);
       if (error) {
         throw mapSupabaseError(error, 'Không thể nhập dữ liệu vào cơ sở dữ liệu.');
       }

@@ -5,6 +5,7 @@ import type {
   Card,
   CardContentInput,
   CardFieldKey,
+  CardType,
   ColumnMapping,
   DuplicateStrategy,
   ImportPreviewResult,
@@ -13,6 +14,7 @@ import type {
 } from './types';
 import {
   CARD_FIELD_META,
+  CARD_TYPE_ORDER,
   MAX_CELL_LENGTH,
   MAX_COLUMNS_PER_SHEET,
   MAX_FILE_SIZE_BYTES,
@@ -46,6 +48,7 @@ export interface PlannedImportCommit {
   toUpdate: Card[];
   skippedCount: number;
   invalidCount: number;
+  limitExceeded?: boolean;
 }
 
 const FORMULA_START_RE = /^[=+\-@\t\r\n＝＋－＠−]/;
@@ -708,6 +711,30 @@ function mergeCardContent(base: Card, incoming: CardContentInput, now: number): 
   };
 }
 
+const DEFAULT_IMPORT_CARD_TYPES: readonly CardType[] = ['basic'];
+
+function getNestedCard(
+  map: Map<string, Map<CardType, Card>>,
+  norm: string,
+  cardType: CardType,
+): Card | undefined {
+  return map.get(norm)?.get(cardType);
+}
+
+function setNestedCard(
+  map: Map<string, Map<CardType, Card>>,
+  norm: string,
+  cardType: CardType,
+  card: Card,
+): void {
+  let byType = map.get(norm);
+  if (!byType) {
+    byType = new Map<CardType, Card>();
+    map.set(norm, byType);
+  }
+  byType.set(cardType, card);
+}
+
 export function planImportCommit(params: {
   rows: readonly string[][];
   mapping: ColumnMapping;
@@ -716,16 +743,42 @@ export function planImportCommit(params: {
   strategy: DuplicateStrategy;
   now: number;
   idFactory: () => string;
+  cardTypes?: readonly CardType[];
+  maxGeneratedCards?: number;
 }): PlannedImportCommit {
-  const { rows, mapping, existingCards, deckId, strategy, now, idFactory } = params;
-  const existingByNorm = new Map<string, Card>();
+  const {
+    rows,
+    mapping,
+    existingCards,
+    deckId,
+    strategy,
+    now,
+    idFactory,
+    cardTypes = DEFAULT_IMPORT_CARD_TYPES,
+    maxGeneratedCards,
+  } = params;
+
+  const selectedSet = new Set<CardType>(cardTypes);
+  const selectedTypes = CARD_TYPE_ORDER.filter((type) => selectedSet.has(type));
+
+  const existingByNormAndType = new Map<string, Map<CardType, Card>>();
   for (const card of existingCards) {
-    existingByNorm.set(normalizeForCompare(card.term), card);
+    const norm = normalizeForCompare(card.term);
+    let byType = existingByNormAndType.get(norm);
+    if (!byType) {
+      byType = new Map<CardType, Card>();
+      existingByNormAndType.set(norm, byType);
+    }
+    if (!byType.has(card.cardType)) {
+      byType.set(card.cardType, card);
+    }
   }
 
-  const insertedByNorm = new Map<string, Card>();
-  const updatedByNorm = new Map<string, Card>();
+  const insertedByNormAndType = new Map<string, Map<CardType, Card>>();
+  const updatedByNormAndType = new Map<string, Map<CardType, Card>>();
   const toInsert: Card[] = [];
+  const toInsertIndexById = new Map<string, number>();
+  let updatedCount = 0;
   let skippedCount = 0;
   let invalidCount = 0;
 
@@ -733,6 +786,9 @@ export function planImportCommit(params: {
     const partial = rowToCardInput(rows[i] ?? [], mapping);
     if (!partial.term || !partial.meaningVi) {
       invalidCount += 1;
+      continue;
+    }
+    if (selectedTypes.length === 0) {
       continue;
     }
     const incoming: CardContentInput = {
@@ -747,63 +803,107 @@ export function planImportCommit(params: {
     };
 
     const norm = normalizeForCompare(incoming.term);
-    const existing = existingByNorm.get(norm);
-    const staged = insertedByNorm.get(norm);
 
-    if (existing) {
-      if (strategy === 'skip') {
-        skippedCount += 1;
-        continue;
+    for (let typeIdx = 0; typeIdx < selectedTypes.length; typeIdx += 1) {
+      const cardType = selectedTypes[typeIdx]!;
+      const existing = getNestedCard(existingByNormAndType, norm, cardType);
+      const staged = getNestedCard(insertedByNormAndType, norm, cardType);
+
+      if (existing) {
+        if (strategy === 'skip') {
+          skippedCount += 1;
+          continue;
+        }
+        if (strategy === 'update') {
+          const prevUpdated = getNestedCard(updatedByNormAndType, norm, cardType);
+          if (!prevUpdated) {
+            if (
+              maxGeneratedCards !== undefined &&
+              toInsert.length + updatedCount >= maxGeneratedCards
+            ) {
+              return {
+                toInsert: [],
+                toUpdate: [],
+                skippedCount,
+                invalidCount,
+                limitExceeded: true,
+              };
+            }
+            updatedCount += 1;
+          }
+          const base = prevUpdated ?? existing;
+          const merged = mergeCardContent(base, incoming, now);
+          setNestedCard(updatedByNormAndType, norm, cardType, merged);
+          continue;
+        }
+        // strategy === 'keep' falls through to insert a new card
+      } else if (staged) {
+        if (strategy === 'skip') {
+          skippedCount += 1;
+          continue;
+        }
+        if (strategy === 'update') {
+          const merged = mergeCardContent(staged, incoming, Math.max(now, staged.createdAt));
+          setNestedCard(insertedByNormAndType, norm, cardType, merged);
+          const idx = toInsertIndexById.get(staged.id);
+          if (idx !== undefined) toInsert[idx] = merged;
+          continue;
+        }
+        // strategy === 'keep' falls through to insert a new card
       }
+
+      if (
+        maxGeneratedCards !== undefined &&
+        toInsert.length + updatedCount >= maxGeneratedCards
+      ) {
+        return {
+          toInsert: [],
+          toUpdate: [],
+          skippedCount,
+          invalidCount,
+          limitExceeded: true,
+        };
+      }
+
+      const ts = now + i * selectedTypes.length + typeIdx;
+      const newCard: Card = {
+        id: idFactory(),
+        deckId,
+        cardType,
+        term: incoming.term,
+        ipa: incoming.ipa ?? '',
+        pos: incoming.pos ?? '',
+        meaningVi: incoming.meaningVi,
+        collocations: incoming.collocations ?? '',
+        synonyms: incoming.synonyms ?? '',
+        antonyms: incoming.antonyms ?? '',
+        tags: incoming.tags ?? [],
+        suspended: false,
+        srs: createInitialSrsState(ts),
+        createdAt: ts,
+        updatedAt: ts,
+      };
+      const insertIdx = toInsert.length;
+      toInsert.push(newCard);
       if (strategy === 'update') {
-        const base = updatedByNorm.get(norm) ?? existing;
-        const merged = mergeCardContent(base, incoming, now);
-        updatedByNorm.set(norm, merged);
-        continue;
+        toInsertIndexById.set(newCard.id, insertIdx);
       }
-      // strategy === 'keep' falls through to insert a new card
-    } else if (staged) {
-      if (strategy === 'skip') {
-        skippedCount += 1;
-        continue;
+      if (!existing && strategy !== 'keep') {
+        setNestedCard(insertedByNormAndType, norm, cardType, newCard);
       }
-      if (strategy === 'update') {
-        const merged = mergeCardContent(staged, incoming, now);
-        insertedByNorm.set(norm, merged);
-        const idx = toInsert.findIndex((c) => c.id === staged.id);
-        if (idx >= 0) toInsert[idx] = merged;
-        continue;
-      }
-      // strategy === 'keep' falls through to insert a new card
     }
+  }
 
-    const ts = now + i;
-    const newCard: Card = {
-      id: idFactory(),
-      deckId,
-      cardType: 'basic',
-      term: incoming.term,
-      ipa: incoming.ipa ?? '',
-      pos: incoming.pos ?? '',
-      meaningVi: incoming.meaningVi,
-      collocations: incoming.collocations ?? '',
-      synonyms: incoming.synonyms ?? '',
-      antonyms: incoming.antonyms ?? '',
-      tags: incoming.tags ?? [],
-      suspended: false,
-      srs: createInitialSrsState(ts),
-      createdAt: ts,
-      updatedAt: ts,
-    };
-    toInsert.push(newCard);
-    if (!existing) {
-      insertedByNorm.set(norm, newCard);
+  const toUpdate: Card[] = [];
+  for (const byType of updatedByNormAndType.values()) {
+    for (const card of byType.values()) {
+      toUpdate.push(card);
     }
   }
 
   return {
     toInsert,
-    toUpdate: [...updatedByNorm.values()],
+    toUpdate,
     skippedCount,
     invalidCount,
   };

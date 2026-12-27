@@ -111,6 +111,7 @@ export interface UseLexiconApiResult {
     hasHeader: boolean;
     mapping: Array<string | null>;
     strategy: DuplicateStrategy;
+    cardTypes?: readonly CardType[];
     deckId?: string;
     newDeckName?: string;
   }) => Promise<ImportCommitResult>;
@@ -676,6 +677,7 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
       hasHeader: boolean;
       mapping: Array<string | null>;
       strategy: DuplicateStrategy;
+      cardTypes?: readonly CardType[];
       deckId?: string;
       newDeckName?: string;
     }): Promise<ImportCommitResult> => {
@@ -685,6 +687,9 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
       fd.append('hasHeader', params.hasHeader ? 'true' : 'false');
       fd.append('mapping', JSON.stringify(params.mapping));
       fd.append('strategy', params.strategy);
+      if (params.cardTypes !== undefined) {
+        fd.append('cardTypes', JSON.stringify(params.cardTypes));
+      }
       if (params.newDeckName && params.newDeckName.trim().length > 0) {
         fd.append('newDeckName', params.newDeckName.trim());
       } else if (params.deckId) {

@@ -385,4 +385,356 @@ describe('excel import/export', () => {
       autoMapColumns(['Thuật ngữ', 'Đồng nghĩa', 'Từ đồng nghĩa', 'Trái nghĩa', 'Nghĩa tiếng Việt']),
     ).toEqual(['term', 'synonyms', null, 'antonyms', 'meaningVi']);
   });
+
+  it('XLS-12: handles multi-card-type skip/update/keep with canonical CARD_TYPE_ORDER and SRS preservation', () => {
+    const now = 1_700_000_000_000;
+    const existing: Card[] = [
+      {
+        id: 'existing-basic-1',
+        deckId: 'd1',
+        cardType: 'basic',
+        term: 'Mach number',
+        ipa: '/mɑːk/',
+        pos: 'abbr.',
+        meaningVi: 'số Mach cũ',
+        collocations: 'critical Mach number',
+        synonyms: '',
+        antonyms: '',
+        tags: ['ME3041'],
+        suspended: false,
+        srs: { ...createInitialSrsState(now - 86_400_000), state: 'review', intervalDays: 14, easeFactor: 2.6 },
+        createdAt: now - 86_400_000,
+        updatedAt: now - 86_400_000,
+      },
+    ];
+    const rows = [['Mach number', 'số Mach mới', '', '']];
+    const mapping = ['term', 'meaningVi', 'collocations', 'tags'] as const;
+    const reversedTypes = ['mcq_vi_en', 'basic', 'reverse'] as const;
+
+    let seq = 0;
+    const skipPlan = planImportCommit({
+      rows,
+      mapping: [...mapping],
+      existingCards: existing,
+      deckId: 'd1',
+      strategy: 'skip',
+      cardTypes: reversedTypes,
+      now,
+      idFactory: () => `skip-${++seq}`,
+    });
+    expect(skipPlan.toInsert.map((c) => c.cardType)).toEqual(['reverse', 'mcq_vi_en']);
+    expect(skipPlan.toUpdate).toHaveLength(0);
+    expect(skipPlan.skippedCount).toBe(1);
+    expect(skipPlan.invalidCount).toBe(0);
+
+    const updatePlan = planImportCommit({
+      rows,
+      mapping: [...mapping],
+      existingCards: existing,
+      deckId: 'd1',
+      strategy: 'update',
+      cardTypes: reversedTypes,
+      now,
+      idFactory: () => `upd-${++seq}`,
+    });
+    expect(updatePlan.toInsert.map((c) => c.cardType)).toEqual(['reverse', 'mcq_vi_en']);
+    expect(updatePlan.toUpdate).toHaveLength(1);
+    expect(updatePlan.toUpdate[0]?.id).toBe('existing-basic-1');
+    expect(updatePlan.toUpdate[0]?.cardType).toBe('basic');
+    expect(updatePlan.toUpdate[0]?.meaningVi).toBe('số Mach mới');
+    expect(updatePlan.toUpdate[0]?.collocations).toBe('critical Mach number');
+    expect(updatePlan.toUpdate[0]?.tags).toEqual(['ME3041']);
+    expect(updatePlan.toUpdate[0]?.srs.intervalDays).toBe(14);
+    expect(updatePlan.toUpdate[0]?.srs.easeFactor).toBe(2.6);
+    expect(updatePlan.skippedCount).toBe(0);
+
+    const keepPlan = planImportCommit({
+      rows,
+      mapping: [...mapping],
+      existingCards: existing,
+      deckId: 'd1',
+      strategy: 'keep',
+      cardTypes: reversedTypes,
+      now,
+      idFactory: () => `keep-${++seq}`,
+    });
+    expect(keepPlan.toInsert.map((c) => c.cardType)).toEqual(['basic', 'reverse', 'mcq_vi_en']);
+    expect(keepPlan.toInsert[0]!.createdAt).toBeLessThan(keepPlan.toInsert[1]!.createdAt);
+    expect(keepPlan.toInsert[1]!.createdAt).toBeLessThan(keepPlan.toInsert[2]!.createdAt);
+    expect(keepPlan.toUpdate).toHaveLength(0);
+    expect(keepPlan.skippedCount).toBe(0);
+  });
+
+  it('XLS-13: handles in-file duplicates and invalid rows cleanly across multiple card types', () => {
+    const now = 1_700_000_000_000;
+    const rows = [
+      ['ephemeral', 'phù du'],
+      ['ephemeral', 'chóng tàn'],
+      ['missing-meaning', ''],
+    ];
+    const mapping = ['term', 'meaningVi'] as const;
+    const types = ['basic', 'reverse'] as const;
+
+    let seq = 0;
+    const skipPlan = planImportCommit({
+      rows,
+      mapping: [...mapping],
+      existingCards: [],
+      deckId: 'd1',
+      strategy: 'skip',
+      cardTypes: types,
+      now,
+      idFactory: () => `s-${++seq}`,
+    });
+    expect(skipPlan.invalidCount).toBe(1);
+    expect(skipPlan.skippedCount).toBe(2);
+    expect(skipPlan.toInsert).toHaveLength(2);
+    expect(skipPlan.toInsert.every((c) => c.meaningVi === 'phù du')).toBe(true);
+
+    seq = 0;
+    const updatePlan = planImportCommit({
+      rows,
+      mapping: [...mapping],
+      existingCards: [],
+      deckId: 'd1',
+      strategy: 'update',
+      cardTypes: types,
+      now,
+      idFactory: () => `u-${++seq}`,
+    });
+    expect(updatePlan.invalidCount).toBe(1);
+    expect(updatePlan.skippedCount).toBe(0);
+    expect(updatePlan.toInsert.map((c) => c.id)).toEqual(['u-1', 'u-2']);
+    expect(updatePlan.toInsert.map((c) => c.cardType)).toEqual(['basic', 'reverse']);
+    expect(updatePlan.toInsert.every((c) => c.meaningVi === 'chóng tàn')).toBe(true);
+    expect(updatePlan.toInsert.every((c) => c.updatedAt >= c.createdAt)).toBe(true);
+    expect(updatePlan.toUpdate).toHaveLength(0);
+
+    seq = 0;
+    const keepPlan = planImportCommit({
+      rows,
+      mapping: [...mapping],
+      existingCards: [],
+      deckId: 'd1',
+      strategy: 'keep',
+      cardTypes: types,
+      now,
+      idFactory: () => `k-${++seq}`,
+    });
+    expect(keepPlan.invalidCount).toBe(1);
+    expect(keepPlan.toInsert).toHaveLength(4);
+  });
+
+  it('XLS-14: matches first-match existing copy and avoids delimiter collision on NUL terms', () => {
+    const now = 1_700_000_000_000;
+    const existing: Card[] = [
+      {
+        id: 'mach-first',
+        deckId: 'd1',
+        cardType: 'basic',
+        term: 'mach',
+        ipa: '',
+        pos: '',
+        meaningVi: 'cũ 1',
+        collocations: '',
+        synonyms: '',
+        antonyms: '',
+        tags: [],
+        suspended: false,
+        srs: { ...createInitialSrsState(now - 20_000), state: 'review', intervalDays: 21 },
+        createdAt: now - 20_000,
+        updatedAt: now - 20_000,
+      },
+      {
+        id: 'mach-second',
+        deckId: 'd1',
+        cardType: 'basic',
+        term: 'mach',
+        ipa: '',
+        pos: '',
+        meaningVi: 'cũ 2',
+        collocations: '',
+        synonyms: '',
+        antonyms: '',
+        tags: [],
+        suspended: false,
+        srs: createInitialSrsState(now - 10_000),
+        createdAt: now - 10_000,
+        updatedAt: now - 10_000,
+      },
+      {
+        id: 'term-a',
+        deckId: 'd1',
+        cardType: 'basic',
+        term: 'a',
+        ipa: '',
+        pos: '',
+        meaningVi: 'nghĩa a',
+        collocations: '',
+        synonyms: '',
+        antonyms: '',
+        tags: [],
+        suspended: false,
+        srs: createInitialSrsState(now - 5_000),
+        createdAt: now - 5_000,
+        updatedAt: now - 5_000,
+      },
+    ];
+    const rows = [
+      ['mach', 'mới mach'],
+      ['a\u0000basic', 'term chứa ký tự NUL'],
+    ];
+
+    let seq = 0;
+    const plan = planImportCommit({
+      rows,
+      mapping: ['term', 'meaningVi'],
+      existingCards: existing,
+      deckId: 'd1',
+      strategy: 'update',
+      cardTypes: ['basic'],
+      now,
+      idFactory: () => `n-${++seq}`,
+    });
+
+    expect(plan.toUpdate).toHaveLength(1);
+    expect(plan.toUpdate[0]?.id).toBe('mach-first');
+    expect(plan.toUpdate[0]?.meaningVi).toBe('mới mach');
+    expect(plan.toUpdate[0]?.srs.intervalDays).toBe(21);
+    expect(plan.toInsert).toHaveLength(1);
+    expect(plan.toInsert[0]?.term).toBe('a\u0000basic');
+  });
+
+  it('XLS-15: defaults omitted cardTypes to basic and produces empty plans for explicit empty array', () => {
+    const now = 1_700_000_000_000;
+    const rows = [['drag', 'lực cản']];
+
+    const omitted = planImportCommit({
+      rows,
+      mapping: ['term', 'meaningVi'],
+      existingCards: [],
+      deckId: 'd1',
+      strategy: 'skip',
+      now,
+      idFactory: () => 'def-1',
+    });
+    expect(omitted.toInsert.map((c) => c.cardType)).toEqual(['basic']);
+    expect(omitted.toInsert[0]?.createdAt).toBe(now);
+
+    const empty = planImportCommit({
+      rows,
+      mapping: ['term', 'meaningVi'],
+      existingCards: [],
+      deckId: 'd1',
+      strategy: 'skip',
+      cardTypes: [],
+      now,
+      idFactory: () => 'empty-1',
+    });
+    expect(empty.toInsert).toEqual([]);
+    expect(empty.toUpdate).toEqual([]);
+    expect(empty.skippedCount).toBe(0);
+    expect(empty.invalidCount).toBe(0);
+  });
+
+  it('XLS-16: fails fast at maxGeneratedCards under skip and update without exhausting idFactory', () => {
+    const now = 1_700_000_000_000;
+    const rows = Array.from({ length: 100 }, (_, i) => [`term-${i}`, `nghĩa ${i}`]);
+    const types = ['basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'] as const;
+
+    let skipCalls = 0;
+    const skipLimited = planImportCommit({
+      rows,
+      mapping: ['term', 'meaningVi'],
+      existingCards: [],
+      deckId: 'd1',
+      strategy: 'skip',
+      cardTypes: types,
+      maxGeneratedCards: 7,
+      now,
+      idFactory: () => `skip-${++skipCalls}`,
+    });
+    expect(skipLimited.limitExceeded).toBe(true);
+    expect(skipLimited.toInsert).toEqual([]);
+    expect(skipLimited.toUpdate).toEqual([]);
+    expect(skipCalls).toBe(7);
+
+    // Duplicate-in-file updates targeting already-queued cards must NOT trip the limit,
+    // while a new update/insert slot beyond maxGeneratedCards fails fast.
+    const existing: Card[] = [
+      {
+        id: 'e-1',
+        deckId: 'd1',
+        cardType: 'basic',
+        term: 'alpha',
+        ipa: '',
+        pos: '',
+        meaningVi: 'cũ 1',
+        collocations: '',
+        synonyms: '',
+        antonyms: '',
+        tags: [],
+        suspended: false,
+        srs: createInitialSrsState(now - 10_000),
+        createdAt: now - 10_000,
+        updatedAt: now - 10_000,
+      },
+      {
+        id: 'e-2',
+        deckId: 'd1',
+        cardType: 'basic',
+        term: 'beta',
+        ipa: '',
+        pos: '',
+        meaningVi: 'cũ 2',
+        collocations: '',
+        synonyms: '',
+        antonyms: '',
+        tags: [],
+        suspended: false,
+        srs: createInitialSrsState(now - 9_000),
+        createdAt: now - 9_000,
+        updatedAt: now - 9_000,
+      },
+    ];
+    let updateCalls = 0;
+    const updateWithinLimit = planImportCommit({
+      rows: [
+        ['alpha', 'mới 1'],
+        ['beta', 'mới 2'],
+        ['alpha', 'mới 1b'],
+      ],
+      mapping: ['term', 'meaningVi'],
+      existingCards: existing,
+      deckId: 'd1',
+      strategy: 'update',
+      cardTypes: ['basic'],
+      maxGeneratedCards: 2,
+      now,
+      idFactory: () => `upd-${++updateCalls}`,
+    });
+    expect(updateWithinLimit.limitExceeded).toBeUndefined();
+    expect(updateWithinLimit.toUpdate).toHaveLength(2);
+    expect(updateWithinLimit.toUpdate[0]?.meaningVi).toBe('mới 1b');
+    expect(updateCalls).toBe(0);
+
+    let updateExceededCalls = 0;
+    const updateExceeded = planImportCommit({
+      rows: [
+        ['alpha', 'mới 1'],
+        ['beta', 'mới 2'],
+        ['gamma', 'vượt ngưỡng'],
+      ],
+      mapping: ['term', 'meaningVi'],
+      existingCards: existing,
+      deckId: 'd1',
+      strategy: 'update',
+      cardTypes: ['basic'],
+      maxGeneratedCards: 2,
+      now,
+      idFactory: () => `upd-x-${++updateExceededCalls}`,
+    });
+    expect(updateExceeded.limitExceeded).toBe(true);
+    expect(updateExceededCalls).toBe(0);
+  });
 });

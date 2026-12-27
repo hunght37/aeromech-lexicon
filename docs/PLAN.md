@@ -2951,3 +2951,196 @@ Migration **cộng thêm (additive)** — nên áp dụng lên Supabase **trư�
 4. Chạy `npm run typecheck`, `npm test`, `npm run build` (tất cả exit code `0`).
 5. **Deploy Supabase**: chạy `supabase/migrations/20261228000000_add_mcq_card_types.sql` **trước/cùng lúc** khi deploy ứng dụng (additive, không phá vỡ app 3 loại đang chạy).
 6. Chuyển tuần tự qua các cổng `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer`.
+
+
+---
+
+## 2026-12-28 — Multi-Card-Type Excel Import
+
+### 1. Mục tiêu & Quyết định đã chốt
+
+Cho phép người dùng chọn **1 đến 5 loại thẻ** (`CARD_TYPE_ORDER`: `basic`, `reverse`, `typed`, `mcq_en_vi`, `mcq_vi_en`) khi nhập từ vựng từ `.xlsx` / `.xls` / `.csv` trong `ImportWizard`, đồng thời đảm bảo:
+
+1. **Mặc định an toàn**: Chỉ chọn sẵn `['basic']` (*Thẻ bình thường*) để không vô tình nhân 5× số lượng thẻ khi nhập.
+2. **UI chọn loại thẻ rõ ràng (`375px–1440px`)**: 5 checkbox lấy từ `CARD_TYPE_META` + 2 nút nhanh `"Chọn tất cả"` và `"Chỉ thẻ thường"` (`type="button"`) + kiểm tra bắt buộc chọn `≥ 1` loại + hiển thị ước tính số thẻ sẽ tạo/xử lý.
+3. **Chống trùng lặp theo từng cặp `(normTerm, cardType)`**: Dùng `Map<string, Map<CardType, Card>>` lồng nhau (không nối chuỗi delimiter `\u0000`, miễn nhiễm prototype pollution) cho cả 3 chiến lược `skip`, `update`, `keep`.
+4. **Không cần migration Supabase mới**: `commit_import_tx` (`supabase/migrations/20261227020000_drop_definition_en.sql:68–137`) không giới hạn `card_type` (dùng `coalesce(nullif(c->>'cardType', ''), 'basic')`), và ràng buộc `cards_card_type_check` (`supabase/migrations/20261228000000_add_mcq_card_types.sql:21–23`) đã mở rộng đủ 5 loại thẻ.
+5. **Tối ưu & bảo vệ DoS**: Chặn `MAX_IMPORT_GENERATED_CARDS = 20_000` (tránh bùng nổ `10.000 × 5 = 50.000` thẻ), thay `toInsert.findIndex(...)` $O(N^2)$ bằng `Map<string, number>` $O(1)$, và thêm rào chắn `MAX_IMPORT_RPC_BYTES = 16 MiB` phía `supabase-repository.ts`.
+
+---
+
+### 2. Kiến trúc & Hợp đồng Kỹ thuật
+
+#### 2.1. Hằng số & Helper kiểm tra thuần (`src/core/types.ts`, `src/core/validation.ts`)
+
+- **`src/core/types.ts:308`**: Thêm ngay sau `MAX_ROWS_PER_SHEET = 10_000;`:
+  ```ts
+  export const MAX_IMPORT_GENERATED_CARDS = 20_000;
+  ```
+- **`src/core/validation.ts:578–608`**: Thêm `validateImportCardTypes(raw: unknown): ValidationResult<CardType[]>` ngay sau `validateColumnMapping` (tái sử dụng `VALID_CARD_TYPES` ở `:46` và `CARD_TYPE_ORDER` ở `src/core/types.ts:329–335`):
+  - Bắt buộc `Array.isArray(raw)` (từ chối `null`, string, object, number).
+  - Kiểm tra độ dài **trước khi khử trùng**: `raw.length === 0` → lỗi `'Vui lòng chọn ít nhất 1 loại thẻ để nhập.'`; `raw.length > CARD_TYPE_ORDER.length` (`> 5`) → lỗi `'Số lượng loại thẻ vượt quá giới hạn cho phép.'`.
+  - Mỗi phần tử phải là `typeof item === 'string' && VALID_CARD_TYPES.has(item)` (từ chối `'mcq'`, `'__proto__'`, `'constructor'`, `'prototype'`, chuỗi có khoảng trắng thừa, số, object).
+  - **Từ chối trùng lặp** (`seen.has(type)` → lỗi `'Danh sách loại thẻ chứa giá trị bị trùng lặp.'`), nhất quán với `validateColumnMapping` (`src/core/validation.ts:601–603`).
+  - **Chuẩn hóa thứ tự đầu ra**: trả `CARD_TYPE_ORDER.filter((type) => seen.has(type))` để thẻ sinh ra luôn có thứ tự tất định (`basic → reverse → typed → mcq_en_vi → mcq_vi_en`).
+
+#### 2.2. Logic lập kế hoạch nhập (`src/core/excel.ts`)
+
+- Import thêm `CardType`, `CARD_TYPE_ORDER`, `MAX_IMPORT_GENERATED_CARDS` từ `./types` (`src/core/excel.ts:4–24`).
+- Mở rộng `planImportCommit` (`src/core/excel.ts:711–804`):
+  - Thêm tham số tùy chọn `cardTypes?: readonly CardType[]` (mặc định `['basic']` khi `cardTypes === undefined`; nếu caller truyền tường minh `[]` thì trả rỗng, còn API/repo đã chặn `[]` qua `validateImportCardTypes`).
+  - Chuẩn hóa thứ tự qua `const selectedSet = new Set<CardType>(...); const selectedTypes = CARD_TYPE_ORDER.filter((t) => selectedSet.has(t));`.
+  - Helper cục bộ trong file:
+    - `getNestedCard(map: Map<string, Map<CardType, Card>>, norm: string, cardType: CardType): Card | undefined`
+    - `setNestedCard(map: Map<string, Map<CardType, Card>>, norm: string, cardType: CardType, card: Card): void`
+  - **Thay thế `existingByNorm` (`:721–724`)**:
+    - Dùng `existingByNormAndType = new Map<string, Map<CardType, Card>>()`.
+    - **Chủ đích chuẩn hóa first-match**: code hiện tại (`:722–724`) dùng `existingByNorm.set(...)` nên ghi đè theo **last-match** khi bộ thẻ có sẵn nhiều bản sao trùng từ. Đổi sang `if (!byType.has(card.cardType)) byType.set(card.cardType, card);` để khớp tất định với thứ tự `ORDER BY created_at ASC, id ASC` (`src/server/repository.ts:380`, `src/server/supabase-repository.ts:207–208`) — bản thẻ cũ nhất (nhiều lịch sử SRS nhất) được giữ lại khi `update`.
+  - **Tối ưu $O(1)$ cho `update` trùng trong file**: thay `toInsert.findIndex((c) => c.id === staged.id)` (`:769`) bằng `toInsertIndexById = new Map<string, number>()` để tránh $O(N^2)$ khi nhập hàng nghìn dòng.
+  - **Thu thập `toUpdate`**: duyệt phẳng các giá trị trong `updatedByNormAndType = new Map<string, Map<CardType, Card>>()`.
+  - **Timestamp tăng dần tất định**: `const ts = now + i * selectedTypes.length + typeIdx;` — khi `selectedTypes.length === 1` (`typeIdx = 0`) giữ nguyên `now + i` tuyệt đối; khi chọn nhiều loại đảm bảo thứ tự `basic → reverse → typed → mcq_en_vi → mcq_vi_en` theo `created_at ASC, id ASC`.
+  - **Tùy chọn `maxGeneratedCards?: number`** (hoặc kiểm soát ngay sau vòng lặp ở lớp repo; ưu tiên kiểm tra sớm `toInsert.length > maxGeneratedCards` ngay trong vòng lặp khi `keep` trên file `10.000 × 5` để tránh cấp phát đủ 50.000 object rồi mới báo lỗi!).
+    - Nếu thêm `maxGeneratedCards` vào `planImportCommit`: chỉ cần `if (maxGeneratedCards !== undefined && toInsert.length + updatedCount > maxGeneratedCards)` hoặc throw error/trả union? Để **giữ nguyên chữ ký return `PlannedImportCommit`** (không làm gãy caller/test cũ), thực hiện: truyền `maxGeneratedCards` hoặc giữ `planImportCommit` thuần với `toInsertIndexById` + kiểm `plan.toInsert.length + plan.toUpdate.length > MAX_IMPORT_GENERATED_CARDS` ở repo; để tránh cấp phát thừa với `keep` `10.000 × 5`, repo kiểm tra nhanh trước: khi `strategy === 'keep'` và `rows.length * effectiveCardTypes.length > MAX_IMPORT_GENERATED_CARDS` thì đếm số dòng hợp lệ (chỉ `term && meaningVi`) — nếu `validRows * effectiveCardTypes.length > MAX_IMPORT_GENERATED_CARDS` thì ném `RepositoryError(400, ...)` ngay trước khi cấp phát mảng card! (Với `skip`/`update`, đếm sau `planImportCommit` để re-import `skip` khi phần lớn thẻ đã tồn tại vẫn thành công.)
+
+- **Bảng ngữ nghĩa trùng lặp đầy đủ (cho từng dòng hợp lệ `i` và từng `cardType` trong `selectedTypes`)**:
+
+| Trạng thái `(norm, cardType)` | `skip` | `update` | `keep` |
+|---|---|---|---|
+| Đã có trong DB (`existing`, lấy first-match) | `skippedCount += 1` | Merge nội dung vào `existing` (qua `updatedByNormAndType`, giữ nguyên `id`, `deckId`, `cardType`, `suspended`, `srs`, `createdAt`; cột rỗng không ghi đè dữ liệu cũ). Các dòng trùng sau trong file tiếp tục merge vào cùng entry. | Chèn thẻ mới (`toInsert.push`). |
+| Chưa có trong DB, nhưng dòng trước trong cùng file đã tạo (`staged`) | `skippedCount += 1` (dòng đầu trong file thắng) | Merge nội dung vào `staged` tại `toInsert[toInsertIndexById.get(staged.id)]` (giữ cùng `id` và `createdAt`). | Chèn thêm một thẻ mới nữa cho `(norm, cardType)`. |
+| Chưa có cả `existing` lẫn `staged` | Chèn thẻ mới; ghi vào `insertedByNormAndType`. | Chèn thẻ mới; ghi vào `insertedByNormAndType`. | Chèn thẻ mới (vì `keep` không tra `staged`, mọi dòng trùng trong file đều chèn đủ `selectedTypes`). |
+
+- **Ngữ nghĩa bộ đếm `ImportCommitResult`**:
+  - `invalidCount`: đếm **1 lần / dòng lỗi** (thiếu `term` hoặc `meaningVi`), KHÔNG nhân với `selectedTypes.length`.
+  - `insertedCount` / `updatedCount` / `skippedCount`: đếm **theo từng thẻ `(normTerm, cardType)`**. Ví dụ: 1 dòng hợp lệ × 3 loại (`basic`, `reverse`, `mcq_en_vi`), trong đó `basic` đã có sẵn:
+    - `skip` → `insertedCount = 2`, `updatedCount = 0`, `skippedCount = 1`.
+    - `update` → `insertedCount = 2`, `updatedCount = 1`, `skippedCount = 0`.
+    - `keep` → `insertedCount = 3`, `updatedCount = 0`, `skippedCount = 0`.
+
+- **Ghi nhận tương thích ngược & ảnh hưởng tới `REP-09` (`tests/repository.test.ts:304–348`)**:
+  - **Quyết định**: Dùng **1 ngữ nghĩa thống nhất** theo `(normTerm, cardType)` cho cả trường hợp API bỏ qua `cardTypes` (mặc định `['basic']`) lẫn gửi tường minh `cardTypes: ['basic']` (mặc định của UI). Không tách nhánh "omitted = term-only, explicit `['basic']` = `(normTerm, cardType)`" vì sẽ gây hành vi lệch giữa UI và API.
+  - Mọi test hiện có mà thẻ sẵn trong DB là `basic` (`tests/excel.test.ts:127–175`, `tests/edge-cases.test.ts:406–446`, `tests/api-integration.test.ts:390–438`) **pass nguyên trạng**.
+  - **Cần cập nhật `REP-09` (`tests/repository.test.ts:304–348`)**:
+    - Trước đây DB có `Mach number` (`typed`) + `Reynolds number` (`reverse`), gọi `commitImport` (không truyền `cardTypes`) với `strategy: 'update'` kỳ vọng `updatedCount = 2, insertedCount = 1`.
+    - Theo ngữ nghĩa `(normTerm, cardType)` mới:
+      - Nhánh A (bỏ qua `cardTypes` → `['basic']`): không ghi đè `typed`/`reverse`, tạo mới `3` thẻ `basic` (`updatedCount = 0, insertedCount = 3`).
+      - Nhánh B (`cardTypes: ['basic', 'reverse', 'typed']` + `strategy: 'update'`): cập nhật đúng `Mach number` (`typed`) và `Reynolds number` (`reverse`) giữ nguyên `cardType` + SRS (`updatedCount = 2`), chèn `7` thẻ còn thiếu (`insertedCount = 7`).
+
+#### 2.3. API Routes & Repository Layer
+
+- **`src/app/api/import/preview/route.ts` — GIỮ NGUYÊN (không sửa)**:
+  - **Lý do**: Giữ `buildImportPreview` ở mức kiểm tra từ (term-level) để tránh (a) upload lại file tối đa `10 MB` mỗi lần người dùng tick/bỏ tick checkbox ở Bước 3, và (b) race condition kết quả preview cũ đè mới khi thao tác nhanh trên mạng di động. `ImportWizard` hiển thị chú thích rõ *"Trùng bộ thẻ"* = từ đã có ít nhất 1 thẻ (kiểm tra trùng chính xác theo cặp `(từ, loại thẻ)` diễn ra khi nhập) và tính toán ước tính trực tiếp từ `preview.counts`, `strategy`, và `cardTypes.length`.
+- **`src/app/api/import/commit/route.ts:23–100`**:
+  - Đọc `const cardTypesRaw = upload.formData.get('cardTypes');`.
+  - Nếu `cardTypesRaw === null` (client cũ không gửi) → `cardTypes = ['basic']`.
+  - Nếu `cardTypesRaw !== null`:
+    - Bắt buộc `typeof cardTypesRaw === 'string'` (từ chối nếu gửi `File` dưới key `cardTypes`), `cardTypesRaw.trim().length > 0`, và `cardTypesRaw.length <= 500` (JSON hợp lệ dài nhất `["basic","reverse","typed","mcq_en_vi","mcq_vi_en"]` chỉ `52` bytes).
+    - `parseJsonSafe(cardTypesRaw)` → `validateImportCardTypes(parsed.value)` → nếu lỗi trả `apiError(400, ...)`.
+  - Truyền `cardTypes` vào `repo.commitImport({ ..., cardTypes })`.
+  - `readMultipartFormWithLimit` (`src/server/http.ts:186–247`) giữ nguyên (`MULTIPART_OVERHEAD_BYTES` đã bao phủ field `cardTypes` nhỏ).
+- **`src/server/repo-types.ts:89–98`**: Import `CardType` và thêm `cardTypes?: readonly CardType[];` vào `AsyncLexiconRepository['commitImport']`.
+- **`src/server/repo.ts:110–112`**: Giữ nguyên (chuyển tiếp `params` nguyên vẹn).
+- **`src/server/repository.ts:250–260, :1060–1165`**:
+  - Thêm `cardTypes?: readonly CardType[];` vào interface & impl.
+  - Chuẩn hóa/xác thực `effectiveCardTypes` qua `validateImportCardTypes` khi `params.cardTypes !== undefined` (mặc định `['basic']` khi `undefined`), ném `RepositoryError(400, res.error)` nếu sai.
+  - Kiểm tra pre-flight khi `strategy === 'keep'` (`validRows * effectiveCardTypes.length > MAX_IMPORT_GENERATED_CARDS`) và kiểm tra sau `planImportCommit` (`plan.toInsert.length + plan.toUpdate.length > MAX_IMPORT_GENERATED_CARDS`) → `RepositoryError(400, 'Số lượng thẻ cần tạo/cập nhật vượt quá giới hạn 20.000 thẻ mỗi lần nhập. Vui lòng tách nhỏ tệp Excel hoặc giảm số loại thẻ.')`.
+  - Truyền `cardTypes: effectiveCardTypes` vào `planImportCommit`.
+- **`src/server/supabase-repository.ts:885–983`**:
+  - Áp dụng cùng xác thực `effectiveCardTypes` + giới hạn `MAX_IMPORT_GENERATED_CARDS` (dùng helper nhỏ nếu cần, không trùng lặp rườm rà).
+  - Truyền `cardTypes: effectiveCardTypes` vào `planImportCommit`.
+  - **Rào chắn payload RPC (`MAX_IMPORT_RPC_BYTES = 16 * 1024 * 1024`)**: trước `supabase.rpc('commit_import_tx', ...)`, đo `new TextEncoder().encode(JSON.stringify({ p_new_deck, p_target_deck_id, p_to_insert, p_to_update })).byteLength`; nếu vượt `16 MiB` (ví dụ ô Excel synthetic dài tối đa `2.000` ký tự × `8` cột × nhiều loại) → ném `RepositoryError(400, 'Dung lượng dữ liệu nhập quá lớn cho một lần xử lý. Vui lòng tách nhỏ tệp Excel hoặc giảm số loại thẻ.')` thay vì để PostgREST trả lỗi `413`/`500` mơ hồ.
+  - `src/server/supabase-mappers.ts:207–243`: giữ nguyên (`toRpcCardPayload` và `toRpcUpdateCardPayload` đã xuất `cardType` và `normTerm`).
+  - `listCardsByDeck` (`src/server/supabase-repository.ts:197–212`): đã dùng `fetchAllRows` phân trang an toàn cho bộ thẻ `> 1.000` thẻ.
+- **Lưu ý triển khai batching**: Hiện tại giữ 1 transaction nguyên tử `commit_import_tx` với ngưỡng an toàn `20.000` thẻ / `16 MiB` JSONB. Nếu sau này cần nhập `> 20.000` thẻ trên Supabase, tách task riêng để hỗ trợ batching nhiều transaction idempotent hoặc background job.
+
+---
+
+### 3. Client Hook & UI/UX (`useLexiconApi.ts`, `ImportWizard.tsx`)
+
+- **`src/hooks/useLexiconApi.ts:107–115, :672–703`**:
+  - Thêm `cardTypes?: CardType[];` vào chữ ký `commitImport` (cả interface `UseLexiconApiResult` lẫn `useCallback`).
+  - Khi `params.cardTypes !== undefined`, gọi `fd.append('cardTypes', JSON.stringify(params.cardTypes));`.
+- **`src/components/LexiconApp.tsx:194–205`**: **Không cần sửa** (chuyển tiếp trực tiếp `api.commitImport`).
+- **`src/components/ImportWizard.tsx`**:
+  - **State & vòng đời**:
+    - `const [cardTypes, setCardTypes] = useState<CardType[]>(['basic']);`
+    - Mỗi lần toggle checkbox: luôn lưu lại theo thứ tự chuẩn `CARD_TYPE_ORDER.filter(...)`.
+    - **Giữ nguyên** lựa chọn `cardTypes` khi đổi `sheet`, `hasHeader`, `mapping`, `targetDeckId`, hoặc `strategy` trên cùng tệp.
+    - **Reset về `['basic']`** trong `handleResetFile` (`:253–260`) để tránh việc người dùng nhập tệp thứ hai vô tình nhân 5× thẻ.
+  - **Vị trí & bố cục responsive (`375px–1440px`)**:
+    - Chèn Card mới **`3. Loại thẻ cần tạo`** ngay sau lưới 2 cột (Card 1 & Card 2, sau dòng `:486`), và đánh số lại Card ánh xạ cột → **`4. Ánh xạ cột dữ liệu`**, Card xem trước → **`5. Xem trước 10 dòng đầu`**.
+    - Header Card 3 (`flex flex-wrap items-center justify-between gap-2`): tiêu đề + 2 nút nhanh `type="button"` `variant="outline"` `size="sm"` (`flex flex-wrap gap-2`):
+      - `"Chọn tất cả"` (`disabled={committing || cardTypes.length === CARD_TYPE_ORDER.length}`, set `[...CARD_TYPE_ORDER]`)
+      - `"Chỉ thẻ thường"` (`disabled={committing || (cardTypes.length === 1 && cardTypes[0] === 'basic')}`, set `['basic']`)
+      - Tổng bề rộng 2 nút khoảng `218px`, hiển thị gọn không tràn ngang trên `375px`.
+    - Lưới 5 checkbox: `grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3` (khớp bố cục 3+2 của `CardFormModal.tsx`, nhãn dài nhất `'Trắc nghiệm (Anh → Việt)'` không bị cắt chữ hay xuống 2 dòng chật trên desktop, và xếp 1 cột thoáng trên `375px`).
+  - **Accessibility & Styling (khớp mẫu `CardFormModal.tsx:464–498`)**:
+    - Mỗi mục là `<label htmlFor="import-card-type-{value}" className={cn('relative flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm transition-colors', checked ? 'border-accent bg-accent-soft font-medium text-accent' : 'border-line bg-subtle/30 text-ink hover:bg-subtle/60', committing && 'cursor-not-allowed opacity-60')}>`.
+    - Bên trong: `<input id="import-card-type-{value}" type="checkbox" className="peer sr-only" checked={checked} disabled={committing} aria-invalid={cardTypes.length === 0 || undefined} aria-describedby={cardTypes.length === 0 ? 'import-card-types-error' : 'import-card-types-summary'} onChange={...} />` + ô checkbox trực quan `span` (`aria-hidden="true"`, `h-4 w-4 shrink-0 rounded-[4px] border`, `peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring`, nền `border-accent bg-accent text-accent-contrast` khi chọn + `<Check className="h-3 w-3" strokeWidth={2.75} aria-hidden="true" />`).
+    - Đạt tương phản WCAG AA (`≥ 4.5:1`) ở cả Light và Dark mode (dùng design token chuẩn `bg-accent-soft`, `text-accent`, `border-accent`, `text-ink`, `bg-subtle/30`).
+  - **Thông báo lỗi & ước tính số thẻ (`tabular-nums`)**:
+    - Khi `cardTypes.length === 0`: hiện `<p id="import-card-types-error" role="alert" className="mt-2.5 text-xs font-medium text-again">Vui lòng chọn ít nhất 1 loại thẻ để nhập.</p>` và **disable** nút `"Xác nhận nhập dữ liệu"` (đồng thời kiểm tra guard trong `handleCommit`).
+    - Khi `cardTypes.length > 0` (`k = cardTypes.length`), hiển thị `<p id="import-card-types-summary" role="status" className="mt-2.5 text-xs text-muted tabular-nums">`:
+      - `strategy === 'keep'`: `rows = valid + duplicateExisting + duplicateInFile`, `total = rows * k` → `"Dự kiến tạo ${total.toLocaleString('vi-VN')} thẻ (${rows.toLocaleString('vi-VN')} dòng hợp lệ × ${k} loại)."`
+      - `strategy === 'skip'`: `min = valid * k`, `max = (valid + duplicateExisting) * k`:
+        - `duplicateExisting === 0`: `"Dự kiến tạo ${min.toLocaleString('vi-VN')} thẻ (${valid.toLocaleString('vi-VN')} từ mới × ${k} loại)."`
+        - `duplicateExisting > 0`: `"Dự kiến tạo ${min.toLocaleString('vi-VN')}–${max.toLocaleString('vi-VN')} thẻ (${k} loại; tùy loại thẻ đã có của ${duplicateExisting.toLocaleString('vi-VN')} từ trùng)."`
+      - `strategy === 'update'`: `max = (valid + duplicateExisting) * k`:
+        - `duplicateExisting === 0`: `"Dự kiến tạo ${max.toLocaleString('vi-VN')} thẻ (${valid.toLocaleString('vi-VN')} từ mới × ${k} loại)."`
+        - `duplicateExisting > 0`: `"Dự kiến tối đa ${max.toLocaleString('vi-VN')} thẻ xử lý (${k} loại; cập nhật thẻ đã có và tạo mới loại còn thiếu)."`
+    - Nếu ước tính trần `estimatedMax > MAX_IMPORT_GENERATED_CARDS` (`20.000`): hiện thêm dòng cảnh báo màu `text-hard` (không hard-disable cho `skip` vì thực tế sau khử trùng có thể `<= 20.000`, server vẫn kiểm chính xác).
+  - **Cập nhật mô tả Card 2 (`:443–478`) & chú thích Card 5 (`:530–540`)**:
+    - `skip`: `"Bỏ qua cặp (từ, loại thẻ) đã có và chỉ thêm các loại thẻ còn thiếu."`
+    - `update`: `"Cập nhật cặp (từ, loại thẻ) đã có mà không mất SRS; thêm mới các loại còn thiếu."`
+    - `keep`: `"Thêm toàn bộ dòng hợp lệ cho mọi loại thẻ đã chọn thành thẻ riêng biệt."`
+    - Chú thích nhỏ ở Card 5: `"Trùng bộ thẻ" tính theo từ đã có ít nhất 1 thẻ; khi nhập sẽ kiểm tra theo từng cặp (từ, loại thẻ).`
+  - **Cập nhật banner `lastResult` (`:595–612`) & toast (`:240–243`)** để không nhầm lẫn "từ" với "thẻ":
+    - Banner: `Đã nhập vào bộ thẻ <strong>{lastResult.deck.name}</strong>: <strong>+{lastResult.insertedCount}</strong> thẻ mới, <strong>{lastResult.updatedCount}</strong> thẻ cập nhật, <strong>{lastResult.skippedCount}</strong> lượt thẻ bỏ qua, <strong>{lastResult.invalidCount}</strong> dòng lỗi.`
+    - Toast: `Nhập thành công: +${result.insertedCount} thẻ mới, ${result.updatedCount} cập nhật, ${result.skippedCount} bỏ qua.`
+
+---
+
+### 4. Danh sách File Thay đổi
+
+| File | Dòng / Khu vực | Nội dung thay đổi |
+|---|---|---|
+| `src/core/types.ts` | `:308` | Thêm `MAX_IMPORT_GENERATED_CARDS = 20_000`. |
+| `src/core/validation.ts` | sau `:608` | Thêm `validateImportCardTypes` (pre-dedupe length `1..5`, reject `'mcq'`/`'__proto__'`/trùng lặp, chuẩn hóa theo `CARD_TYPE_ORDER`). |
+| `src/core/excel.ts` | `:4–24, :711–804` | `planImportCommit` nhận `cardTypes?: readonly CardType[]`, dùng nested `Map<string, Map<CardType, Card>>`, first-match cho `existing`, `toInsertIndexById` `Map` $O(1)$, timestamp `now + i * selectedTypes.length + typeIdx`. |
+| `src/app/api/import/commit/route.ts` | `:23–100` | Đọc & kiểm tra field tùy chọn `cardTypes` (`File`/rỗng/`> 500` ký tự/JSON lỗi → `400`; vắng mặt → `['basic']`), truyền sang `repo.commitImport`. |
+| `src/server/repo-types.ts` | `:89–98` | Thêm `cardTypes?: readonly CardType[]` vào `AsyncLexiconRepository['commitImport']`. |
+| `src/server/repository.ts` | `:250–260, :1060–1165` | Xác thực `cardTypes`, kiểm tra `MAX_IMPORT_GENERATED_CARDS` (pre-flight `keep` + hậu kiểm `toInsert + toUpdate`), truyền vào `planImportCommit`. |
+| `src/server/supabase-repository.ts` | `:885–983` | Tương tự SQLite + kiểm `MAX_IMPORT_RPC_BYTES = 16 MiB` trước `supabase.rpc('commit_import_tx', ...)`. |
+| `src/hooks/useLexiconApi.ts` | `:107–115, :672–703` | Thêm `cardTypes?: CardType[]` vào `commitImport`, append vào `FormData`. |
+| `src/components/ImportWizard.tsx` | `:1–58, :80–97, :214–260, :443–623` | Thêm Card `3. Loại thẻ cần tạo` (5 checkbox chuẩn `CardFormModal`, 2 nút nhanh, ước tính thẻ, alert `0` chọn, cảnh báo `> 20.000`), đánh số lại Card 4/5, reset về `['basic']` khi đổi file, cập nhật copy `(từ, loại thẻ)` & đơn vị `"thẻ"`. |
+| `tests/excel.test.ts` | thêm case mới sau `:388` | Test `skip`/`update`/`keep` đa loại thẻ, trùng một phần `(normTerm, cardType)`, trùng trong file, first-match khi có nhiều bản sao `existing`, term chứa `\u0000`, thứ tự `CARD_TYPE_ORDER`, `cardTypes` vắng mặt → `['basic']`, `cardTypes: []`. |
+| `tests/validation.test.ts` | thêm `VAL-09` sau `:260` | Test `validateImportCardTypes` đầy đủ nhánh hợp lệ & biên lỗi. |
+| `tests/repository.test.ts` | `:304–348` + thêm case | Cập nhật `REP-09` (Nhánh A mặc định `['basic']`, Nhánh B `['basic', 'reverse', 'typed']`), thêm test `commitImport` với `['basic', 'reverse', 'mcq_en_vi']` + `skip`/`update`/`keep` giữ SRS & test `MAX_IMPORT_GENERATED_CARDS`. |
+| `tests/api-integration.test.ts` | `:390–475` | Mở rộng `API-I05` với `cardTypes` hợp lệ, thiếu `cardTypes` → `['basic']`, `cardTypes` sai (`[]`, `["mcq"]`, `["basic","basic"]`, malformed JSON, `File`, `> 500` ký tự) → `400`. |
+
+*(Không sửa: `src/app/api/import/preview/route.ts`, `src/server/repo.ts`, `src/server/supabase-mappers.ts`, `src/server/http.ts`, `src/components/LexiconApp.tsx`, `tests/supabase-helpers.test.ts`, và không tạo migration Supabase mới.)*
+
+---
+
+### 5. Ma trận Kiểm thử (Test Matrix)
+
+| ID | File test | Kịch bản & Trường hợp biên | Kỳ vọng |
+|---|---|---|---|
+| `XLS-12` | `tests/excel.test.ts` | 1 dòng hợp lệ × `['mcq_vi_en', 'basic', 'reverse']` (thứ tự đảo), `existing` đã có `basic` | `skip`: insert 2 (`reverse`, `mcq_vi_en`), `skippedCount = 1`; `update`: update `basic` (giữ SRS) + insert 2; `keep`: insert 3. Thứ tự `toInsert` luôn theo `CARD_TYPE_ORDER`. |
+| `XLS-13` | `tests/excel.test.ts` | Trùng trong file (2 dòng cùng `ephemeral`, dòng 2 có nghĩa mới & dòng 3 lỗi thiếu nghĩa) với `['basic', 'reverse']` | `invalidCount = 1` (không nhân đôi); `skip`: giữ dòng 1, `skippedCount = 2`; `update`: cả `basic` và `reverse` đều merge thành nghĩa dòng 2, `toInsert.length = 2` (cùng ID ban đầu); `keep`: insert `4`. |
+| `XLS-14` | `tests/excel.test.ts` | `existing` chứa 2 bản sao `('mach', 'basic')` khác `createdAt`/`srs` + term chứa `\u0000` (`'a\u0000basic'`) | `update` chỉ cập nhật **first-match** (`toUpdate.length = 1`), không đụng bản thứ 2; `'a\u0000basic'` không va chạm key với `'a'` loại `'basic'`. |
+| `XLS-15` | `tests/excel.test.ts` | Bỏ qua `cardTypes` (backward compat) & truyền tường minh `cardTypes: []` | Bỏ qua → `['basic']`; `[]` → `toInsert = []`, `toUpdate = []`, `skippedCount = 0`. |
+| `VAL-09` | `tests/validation.test.ts` | `validateImportCardTypes` | Subset hợp lệ được chuẩn hóa thứ tự; `[]`, `> 5` phần tử (trước dedupe), trùng `['basic','basic']`, `'mcq'`, `'__proto__'`, non-array, non-string bị từ chối rõ ràng bằng tiếng Việt. |
+| `REP-09` | `tests/repository.test.ts` | Deck có `Mach number` (`typed`) & `Reynolds number` (`reverse`) | (A) Bỏ qua `cardTypes`: `insertedCount = 3`, `updatedCount = 0`, 2 thẻ cũ nguyên vẹn; (B) `['basic','reverse','typed']` + `update`: `updatedCount = 2` (giữ `cardType` + SRS), `insertedCount = 7`. |
+| `REP-13` | `tests/repository.test.ts` | `commitImport` với `['basic', 'reverse', 'mcq_en_vi']` cho cả `skip`/`update`/`keep` + bảo toàn SRS | Khớp từng cặp `(normTerm, cardType)`, tạo đúng `cardType`, giữ `easeFactor`/`intervalDays` khi `update`. |
+| `API-I05b` | `tests/api-integration.test.ts` | `POST /api/import/commit` với `cardTypes` hợp lệ, vắng mặt, và các payload lỗi | Hợp lệ → `200` đúng số thẻ/loại; vắng mặt → mặc định `['basic']`; `[]`, `["mcq"]`, `["basic","basic"]`, `{bad json`, `File`, chuỗi `> 500` ký tự → `400`. |
+| `UI-MANUAL` | Kiểm chứng trình duyệt (`375px` & `1440px`, Sáng/Tối) | Upload `.xlsx`, tick/bỏ tick 5 loại, dùng `"Chọn tất cả"` / `"Chỉ thẻ thường"`, bỏ chọn hết (`role="alert"` + disable nút), đổi sheet/deck (giữ lựa chọn), bấm `"Đổi tệp khác"` (reset về `['basic']`), kiểm focus ring bàn phím (`Tab` + `Space`), `lastResult` hiện `"thẻ mới" / "thẻ cập nhật" / "lượt thẻ bỏ qua" / "dòng lỗi"`. | `0` tràn ngang ở `375px`, tương phản `≥ 4.5:1` Light & Dark, không upload lại khi toggle checkbox. |
+
+---
+
+### 6. Thứ tự Triển khai & Cổng Kiểm soát
+
+1. `coder` sửa theo thứ tự: `src/core/types.ts` → `src/core/validation.ts` → `src/core/excel.ts` → `src/server/repo-types.ts` → `src/server/repository.ts` → `src/server/supabase-repository.ts` → `src/app/api/import/commit/route.ts` → `src/hooks/useLexiconApi.ts` → `src/components/ImportWizard.tsx`.
+2. `coder` cập nhật/bổ sung kiểm thử: `tests/excel.test.ts`, `tests/validation.test.ts`, `tests/repository.test.ts`, `tests/api-integration.test.ts`.
+3. Chạy `npm run typecheck`, `npm test`, `npm run build` (tất cả exit code `0`).
+4. Tuân thủ tuần tự các cổng `AGENTS.md` §7: `reviewer-1` → sửa & verify `0` → `reviewer-2` độc lập → sửa & verify `0` → `security-auditor` → sửa & verify `0` → `changelog-writer`.

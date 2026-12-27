@@ -1306,3 +1306,92 @@
 | `R1Q-13` (Kiểm chứng `UI-MANUAL` trên trình duyệt thực `375px`/`1440px`, Sáng/Tối, IME, screen reader & chạy lại `npm run build` từ `coder`) | Dự án không cài jsdom/Testing Library theo `AGENTS.md` §1; `reviewer-1` đã kiểm chứng CSS bundle build sẵn `0jjjc16edoer7.css`, tỷ lệ tương phản WCAG AA, `tsc --noEmit` (`exit 0`) và `vitest run` (`147/147`). `coder` bắt buộc chạy lại `typecheck`/`test`/`build` exit code `0` sau khi sửa trước khi sang `reviewer-2`. | `AGENTS.md` §1, §7 & giới hạn môi trường CLI |
 | `R1Q-14` (`StudySession.tsx:1197`: khi `mcqOptions.length === 1` nút duy nhất chiếm nửa trái `sm:grid-cols-2`; `mcq_en_vi` không tự phát lại âm thanh khi lộ đáp án) | Chỉ mang tính thẩm mỹ nhẹ; không phát lại trên `mcq_en_vi` sau khi lộ đáp án tránh lặp âm thanh gây khó chịu. | `docs/PLAN.md` §4.2 & YAGNI |
 | `R1Q-15` (Các mục `R1P-01`..`R1P-04` trong `CardFormModal.tsx` từ đợt 2026-12-28 trước đó) | Thuộc phần popover `Từ loại` ngoài phạm vi diff của đợt Trắc nghiệm; không trộn sửa vào task này. | Phạm vi task từ caller |
+
+
+---
+
+## Đợt 2026-12-28 — Multi-Card-Type Excel Import (`reviewer-1`)
+
+- **Ngày kiểm tra**: 2026-12-28
+- **Phạm vi**: 13 file thay đổi theo kế hoạch [`docs/PLAN.md`](file:///c:/Users/ADMIN/Documents/AeroMech%20Lexicon/docs/PLAN.md#L2957-L3146):
+  - Core: `src/core/types.ts`, `src/core/validation.ts`, `src/core/excel.ts`
+  - Server / API: `src/server/repo-types.ts`, `src/server/repository.ts`, `src/server/supabase-repository.ts`, `src/app/api/import/commit/route.ts`
+  - Client: `src/hooks/useLexiconApi.ts`, `src/components/ImportWizard.tsx`
+  - Tests: `tests/excel.test.ts`, `tests/validation.test.ts`, `tests/repository.test.ts`, `tests/api-integration.test.ts`
+- **Kiểm chứng CLI đã chạy**:
+  - `graphify` (`def`, `callers`, `tests`, `outline`, `importers`) trên `planImportCommit`, `validateImportCardTypes`, `MAX_IMPORT_GENERATED_CARDS`, `commitImport`, `src/core/excel.ts`, `src/components/ImportWizard.tsx`
+  - `npm run typecheck` → exit `0`
+  - `npm test` → `17 passed (17)`, `154 passed (154)`, exit `0`
+  - Quét tĩnh diff & 9 file `src/`: `0` lần xuất hiện `any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `innerHTML`, `window.confirm`.
+- **Kết luận (Verdict)**: **`REQUEST_CHANGES`**
+
+### 1. Tóm tắt đánh giá theo hạng mục
+
+| Hạng mục | Trạng thái | Nhận xét ngắn |
+|---|---|---|
+| `src/core/excel.ts` (`planImportCommit`) | **PASS có lưu ý (`R1I-01`, `R1I-04`)** | Nested `Map<string, Map<CardType, Card>>` miễn nhiễm prototype pollution & va chạm `\u0000` (`'a\u0000basic'`). First-match cho `existingCards` (`:769-771`) khớp `ORDER BY created_at ASC, id ASC` (`repository.ts:389-393`, `supabase-repository.ts:207-215`). `toInsertIndexById` cập nhật tại chỗ (`:827-829, :854-856`) giữ nguyên `card.id`, `srs`, `createdAt` và không làm lệch chỉ mục. Timestamp `now + i * selectedTypes.length + typeIdx` (`:835`) tăng dần nghiêm ngặt (giữ nguyên `now + i` khi `selectedTypes.length === 1`). Đủ 3 chiến lược `skip`/`update`/`keep`, `cardTypes` vắng mặt → `['basic']`, `[]` → rỗng. |
+| `src/core/validation.ts` (`validateImportCardTypes`) | **PASS** | Chặn `Array.isArray`, độ dài `0` và `> 5` **trước khi khử trùng**, từ chối `'mcq'`, `'__proto__'`, `'constructor'`, `'prototype'`, khoảng trắng thừa, non-string, trùng lặp; trả về theo thứ tự chuẩn `CARD_TYPE_ORDER`. Không dùng ép kiểu (`CARD_TYPE_ORDER.find(...)`). |
+| `src/server/repository.ts` & `src/server/supabase-repository.ts` | **PASS có lưu ý (`R1I-01`, `R1I-02`, `R1I-06`)** | SQLite rollback trọn vẹn `newDeckName` qua `runInTransaction` (`src/server/db.ts:100-112`, xác nhận bởi `REP-14`). Supabase gọi `requireAuth()` (`:906`) trước validate/parse/RPC. Payload `commit_import_tx` (`p_new_deck`, `p_target_deck_id`, `p_to_insert`, `p_to_update`) khớp migration `20261227020000_drop_definition_en.sql:70-137` và `cards_card_type_check` 5 loại tại `20261228000000_add_mcq_card_types.sql:21-23`. |
+| `src/app/api/import/commit/route.ts` & `src/hooks/useLexiconApi.ts` | **PASS** | Chặn đủ nhánh `cardTypes`: `null` → `['basic']`; `File`, `""`, khoảng trắng, `> 500` ký tự, JSON lỗi, mảng rỗng/trùng/`'mcq'`/`'__proto__'`/`> 5` → `400`. `assertSameOrigin` & kiểm tra auth Supabase chạy trước `readMultipartFormWithLimit`. Hook chỉ append `cardTypes` khi `!== undefined`. |
+| `src/components/ImportWizard.tsx` | **PASS có lưu ý (`R1I-03`, `R1I-05`)** | Đánh số Card tuần tự `1.`–`5.` (`:422, :489, :551, :662, :700`). `handleResetFile` reset về `['basic']` (`:285`). Checkbox & 2 nút nhanh (`type="button"`) đều `disabled={committing}`. Khi 0 loại chọn: `role="alert"` + `aria-invalid` + disable nút submit + guard trong `handleCommit`. Mô tả rõ sự khác nhau giữa đếm trùng theo từ (Card 5 `:703-704`) và theo cặp `(từ, loại thẻ)` khi nhập. Checkbox khớp pattern `peer sr-only` + `peer-focus-visible:outline-ring` của `CardFormModal.tsx:464-498`. |
+| Core purity / RSC / Client boundary / `AGENTS.md` | **PASS** | `src/core/` không import React, DOM, `next/*`, hay `node:sqlite`. `commit/route.ts` có `runtime = 'nodejs'` & `dynamic = 'force-dynamic'`. Dùng design token chuẩn (`bg-accent-soft`, `text-accent`, `text-again`, `text-hard`, `text-muted`). |
+
+### 2. Phát hiện CẦN HÀNH ĐỘNG (Actionable Findings)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (0)
+*Không phát hiện lỗi P1.*
+
+#### P2 — Minor (2)
+
+##### `R1I-01` — `planImportCommit` + repositories: `skip`/`update` cấp phát toàn bộ `50.000` `Card` object trước khi chặn `MAX_IMPORT_GENERATED_CARDS` (và ghi `toInsertIndexById` thừa)
+- **Vị trí**:
+  - `src/core/excel.ts:737-862` (cụ thể `:777, :803-859`)
+  - `src/server/repository.ts:1141-1170`
+  - `src/server/supabase-repository.ts:965-994`
+- **Mô tả & tác động**: Kiểm tra pre-flight ở cả hai repository chỉ chạy khi `strategy === 'keep'`. Với tệp `10.000` từ mới × `5` loại thẻ dưới chiến lược mặc định **`skip`** (hoặc `update`), `planImportCommit` vẫn tạo đủ **`50.000` `Card` object**, gọi `idFactory()` (`randomUUID()`) **`50.000` lần**, và chèn `50.000` mục vào `toInsertIndexById` và `insertedByNormAndType` rồi mới bị từ chối `400` ở hậu kiểm. Ngoài ra, `toInsertIndexById` (`:777, :856`) hiện luôn được ghi cho **mọi** thẻ chèn mới kể cả khi `strategy === 'skip'` hoặc `'keep'` (không bao giờ đọc Map này).
+- **Cách khắc phục đề xuất**:
+  1. Trong `planImportCommit`, thêm tham số tùy chọn `maxGeneratedCards?: number` và biến đếm `updatedCount = 0` (chỉ tăng khi `updatedByNormAndType` chưa có cặp `(norm, cardType)` đó). Ngay trước khi tạo `newCard` hoặc thêm entry mới vào `updatedByNormAndType`, nếu `maxGeneratedCards !== undefined && toInsert.length + updatedCount >= maxGeneratedCards` thì dừng sớm (ví dụ trả thêm cờ `limitExceeded: boolean` hoặc throw một error type thuần / ném `RangeError` bắt ở repo) — **vẫn bảo toàn** hành vi cho re-import `skip` khi số thẻ thực sự tạo/cập nhật `<= 20.000`.
+  2. Chỉ gọi `toInsertIndexById.set(newCard.id, insertIdx)` khi `strategy === 'update'`.
+  3. Bổ sung 1 test `planImportCommit` (và/hoặc repo) xác nhận `skip`/`update` dừng sớm ngay khi chạm `maxGeneratedCards` mà không gọi `idFactory()` tới `50.000` lần.
+
+##### `R1I-02` — `supabase-repository.ts`: Đo `MAX_IMPORT_RPC_BYTES` cấp phát toàn bộ chuỗi JSON + bản sao `Uint8Array` trước khi chặn `16 MiB`
+- **Vị trí**: `src/server/supabase-repository.ts:996-1007`.
+- **Mô tả & tác động**: Đoạn mã sau nhân đôi toàn bộ mảng thẻ (`map(toRpcCardPayload)` / `map(toRpcUpdateCardPayload)`), gọi `JSON.stringify(rpcPayload)` thành một chuỗi khổng lồ duy nhất, rồi gọi `new TextEncoder().encode(...)` cấp phát thêm một `Uint8Array` tương đương toàn bộ payload chỉ để đọc `.byteLength`. Với `20.000` thẻ chứa nhiều trường Unicode tiếng Việt dài tối đa `2.000` ký tự (`~24–48 KB`/thẻ JSON), tổng chuỗi có thể vượt giới hạn chuỗi V8 (`RangeError: Invalid string length`, ~`512 MB`) hoặc gây đột biến RAM/OOM trước khi kịp ném `RepositoryError(400, ...)`.
+- **Cách khắc phục đề xuất**: Xây dựng `p_to_insert` / `p_to_update` và cộng dồn `Buffer.byteLength(JSON.stringify(entry), 'utf8') + 1` theo từng thẻ (chạy trong `runtime = 'nodejs'`, không cấp phát `Uint8Array` toàn cục), bắt đầu từ kích thước phần khung `{ p_new_deck, p_target_deck_id, p_to_insert: [], p_to_update: [] }`. Ngay khi tổng vượt `MAX_IMPORT_RPC_BYTES`, ném `RepositoryError(400, ...)` lập tức.
+
+#### P3 — Suggestion trong phạm vi (4)
+
+##### `R1I-03` — `ImportWizard.tsx`: `estimatedSummary` hiển thị `0 thẻ` gây hiểu nhầm khi thiếu ánh xạ cột bắt buộc & cảnh báo `> 20.000` chưa gắn `role="status"`
+- **Vị trí**: `src/components/ImportWizard.tsx:297-311, 639-653`.
+- **Mô tả**: Khi `!preview.preview.hasRequiredMapping` (người dùng bỏ ánh xạ `term` hoặc `meaningVi`), `previewCounts` có `valid = 0, duplicateExisting = 0, duplicateInFile = 0`, khiến `estimatedSummary` hiện `"Dự kiến tạo 0 thẻ (0 từ mới × 1 loại)."` (hoặc `"0 dòng hợp lệ × 1 loại"` với `keep`). Ngoài ra, dòng cảnh báo màu `text-hard` khi `estimatedMax > MAX_IMPORT_GENERATED_CARDS` (`:648-652`) chưa có `role="status"` và chưa được gắn vào `aria-describedby` của checkbox.
+- **Cách khắc phục đề xuất**: Trả về chuỗi hướng dẫn ngắn (hoặc ẩn `estimatedSummary`) khi `!preview.preview.hasRequiredMapping`, ví dụ `"Ánh xạ đủ Từ vựng và Nghĩa tiếng Việt để ước tính số thẻ."`; gắn `role="status"` (hoặc nối ID vào `aria-describedby`) cho dòng cảnh báo `> 20.000`.
+
+##### `R1I-04` — `src/core/excel.ts`: `mergeCardContent(staged, incoming, now)` có thể đặt `updatedAt < createdAt` khi gộp dòng trùng trong file
+- **Vị trí**: `src/core/excel.ts:826, 835`.
+- **Mô tả**: Thẻ `staged` được tạo với `createdAt = now + i * selectedTypes.length + typeIdx`. Khi dòng sau trùng `(norm, cardType)` với `strategy === 'update'`, gọi `mergeCardContent(staged, incoming, now)` đặt `updatedAt = now`, nhỏ hơn `createdAt` nếu `i > 0` hoặc `typeIdx > 0` (ví dụ thẻ `reverse` ở ngay dòng `0` có `createdAt = now + 1`, `updatedAt = now`).
+- **Cách khắc phục đề xuất**: Truyền `Math.max(now, staged.createdAt)` vào `mergeCardContent` tại `:826`.
+
+##### `R1I-05` — `ImportWizard.tsx`: Toast thành công chưa đồng nhất đơn vị với banner `lastResult`
+- **Vị trí**: `src/components/ImportWizard.tsx:269-272` so với `:766-769`.
+- **Mô tả**: Banner hiển thị đúng đơn vị (`thẻ mới`, `thẻ cập nhật`, `lượt thẻ bỏ qua`, `dòng lỗi`), trong khi toast viết rút gọn (`thẻ mới`, `cập nhật`, `bỏ qua`).
+- **Cách khắc phục đề xuất**: Chuẩn hóa toast thành `` `Nhập thành công: +${result.insertedCount} thẻ mới, ${result.updatedCount} thẻ cập nhật, ${result.skippedCount} lượt thẻ bỏ qua.` ``.
+
+##### `R1I-06` — `repository.ts` & `supabase-repository.ts`: Lặp kiểm tra `effectiveCardTypes` / chuỗi cứng `'20.000'` và thiếu test nhánh `MAX_IMPORT_RPC_BYTES`
+- **Vị trí**: `src/server/repository.ts:1085-1092, 1141-1170`, `src/server/supabase-repository.ts:908-915, 965-994, 1002-1007`.
+- **Mô tả**: Hai repository lặp lại cùng đoạn validate `cardTypes`, pre-flight `keep` và thông báo cứng `'20.000'` (nên định dạng từ `MAX_IMPORT_GENERATED_CARDS.toLocaleString('vi-VN')`). Đồng thời nhánh chặn `MAX_IMPORT_RPC_BYTES` ở `supabase-repository.ts` chưa có kiểm thử unit trực tiếp (vì helper đo byte đang viết inline).
+- **Cách khắc phục đề xuất**: Tách helper nhỏ dùng chung (ví dụ chuẩn hóa/validate `cardTypes` + hằng/hàm tạo thông báo `MAX_IMPORT_GENERATED_CARDS`) và tách helper đo/build RPC payload kiểm `MAX_IMPORT_RPC_BYTES` (cùng bản vá `R1I-02`) kèm 1 test unit trong `tests/supabase-helpers.test.ts` hoặc `tests/repository.test.ts`.
+
+### 3. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN / NGOÀI PHẠM VI
+
+| Mã ID | Lý do không sửa / hoãn | Nguồn quyết định |
+|---|---|---|
+| `R1I-07` (`src/app/api/import/preview/route.ts` & `buildImportPreview` giữ đếm trùng theo từ; khi 1 từ đã có trong DB lặp lại nhiều dòng trong file, `estimatedMax` tính tất cả vào `duplicateExisting` nên có thể cao hơn thực tế) | Tránh upload lại tệp `10 MB` mỗi lần toggle checkbox và tránh race condition; `estimatedMax` vẫn là cận trên an toàn và copy đã ghi rõ `"tùy loại thẻ đã có..."` / `"tối đa..."`. | `docs/PLAN.md` §2.3 (`:3043-3044`) & §3 (`:3088-3093`) |
+| `R1I-08` (Không tạo migration Supabase mới) | `commit_import_tx` (`20261227020000_drop_definition_en.sql:68-137`) đã chấp nhận mọi `cardType`, và `cards_card_type_check` (`20261228000000_add_mcq_card_types.sql:21-23`) đã mở rộng đủ 5 loại. | `docs/PLAN.md` §1 (`:2966`) |
+| `R1I-09` (Giữ 1 RPC transaction nguyên tử với trần `20.000` thẻ / `16 MiB`, chưa làm batching/background job) | Chủ đích giới hạn phạm vi task hiện tại; nhập `> 20.000` thẻ trên Supabase tách task riêng nếu có nhu cầu. | `docs/PLAN.md` §2.3 (`:3068`) |
+| `R1I-10` (Hành vi sẵn có trong `ImportWizard.tsx`: `requestPreview` chưa có `AbortController`/sequence guard khi đổi deck nhanh; `RadioGroup`/`Select` chưa `disabled={committing}`; `lastResult` không tự xóa khi đổi `strategy`/`cardTypes`; chưa kiểm `UI-MANUAL` trên trình duyệt thực `375px`/`1440px`) | Các hành vi có sẵn trước task này và dự án không cài jsdom/Testing Library theo `AGENTS.md` §1; `reviewer-1` đã kiểm chứng code, class token WCAG AA, `tsc --noEmit` (`exit 0`) và `vitest run` (`154/154`). | `AGENTS.md` §1 & phạm vi diff task |
+| `R1I-11` (`src/app/api/import/commit/route.ts:66` dùng `upload.formData.get('cardTypes')` lấy giá trị đầu tiên nếu gửi trùng key) | Nhất quán với quy ước sẵn có cho `sheetName`, `mapping`, `strategy`, `deckId` trong cùng route. | Pattern hiện hữu `src/app/api/import/commit/route.ts` |
+| `R1I-12` (Đổi ngữ nghĩa `REP-09`: bỏ qua `cardTypes` vẫn dùng `(normTerm, cardType)` với mặc định `['basic']` thay vì khớp theo từ đơn lẻ) | Một ngữ nghĩa thống nhất giữa UI và API, tránh lệch hành vi giữa omitted và explicit `['basic']`. | `docs/PLAN.md` §2.2 (`:3029-3036`) |
+| `R1I-13` (`npm run build` chưa chạy lại trong lượt `reviewer-1`) | Lượt review chỉ đọc; `coder` bắt buộc chạy đủ `npm run typecheck`, `npm test`, `npm run build` (tất cả exit `0`) sau khi sửa xong toàn bộ `R1I-01`..`R1I-06` rồi mới được phép chuyển sang `reviewer-2`. | `AGENTS.md` §7 |

@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
-import type { DuplicateStrategy } from '@/core/types';
+import type { CardType, DuplicateStrategy } from '@/core/types';
 import { MAX_COLUMNS_PER_SHEET } from '@/core/types';
 import {
   MAX_DECK_NAME_LENGTH,
   parseJsonSafe,
   validateColumnMapping,
   validateId,
+  validateImportCardTypes,
 } from '@/core/validation';
 import {
   apiError,
@@ -19,6 +20,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const VALID_STRATEGIES: ReadonlySet<string> = new Set(['skip', 'update', 'keep']);
+const MAX_CARD_TYPES_JSON_LENGTH = 500;
 
 export async function POST(request: Request): Promise<NextResponse> {
   const originError = assertSameOrigin(request);
@@ -61,6 +63,23 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
   const strategy = strategyRaw as DuplicateStrategy;
 
+  const cardTypesRaw = upload.formData.get('cardTypes');
+  let cardTypes: CardType[] = ['basic'];
+  if (cardTypesRaw !== null) {
+    if (
+      typeof cardTypesRaw !== 'string' ||
+      cardTypesRaw.trim().length === 0 ||
+      cardTypesRaw.length > MAX_CARD_TYPES_JSON_LENGTH
+    ) {
+      return apiError(400, 'Danh sách loại thẻ không hợp lệ.');
+    }
+    const cardTypesParsed = parseJsonSafe(cardTypesRaw);
+    if (!cardTypesParsed.ok) return apiError(400, cardTypesParsed.error);
+    const cardTypesRes = validateImportCardTypes(cardTypesParsed.value);
+    if (!cardTypesRes.ok) return apiError(400, cardTypesRes.error);
+    cardTypes = cardTypesRes.value;
+  }
+
   const deckIdRaw = upload.formData.get('deckId');
   const newDeckNameRaw = upload.formData.get('newDeckName');
   const newDeckName =
@@ -89,6 +108,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       hasHeader,
       mapping: mappingRes.value,
       strategy,
+      cardTypes,
       ...(deckId ? { deckId } : {}),
       ...(newDeckName ? { newDeckName } : {}),
       now: Date.now(),

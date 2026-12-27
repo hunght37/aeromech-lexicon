@@ -2,16 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { createSeedState } from '@/core/seed';
 import { MAX_BACKUP_BYTES, MAX_BULK_CARD_IDS } from '@/core/types';
 import {
+  formatMaxImportCardsError,
   isSpeechRate,
   normalizeSpeechRate,
   parseAndValidateBackup,
   parseJsonSafe,
+  resolveImportCardTypes,
   serializeBackup,
   validateAppState,
   validateBulkCardAction,
   validateCardCreate,
   validateCardUpdate,
   validateDeckCreate,
+  validateImportCardTypes,
   validateSettingsPatch,
 } from '@/core/validation';
 
@@ -365,5 +368,62 @@ describe('validation & prototype pollution guards', () => {
         expect(res.error).toContain('tự động tạo');
       }
     }
+  });
+
+  it('VAL-09: validates import cardTypes with pre-dedupe length limit, rejection rules, and canonical ordering', () => {
+    const subset = validateImportCardTypes(['mcq_vi_en', 'basic', 'reverse']);
+    expect(subset).toEqual({ ok: true, value: ['basic', 'reverse', 'mcq_vi_en'] });
+
+    const allFive = validateImportCardTypes([
+      'typed',
+      'mcq_vi_en',
+      'reverse',
+      'mcq_en_vi',
+      'basic',
+    ]);
+    expect(allFive).toEqual({
+      ok: true,
+      value: ['basic', 'reverse', 'typed', 'mcq_en_vi', 'mcq_vi_en'],
+    });
+
+    expect(validateImportCardTypes([]).ok).toBe(false);
+    expect(validateImportCardTypes(['basic', 'basic']).ok).toBe(false);
+    expect(
+      validateImportCardTypes([
+        'basic',
+        'reverse',
+        'typed',
+        'mcq_en_vi',
+        'mcq_vi_en',
+        'basic',
+      ]).ok,
+    ).toBe(false);
+
+    for (const bad of [
+      ['mcq'],
+      ['__proto__'],
+      ['constructor'],
+      ['prototype'],
+      [' basic'],
+      [123],
+      [null],
+      null,
+      'basic',
+      { basic: true },
+      42,
+    ]) {
+      expect(validateImportCardTypes(bad).ok).toBe(false);
+    }
+
+    const malformedJson = parseJsonSafe('{bad json');
+    expect(malformedJson.ok).toBe(false);
+
+    expect(resolveImportCardTypes(undefined)).toEqual({ ok: true, value: ['basic'] });
+    expect(resolveImportCardTypes(['reverse', 'basic'])).toEqual({
+      ok: true,
+      value: ['basic', 'reverse'],
+    });
+    expect(resolveImportCardTypes([]).ok).toBe(false);
+    expect(formatMaxImportCardsError()).toContain('20.000');
   });
 });

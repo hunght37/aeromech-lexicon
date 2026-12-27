@@ -6,6 +6,7 @@ import type {
   Card,
   CardContentInput,
   CardFilters,
+  CardType,
   ColumnMapping,
   CreateCardResult,
   Deck,
@@ -93,6 +94,7 @@ export interface AsyncLexiconRepository {
     hasHeader: boolean;
     mapping: ColumnMapping;
     strategy: DuplicateStrategy;
+    cardTypes?: readonly CardType[];
     deckId?: string;
     newDeckName?: string;
     now?: number;

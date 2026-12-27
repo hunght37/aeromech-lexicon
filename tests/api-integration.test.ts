@@ -476,6 +476,85 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect(csvData.preview.counts.valid).toBe(1);
   });
 
+  it('API-I05b: POST /api/import/commit validates cardTypes, defaults omitted to basic, and imports selected card types', async () => {
+    const file = makeXlsxFile([
+      {
+        name: 'Sheet1',
+        rows: [
+          ['Term', 'Meaning'],
+          ['lift', 'lực nâng'],
+          ['drag', 'lực cản'],
+        ],
+      },
+    ]);
+
+    // 1. Valid reversed subset -> canonical order, 2 terms x 3 types = 6 cards
+    const multiForm = new FormData();
+    multiForm.append('file', file);
+    multiForm.append('sheetName', 'Sheet1');
+    multiForm.append('hasHeader', 'true');
+    multiForm.append('mapping', JSON.stringify(['term', 'meaningVi']));
+    multiForm.append('strategy', 'skip');
+    multiForm.append('cardTypes', JSON.stringify(['mcq_vi_en', 'basic', 'reverse']));
+    multiForm.append('newDeckName', 'API Multi Card Types');
+
+    const multiRes = await commitImport(formRequest('/api/import/commit', multiForm));
+    expect(multiRes.status).toBe(200);
+    const multiData = (await multiRes.json()) as ImportCommitResult;
+    expect(multiData.insertedCount).toBe(6);
+    const multiCards = globalForLexicon.__lexiconRepository!.listCardsByDeck(multiData.deck.id);
+    expect(multiCards.map((c) => c.cardType)).toEqual([
+      'basic',
+      'reverse',
+      'mcq_vi_en',
+      'basic',
+      'reverse',
+      'mcq_vi_en',
+    ]);
+
+    // 2. Omitted cardTypes defaults to ['basic'] -> 2 cards
+    const omittedForm = new FormData();
+    omittedForm.append('file', file);
+    omittedForm.append('sheetName', 'Sheet1');
+    omittedForm.append('hasHeader', 'true');
+    omittedForm.append('mapping', JSON.stringify(['term', 'meaningVi']));
+    omittedForm.append('strategy', 'skip');
+    omittedForm.append('newDeckName', 'API Default Basic');
+
+    const omittedRes = await commitImport(formRequest('/api/import/commit', omittedForm));
+    expect(omittedRes.status).toBe(200);
+    const omittedData = (await omittedRes.json()) as ImportCommitResult;
+    expect(omittedData.insertedCount).toBe(2);
+    const omittedCards = globalForLexicon.__lexiconRepository!.listCardsByDeck(omittedData.deck.id);
+    expect(omittedCards.every((c) => c.cardType === 'basic')).toBe(true);
+
+    // 3. Invalid cardTypes payloads -> 400
+    const badValues: Array<string | File> = [
+      '',
+      '[]',
+      '["mcq"]',
+      '["basic","basic"]',
+      '["__proto__"]',
+      '{bad json',
+      'x'.repeat(501),
+      '["basic","reverse","typed","mcq_en_vi","mcq_vi_en","basic"]',
+      new File(['["basic"]'], 'types.json', { type: 'application/json' }),
+    ];
+
+    for (const bad of badValues) {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('sheetName', 'Sheet1');
+      fd.append('hasHeader', 'true');
+      fd.append('mapping', JSON.stringify(['term', 'meaningVi']));
+      fd.append('strategy', 'skip');
+      fd.append('cardTypes', bad);
+      fd.append('deckId', omittedData.deck.id);
+      const res = await commitImport(formRequest('/api/import/commit', fd));
+      expect(res.status).toBe(400);
+    }
+  });
+
   it('API-I06: backup export/restore round-trip, invalid backup rejection, and reset-seed', async () => {
     // Modify state first
     const deckRes = await postDeck(jsonRequest('POST', '/api/decks', { name: 'Backup Test Deck' }));

@@ -25,6 +25,7 @@ import {
   MAX_BACKUP_BYTES,
   MAX_BULK_CARD_IDS,
   MAX_CELL_LENGTH,
+  MAX_IMPORT_GENERATED_CARDS,
   MAX_TAGS_PER_CARD,
   MAX_TAG_LENGTH,
   SCHEMA_VERSION,
@@ -603,6 +604,48 @@ export function validateColumnMapping(
     mapping.push(key);
   }
   return { ok: true, value: mapping };
+}
+
+export function validateImportCardTypes(raw: unknown): ValidationResult<CardType[]> {
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: 'Danh sách loại thẻ không hợp lệ.' };
+  }
+  if (raw.length === 0) {
+    return { ok: false, error: 'Vui lòng chọn ít nhất 1 loại thẻ để nhập.' };
+  }
+  if (raw.length > CARD_TYPE_ORDER.length) {
+    return { ok: false, error: 'Số lượng loại thẻ vượt quá giới hạn cho phép.' };
+  }
+  const seen = new Set<CardType>();
+  for (const item of raw) {
+    if (typeof item !== 'string' || !VALID_CARD_TYPES.has(item)) {
+      return { ok: false, error: 'Danh sách loại thẻ chứa loại thẻ không hợp lệ.' };
+    }
+    const cardType = CARD_TYPE_ORDER.find((candidate) => candidate === item);
+    if (!cardType) {
+      return { ok: false, error: 'Danh sách loại thẻ chứa loại thẻ không hợp lệ.' };
+    }
+    if (seen.has(cardType)) {
+      return { ok: false, error: 'Danh sách loại thẻ chứa giá trị bị trùng lặp.' };
+    }
+    seen.add(cardType);
+  }
+  return { ok: true, value: CARD_TYPE_ORDER.filter((type) => seen.has(type)) };
+}
+
+export function resolveImportCardTypes(
+  raw: readonly CardType[] | undefined,
+): ValidationResult<CardType[]> {
+  if (raw === undefined) {
+    return { ok: true, value: ['basic'] };
+  }
+  return validateImportCardTypes(raw);
+}
+
+export function formatMaxImportCardsError(
+  limit: number = MAX_IMPORT_GENERATED_CARDS,
+): string {
+  return `Số lượng thẻ cần tạo/cập nhật vượt quá giới hạn ${limit.toLocaleString('vi-VN')} thẻ mỗi lần nhập. Vui lòng tách nhỏ tệp Excel hoặc giảm số loại thẻ.`;
 }
 
 function validateCardStateValue(raw: unknown, strict: boolean): CardState | null {

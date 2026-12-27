@@ -44,8 +44,19 @@ import type {
   ThemeMode,
   UndoSummary,
 } from '@/core/types';
-import { DEFAULT_SETTINGS, LEECH_THRESHOLD, SCHEMA_VERSION } from '@/core/types';
-import { normalizeSpeechRate, parseJsonSafe, VALID_CARD_TYPES } from '@/core/validation';
+import {
+  DEFAULT_SETTINGS,
+  LEECH_THRESHOLD,
+  MAX_IMPORT_GENERATED_CARDS,
+  SCHEMA_VERSION,
+} from '@/core/types';
+import {
+  formatMaxImportCardsError,
+  normalizeSpeechRate,
+  parseJsonSafe,
+  resolveImportCardTypes,
+  VALID_CARD_TYPES,
+} from '@/core/validation';
 import { getDefaultDbPath, openLexiconDatabase, runInTransaction } from './db';
 import { RepositoryError, isRepositoryError } from './errors';
 
@@ -254,6 +265,7 @@ export interface LexiconRepository {
     hasHeader: boolean;
     mapping: ColumnMapping;
     strategy: DuplicateStrategy;
+    cardTypes?: readonly CardType[];
     deckId?: string;
     newDeckName?: string;
     now?: number;
@@ -1065,10 +1077,17 @@ export function createLexiconRepository(
         hasHeader,
         mapping,
         strategy,
+        cardTypes,
         deckId,
         newDeckName,
         now = Date.now(),
       } = params;
+
+      const cardTypesRes = resolveImportCardTypes(cardTypes);
+      if (!cardTypesRes.ok) {
+        throw new RepositoryError(400, cardTypesRes.error);
+      }
+      const effectiveCardTypes = cardTypesRes.value;
 
       const parsed = parseSpreadsheetBytes(fileBytes, fileName);
       if (!parsed.ok) {
@@ -1117,15 +1136,31 @@ export function createLexiconRepository(
           );
         }
 
+        if (strategy === 'keep') {
+          const validRows =
+            preview.counts.valid +
+            preview.counts.duplicateExisting +
+            preview.counts.duplicateInFile;
+          if (validRows * effectiveCardTypes.length > MAX_IMPORT_GENERATED_CARDS) {
+            throw new RepositoryError(400, formatMaxImportCardsError());
+          }
+        }
+
         const plan = planImportCommit({
           rows: table.rows,
           mapping,
           existingCards,
           deckId: targetDeck.id,
           strategy,
+          cardTypes: effectiveCardTypes,
+          maxGeneratedCards: MAX_IMPORT_GENERATED_CARDS,
           now,
           idFactory: () => `card-${randomUUID()}`,
         });
+
+        if (plan.limitExceeded || plan.toInsert.length + plan.toUpdate.length > MAX_IMPORT_GENERATED_CARDS) {
+          throw new RepositoryError(400, formatMaxImportCardsError());
+        }
 
         for (const card of plan.toInsert) {
           writeCardInsert(card);

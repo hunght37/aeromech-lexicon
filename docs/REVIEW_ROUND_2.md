@@ -1622,3 +1622,109 @@ Round 1 ghi nhận `0` phát hiện cần hành động (`APPROVE`) và `12` m�
 ---
 
 **Phán quyết cuối cùng (Round 2 — `R2Q-*`):** `REQUEST_CHANGES`
+
+
+---
+
+## Đợt 2026-12-28 — Multi-Card-Type Excel Import (`reviewer-2`)
+
+- **Ngày kiểm tra**: 2026-12-28
+- **Phạm vi**: Kiểm toán độc lập toàn bộ diff 14 file code/test (cùng `docs/PLAN.md` và `docs/REVIEW_ROUND_1.md`) và xác minh độc lập toàn bộ 6 bản vá vòng 1 (`R1I-01`..`R1I-06`):
+  - Core: `src/core/types.ts`, `src/core/validation.ts`, `src/core/excel.ts`
+  - Server / API: `src/server/repo-types.ts`, `src/server/repository.ts`, `src/server/supabase-repository.ts`, `src/app/api/import/commit/route.ts`
+  - Client: `src/hooks/useLexiconApi.ts`, `src/components/ImportWizard.tsx`
+  - Tests: `tests/excel.test.ts`, `tests/validation.test.ts`, `tests/repository.test.ts`, `tests/api-integration.test.ts`, `tests/supabase-helpers.test.ts`
+- **Kiểm chứng CLI đã chạy**:
+  - `graphify` (`query`, `callers`, `def`, `tests`) trên các symbol `resolveImportCardTypes`, `formatMaxImportCardsError`, `buildCommitImportRpcPayload`, `planImportCommit`, `ImportWizard`, `commitImport`, `toRpcCardPayload`
+  - `npm run typecheck` (`tsc --noEmit`) → **PASS (exit 0)**
+  - `npm test` (`vitest run`) → **PASS (exit 0)** (`17/17` test files, `156/156` tests)
+  - Kiểm chứng toán byte UTF-8 độc lập trên logic `buildCommitImportRpcPayload` (`12/12` trường hợp biên: tiếng Việt NFC/NFD, emoji, `\u0000`, `""`, dấu ngoặc kép/backslash/ký tự điều khiển, Hy Lạp/toán học, lone surrogate `\uD800`/`\uDFFF`, trường `undefined`, `newDeckPayload != null`, `p_target_deck_id = null`) → **100% khớp byte-for-byte** với cả `Buffer.byteLength(JSON.stringify(payload), 'utf8')` và `TextEncoder().encode(...).byteLength`
+  - Kiểm chứng độ tương phản WCAG AA trên toàn bộ token màu `src/app/globals.css` (Light & Dark) và kiểm tra trực tiếp bundle CSS build sẵn `.next/static/chunks/2-8ftmgepkexl.css` (`12/28/2026 1:18:32 AM`, sau `ImportWizard.tsx` `1:18:00 AM`) → đầy đủ utility `peer-focus-visible`, `outline-ring`, `outline-offset-2`, `outline-2`, `sr-only`, `rounded-[4px]`, `bg-subtle/30`, `bg-subtle/60`, `bg-accent-soft`, `border-good/35`, `bg-good-soft/50`, `sm:grid-cols-2`, `lg:grid-cols-3`, `opacity-60`, `truncate`, `min-w-0`, `tabular-nums`
+  - Quét mẫu cấm trên toàn bộ 14 file code/test: **0** `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `.innerHTML`, `window.confirm`, `eval(`, `new Function`
+  - Quét ID tĩnh trùng lặp trên toàn bộ `src/components/**/*.tsx`: **0** ID trùng
+- **ID prefix mới**: `R2I-*`
+- **Phán quyết (Verdict)**: **`REQUEST_CHANGES`** *(0 P0 · 0 P1 · 0 P2 · 3 P3 nhỏ trong phạm vi task — sửa xong & chạy lại `typecheck`/`test`/`build` exit `0` trước khi vào `security-auditor` theo `AGENTS.md` §7)*
+
+### 1. Xác minh 6 bản vá Round 1 (`R1I-01`..`R1I-06`)
+
+| Mã Round 1 | Trạng thái | Bằng chứng xác minh độc lập |
+|---|---|---|
+| `R1I-01` (`src/core/excel.ts:748,780,818-866,888-890`, `repository.ts:1156,1161`, `supabase-repository.ts:1047,1052`) | **ĐÃ KHẮC PHỤC** | - `strategy: 'update'` thêm thẻ mới rồi gặp dòng trùng trong file: `toInsert.length` giữ `1`, `updatedCount` giữ `0`, `toInsertIndexById` ghi đè tại chỗ (`:848-849`) → không đếm đôi.<br>- `strategy: 'update'` cập nhật thẻ DB có sẵn 2 lần do trùng trong file: `prevUpdated` (`:818-819`) chặn tăng `updatedCount` và bỏ qua check limit ở lần 2 → `updatedCount` giữ `1`.<br>- `strategy: 'skip'` khi DB đã có `20.000` thẻ và file trùng toàn bộ: bỏ qua tại `:813-815` trước check limit → vẫn cho phép (`0` tạo/cập nhật, `skippedCount = 20.000`).<br>- `strategy: 'keep'` biên `20.000` vs `20.001`: pre-flight (`> 20_000`) và nội bộ (`>= 20_000` trước khi thêm) khớp chính xác — `20.000` qua, `20.001` trả `400`.<br>- `toInsertIndexById.set(...)` chỉ ghi khi `strategy === 'update'` (`:888-890`). |
+| `R1I-02` (`src/server/supabase-repository.ts:60-127,1056-1061`) | **ĐÃ KHẮC PHỤC** | `buildCommitImportRpcPayload` đo phần khung `{ p_new_deck, p_target_deck_id, p_to_insert: [], p_to_update: [] }` rồi cộng dồn `Buffer.byteLength(JSON.stringify(entry), 'utf8') + (i > 0 ? 1 : 0)` cho từng phần tử `p_to_insert` / `p_to_update`. Kiểm chứng độc lập `12/12` payload biên đều khớp tuyệt đối từng byte (`running === actual === TextEncoder.byteLength`). |
+| `R1I-03` (`src/components/ImportWizard.tsx:304-317,608-617,648-666,795-799`) | **ĐÃ KHẮC PHỤC** | Khi `!hasRequiredMapping`, `estimatedSummary` hiển thị `'Vui lòng ánh xạ đủ 2 cột bắt buộc để xem ước tính số thẻ.'` thay vì `0 thẻ`. Cảnh báo `> 20.000` gắn `role="status"` và `text-hard` (`7.09:1` L / `11.41:1` D). Mọi ID trong `aria-describedby` (`import-card-types-error`, `import-card-types-summary`, `import-card-limit-warning`) đều chắc chắn đã mount trong DOM đúng lúc được tham chiếu. |
+| `R1I-04` (`src/core/excel.ts:846`) | **ĐÃ KHẮC PHỤC** | Nhánh cập nhật thẻ `staged` trùng trong file truyền `Math.max(now, staged.createdAt)` vào `mergeCardContent`, đảm bảo bất biến `updatedAt >= createdAt` kể cả khi `i > 0` hoặc `typeIdx > 0`. |
+| `R1I-05` (`src/components/ImportWizard.tsx:269-272` vs `:777-781`) | **ĐÃ KHẮC PHỤC** | Toast thành công đã khớp đơn vị với banner `lastResult` (`thẻ mới`, `thẻ cập nhật`, `lượt thẻ bỏ qua`). |
+| `R1I-06` (`src/core/validation.ts:636-649`, `repository.ts:1086,1145,1162`, `supabase-repository.ts:976,1036,1053`, `tests/validation.test.ts:421-427`, `tests/supabase-helpers.test.ts:382-439`) | **ĐÃ KHẮC PHỤC** | Dùng chung `resolveImportCardTypes` và `formatMaxImportCardsError` (không lộ stack trace, đường dẫn hay SQL; `vi-VN` trả `20.000`). Đã bổ sung unit test biên chính xác, `-1 byte` và vượt khung envelope cho `buildCommitImportRpcPayload`. |
+
+### 2. Bảng độ tương phản WCAG AA trên `ImportWizard.tsx` (`src/app/globals.css`)
+
+| Thành phần | Light Mode | Dark Mode | Ngưỡng | Kết quả |
+|---|---|---|---|---|
+| Chip đã chọn (`text-accent` trên `bg-accent-soft`) | `10.04:1` | `6.24:1` | `≥ 4.5:1` | PASS |
+| Dấu tick (`accent-contrast` trên `bg-accent`) | `11.50:1` | `8.21:1` | `≥ 3.0:1` | PASS |
+| Viền chip đã chọn (`border-accent` trên `surface`) | `11.50:1` | `7.30:1` | `≥ 3.0:1` | PASS |
+| Focus ring trên chip đã chọn (`outline-ring` trên `bg-accent-soft`) | `10.04:1` | `6.24:1` | `≥ 3.0:1` | PASS |
+| Focus ring trên chip chưa chọn (`outline-ring` trên `bg-subtle/30`) | `10.95:1` | `7.05:1` | `≥ 3.0:1` | PASS |
+| Chip chưa chọn (`text-ink` trên `bg-subtle/30` / hover `/60`) | `16.10:1` / `15.38:1` | `14.51:1` / `13.84:1` | `≥ 4.5:1` | PASS |
+| Viền ô vuông checkbox chưa chọn (`border-muted` trên `surface`) | `6.89:1` | `6.42:1` | `≥ 3.0:1` | PASS |
+| Nút nhanh (`text-ink` trên `surface` / hover `subtle`) | `16.91:1` / `14.35:1` | `15.02:1` / `13.13:1` | `≥ 4.5:1` | PASS |
+| Lỗi `role="alert"` (`text-again` trên `surface`) / banner (`bg-again-soft`) | `6.47:1` / `5.91:1` | `8.67:1` / `8.30:1` | `≥ 4.5:1` | PASS |
+| Ước tính `role="status"` (`text-muted` trên `surface`) | `6.89:1` | `6.42:1` | `≥ 4.5:1` | PASS |
+| Cảnh báo `> 20.000` (`text-hard` trên `surface`) | `7.09:1` | `11.41:1` | `≥ 4.5:1` | PASS |
+| Badge preview (`valid` / `invalid` / `dup-existing` / `dup-in-file`) | `6.81` / `5.91` / `6.84` / `14.35:1` | `10.27` / `8.30` / `9.59` / `13.13:1` | `≥ 4.5:1` | PASS |
+| Banner `lastResult` (`text-ink` / icon `text-good` trên `bg-good-soft/50`) | `16.55:1` / `6.98:1` | `14.05:1` / `10.96:1` | `≥ 4.5:1` / `3.0:1` | PASS |
+| Nút submit (`accent-contrast` trên `bg-accent`) | `11.50:1` | `8.21:1` | `≥ 4.5:1` | PASS |
+
+*(Các cặp disabled/viền trang trí miễn trừ được ghi riêng ở mục 4 — `R2I-07`.)*
+
+### 3. Phát hiện CẦN HÀNH ĐỘNG (Actionable Findings)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (0)
+*Không phát hiện lỗi P1.*
+
+#### P2 — Minor (0)
+*Không phát hiện lỗi P2.*
+
+#### P3 — Suggestion trong phạm vi (3)
+
+##### `R2I-01` — `ImportWizard.tsx`: Nhóm 5 checkbox loại thẻ thiếu `role="group"` / `aria-labelledby` (WCAG 1.3.1)
+- **Vị trí**: `src/components/ImportWizard.tsx:557` và `:587`.
+- **Mô tả**: Khối 5 checkbox trong Card 3 (`3. Loại thẻ cần tạo`) chỉ được bọc bằng thẻ `<div>` thuần (`:587`). Khi người dùng trình đọc màn hình nhảy thẳng tới các checkbox (ví dụ phím `X` trên NVDA/JAWS), họ chỉ nghe `"Thẻ bình thường, checkbox, checked"` mà không nghe tên nhóm `"3. Loại thẻ cần tạo"` gắn với tập lựa chọn này.
+- **Cách khắc phục đề xuất**: Gắn `id="import-card-types-heading"` vào `<CardTitle>` (`:557`) và thêm `role="group" aria-labelledby="import-card-types-heading"` vào `<div>` lưới checkbox (`:587`).
+
+##### `R2I-02` — `ImportWizard.tsx`: Class `truncate` trên nhãn chip có thể cắt mất phần `(Anh → Việt)` / `(Việt → Anh)` tại `640px` hoặc khi phóng to chữ
+- **Vị trí**: `src/components/ImportWizard.tsx:632`.
+- **Mô tả & bằng chứng hình học**: Trên `375px` (`grid-cols-1`: `249px` cho chữ), `768px` (`283px`), `1024px` (`254px`) và `1440px` (`296px`), nhãn `"Trắc nghiệm (Anh → Việt)"` (24 ký tự) hiển thị thoải mái. Tuy nhiên ngay tại breakpoint **`640px`** (`sm:grid-cols-2`, `sm:px-6` trong `LexiconApp.tsx:157`), bề rộng còn lại cho chữ chỉ là `(640 - 48 - 2 - 40 - 8) / 2 - 26 - 26 = 219px`. Khi trình duyệt rơi về font dự phòng rộng hơn hoặc phóng to `125%–200%`, `truncate` sẽ cắt ellipsis đúng phần phân biệt hướng `(Anh → Việt)` / `(Việt → Anh)` mà không có cơ chế xem phần bị cắt.
+- **Cách khắc phục đề xuất**: Bỏ `truncate` tại `:632` (đổi thành `className="min-w-0 leading-snug"`; `<label>` cha đã có `items-center` nên tự căn giữa đẹp khi nhãn xuống 2 dòng ở viewport hẹp/zoom lớn).
+
+##### `R2I-03` — `ImportWizard.tsx`: Câu cảnh báo `> 20.000` dùng wording `"nếu thực tế vượt ngưỡng"` cả khi `strategy === 'keep'` (và vẫn cho bấm submit để nhận `400`)
+- **Vị trí**: `src/components/ImportWizard.tsx:655-665` (liên kết `:800-805`).
+- **Mô tả**: Dưới chiến lược `skip`/`update`, `estimatedMax` là cận trên an toàn nên wording `"nếu thực tế vượt ngưỡng"` là chính xác. Ngược lại, dưới `strategy === 'keep'`, `estimatedMax === validRowTotal * selectedTypeCount` là **số lượng chính xác**, chắc chắn bị cả 2 repository từ chối với lỗi `400` (`repository.ts:1144-1146`, `supabase-repository.ts:1035-1037`). Hiện người dùng vẫn thấy câu mang tính giả định và có thể upload cả tệp `10 MB` chỉ để nhận lỗi `400`.
+- **Cách khắc phục đề xuất**: Tách nội dung cảnh báo theo `strategy === 'keep'`, ví dụ:
+  ```tsx
+  {strategy === 'keep'
+    ? `Cảnh báo: Chế độ giữ tất cả sẽ tạo ${estimatedMax.toLocaleString('vi-VN')} thẻ, vượt quá giới hạn ${MAX_IMPORT_GENERATED_CARDS.toLocaleString('vi-VN')} thẻ mỗi lần nhập. Vui lòng tách nhỏ tệp Excel hoặc giảm số loại thẻ.`
+    : `Cảnh báo: Ước tính vượt quá giới hạn ${MAX_IMPORT_GENERATED_CARDS.toLocaleString('vi-VN')} thẻ mỗi lần nhập. Vui lòng tách nhỏ tệp Excel hoặc giảm số loại thẻ nếu thực tế vượt ngưỡng.`}
+  ```
+  (Tùy chọn thêm `|| (strategy === 'keep' && exceedsImportCardLimit)` vào `disabled` tại `:800-805` để tránh gửi request chắc chắn thất bại; giữ mở cho `skip`/`update` vì `estimatedMax` có thể cao hơn thực tế.)
+
+### 4. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN / NGOÀI PHẠM VI
+
+| Mã ID | Lý do không sửa / hoãn | Nguồn quyết định |
+|---|---|---|
+| `R2I-04` (`src/core/excel.ts:821,856`, `src/server/supabase-repository.ts:97,105,115` — tham số tùy chọn `maxGeneratedCards`/`maxBytes` không kiểm `Number.isFinite` nên giá trị `NaN` lý thuyết sẽ bỏ qua giới hạn) | Hai tham số nội bộ chỉ nhận hằng số dương `MAX_IMPORT_GENERATED_CARDS` (`20_000`) và `MAX_IMPORT_RPC_BYTES` (`16_777_216`). | YAGNI / minimal diff |
+| `R2I-05` (`tests/repository.test.ts:914-1025` — `REP-14` kiểm thử rollback `400` qua pre-flight `keep`, chưa có test repo-level cho `skip`/`update` chạm `plan.limitExceeded`; chưa chạy test trực tiếp RPC Supabase trên Postgres sống) | Nhánh dừng sớm `skip`/`update` đã có unit test `XLS-16` (`tests/excel.test.ts:696-740`) và cả hai repo dùng chung cùng nhánh `if (plan.limitExceeded \|\| ...)`; môi trường CLI không có Postgres sống. | Kiểm thử hiện hữu & giới hạn CLI |
+| `R2I-06` (`src/core/excel.ts:835` — nhánh `update` thẻ DB có sẵn truyền `now` thay vì `Math.max(now, base.createdAt)`) | Hành vi sẵn có trước task (chỉ xảy ra khi đồng hồ lệch lùi so với `createdAt` cũ trong DB); bug `R1I-04` trên thẻ `staged` đã được sửa sạch. | Ngoài phạm vi hồi quy task |
+| `R2I-07` (`ImportWizard.tsx` — chip `disabled` `opacity-60` có độ tương phản `3.30:1` L / `3.21:1` D, nút submit `disabled:opacity-50` `2.94:1` L / `2.96:1` D, viền trang trí `border-line` `1.32:1` L / `1.26:1` D, viền `lastResult` `border-good/35` `1.78:1` L / `2.61:1` D) | Thành phần đang vô hiệu hóa được miễn trừ theo WCAG 2.1 SC 1.4.3; viền checkbox thật (`border-muted`: `6.89:1` L / `6.42:1` D), viền chip đã chọn (`11.50:1` / `7.30:1`), focus ring (`10.04–10.95:1` / `6.24–7.05:1`) và mọi chữ kích hoạt (`5.91–16.91:1`) đều vượt chuẩn. | WCAG 2.1 SC 1.4.3 & nhất quán `R2Q-08` / `R2O-07` / `R2P-07` |
+| `R2I-08` (`ImportWizard.tsx:563-582` — focus rơi về `<body>` khi nhấn `"Chọn tất cả"`/`"Chỉ thẻ thường"` vì nút lập tức chuyển `disabled`; `:323` `<h1>` nhảy sang `<h3>` của `CardTitle`) | Hành vi chuẩn của thuộc tính `disabled` trên HTML và cấp tiêu đề sẵn có của component dùng chung `src/components/ui/card.tsx:27`. | Pattern UI hiện hữu & YAGNI |
+| `R2I-09` (`ImportWizard.tsx` — `requestPreview` thiếu `AbortController`, `RadioGroup`/`Select` chưa `disabled={committing}`, `lastResult` không tự xóa khi đổi `strategy`/`cardTypes`; `npm run build` không chạy lại trong phiên chỉ đọc này) | Kế thừa từ `R1I-10` & `R1I-13`; đã đối chiếu trực tiếp bundle CSS mới nhất `.next/static/chunks/2-8ftmgepkexl.css` (`1:18:32 AM`). `coder` bắt buộc chạy lại đủ `typecheck`/`test`/`build` exit `0` sau khi sửa `R2I-01`..`R2I-03`. | `AGENTS.md` §7 & phạm vi diff |
+| `R2I-10` (`src/core/excel.ts:808`, `src/server/supabase-repository.ts:103,113` — toán tử `!` trên `selectedTypes[typeIdx]!`, `toInsert[i]!`, `toUpdate[i]!`) | Truy cập chỉ mục an toàn bên trong vòng lặp chặn chặt `< length`, đồng nhất mẫu sẵn có (`src/core/validation.ts:96`). | Style hiện hữu & an toàn kiểu thực tế |
+| `R2I-11` (Các mục `R1I-07`, `R1I-08`, `R1I-09`, `R1I-11`, `R1I-12` từ vòng 1 và kiểm thử thủ công trình duyệt thực `375px–1440px` / screen reader) | Giữ nguyên quyết định thiết kế trong `docs/PLAN.md` §1, §2.2–§2.3, §3; dự án không cài jsdom/Playwright theo `AGENTS.md` §1. | `docs/PLAN.md`, `AGENTS.md` §1 & giới hạn CLI |
+| `R2I-12` (`ImportWizard.tsx:662` định dạng `MAX_IMPORT_GENERATED_CARDS.toLocaleString('vi-VN')` trực tiếp; `commit/route.ts:78` gọi `validateImportCardTypes` thay vì `resolveImportCardTypes`) | Chủ đích: `ImportWizard.tsx` cần câu cảnh báo riêng (khác lỗi `400` API), còn `commit/route.ts` kiểm tra dữ liệu `unknown` sau `parseJsonSafe`. | Hợp đồng kiểu & ngữ nghĩa copy |
+
+---
+
+**Phán quyết cuối cùng (Round 2 — `R2I-*`):** `REQUEST_CHANGES`

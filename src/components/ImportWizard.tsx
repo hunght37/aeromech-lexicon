@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -33,12 +34,19 @@ import {
 } from '@/components/ui/table';
 import type {
   CardFieldKey,
+  CardType,
   DeckWithStats,
   DuplicateStrategy,
   ImportCommitResult,
   ImportPreviewResponse,
 } from '@/core/types';
-import { CARD_FIELD_META, MAX_FILE_SIZE_BYTES } from '@/core/types';
+import {
+  CARD_FIELD_META,
+  CARD_TYPE_META,
+  CARD_TYPE_ORDER,
+  MAX_FILE_SIZE_BYTES,
+  MAX_IMPORT_GENERATED_CARDS,
+} from '@/core/types';
 import { cn } from '@/lib/utils';
 
 interface ImportWizardProps {
@@ -51,6 +59,7 @@ interface ImportWizardProps {
     hasHeader: boolean;
     mapping: Array<string | null>;
     strategy: DuplicateStrategy;
+    cardTypes?: readonly CardType[];
     deckId?: string;
     newDeckName?: string;
   }) => Promise<ImportCommitResult>;
@@ -89,6 +98,7 @@ export function ImportWizard({
   );
   const [newDeckName, setNewDeckName] = useState('');
   const [strategy, setStrategy] = useState<DuplicateStrategy>('skip');
+  const [cardTypes, setCardTypes] = useState<CardType[]>(['basic']);
   const [dragActive, setDragActive] = useState(false);
   const [loading, setLoading] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -215,10 +225,26 @@ export function ImportWizard({
     }
   }
 
+  function handleToggleCardType(cardType: CardType, checked: boolean): void {
+    setCardTypes((prev) => {
+      const nextSet = new Set<CardType>(prev);
+      if (checked) {
+        nextSet.add(cardType);
+      } else {
+        nextSet.delete(cardType);
+      }
+      return CARD_TYPE_ORDER.filter((type) => nextSet.has(type));
+    });
+  }
+
   async function handleCommit(): Promise<void> {
     if (!file || !preview) return;
     if (!preview.preview.hasRequiredMapping) {
       setError('Vui lòng ánh xạ đủ 2 cột bắt buộc: Từ vựng và Nghĩa tiếng Việt.');
+      return;
+    }
+    if (cardTypes.length === 0) {
+      setError('Vui lòng chọn ít nhất 1 loại thẻ để nhập.');
       return;
     }
     const isCreatingDeck = targetDeckId === NEW_DECK_SENTINEL;
@@ -236,11 +262,12 @@ export function ImportWizard({
         hasHeader,
         mapping,
         strategy,
+        cardTypes,
         ...(isCreatingDeck ? { newDeckName: newDeckName.trim() } : { deckId: targetDeckId }),
       });
       setLastResult(result);
       onToast(
-        `Nhập thành công: +${result.insertedCount} mới, ${result.updatedCount} cập nhật, ${result.skippedCount} bỏ qua.`,
+        `Nhập thành công: +${result.insertedCount} thẻ mới, ${result.updatedCount} thẻ cập nhật, ${result.skippedCount} lượt thẻ bỏ qua.`,
         'success',
       );
     } catch (err) {
@@ -255,9 +282,39 @@ export function ImportWizard({
     setPreview(null);
     setMapping([]);
     setSelectedSheet('');
+    setCardTypes(['basic']);
     setError('');
     setLastResult(null);
   }
+
+  const hasRequiredMapping = preview?.preview.hasRequiredMapping ?? false;
+  const previewCounts = preview?.preview.counts ?? null;
+  const selectedTypeCount = cardTypes.length;
+  const validRowTotal = previewCounts
+    ? previewCounts.valid + previewCounts.duplicateExisting + previewCounts.duplicateInFile
+    : 0;
+  const estimatedMax =
+    previewCounts && hasRequiredMapping
+      ? strategy === 'keep'
+        ? validRowTotal * selectedTypeCount
+        : (previewCounts.valid + previewCounts.duplicateExisting) * selectedTypeCount
+      : 0;
+  const exceedsImportCardLimit =
+    hasRequiredMapping && selectedTypeCount > 0 && estimatedMax > MAX_IMPORT_GENERATED_CARDS;
+  const estimatedSummary =
+    previewCounts && selectedTypeCount > 0
+      ? !hasRequiredMapping
+        ? 'Vui lòng ánh xạ đủ 2 cột bắt buộc để xem ước tính số thẻ.'
+        : strategy === 'keep'
+          ? `Dự kiến tạo ${estimatedMax.toLocaleString('vi-VN')} thẻ (${validRowTotal.toLocaleString('vi-VN')} dòng hợp lệ × ${selectedTypeCount} loại).`
+          : strategy === 'skip'
+            ? previewCounts.duplicateExisting === 0
+              ? `Dự kiến tạo ${(previewCounts.valid * selectedTypeCount).toLocaleString('vi-VN')} thẻ (${previewCounts.valid.toLocaleString('vi-VN')} từ mới × ${selectedTypeCount} loại).`
+              : `Dự kiến tạo ${(previewCounts.valid * selectedTypeCount).toLocaleString('vi-VN')}–${estimatedMax.toLocaleString('vi-VN')} thẻ (${selectedTypeCount} loại; tùy loại thẻ đã có của ${previewCounts.duplicateExisting.toLocaleString('vi-VN')} từ trùng).`
+            : previewCounts.duplicateExisting === 0
+              ? `Dự kiến tạo ${estimatedMax.toLocaleString('vi-VN')} thẻ (${previewCounts.valid.toLocaleString('vi-VN')} từ mới × ${selectedTypeCount} loại).`
+              : `Dự kiến tối đa ${estimatedMax.toLocaleString('vi-VN')} thẻ xử lý (${selectedTypeCount} loại; cập nhật thẻ đã có và tạo mới loại còn thiếu).`
+      : '';
 
   return (
     <div className="space-y-5">
@@ -461,7 +518,7 @@ export function ImportWizard({
                         <div>
                           <span className="text-sm font-medium text-ink">Bỏ qua thẻ trùng</span>
                           <p className="text-xs text-muted">
-                            Giữ nguyên các thẻ đã có và chỉ thêm các từ mới hoàn toàn.
+                            Bỏ qua cặp (từ, loại thẻ) đã có và chỉ thêm các loại thẻ còn thiếu.
                           </p>
                         </div>
                       </label>
@@ -473,7 +530,7 @@ export function ImportWizard({
                             Cập nhật nội dung (giữ nguyên tiến độ SRS)
                           </span>
                           <p className="text-xs text-muted">
-                            Ghi đè nghĩa/nội dung có dữ liệu mới mà không làm mất lịch sử ôn tập.
+                            Cập nhật cặp (từ, loại thẻ) đã có mà không mất SRS; thêm mới các loại còn thiếu.
                           </p>
                         </div>
                       </label>
@@ -483,7 +540,7 @@ export function ImportWizard({
                         <div>
                           <span className="text-sm font-medium text-ink">Giữ tất cả (tạo bản sao)</span>
                           <p className="text-xs text-muted">
-                            Thêm toàn bộ dòng hợp lệ thành các thẻ riêng biệt.
+                            Thêm toàn bộ dòng hợp lệ cho mọi loại thẻ đã chọn thành thẻ riêng biệt.
                           </p>
                         </div>
                       </label>
@@ -492,10 +549,136 @@ export function ImportWizard({
                 </Card>
               </div>
 
+              {/* Card types to generate */}
+              <Card>
+                <CardHeader className="pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <CardTitle id="import-card-types-heading">3. Loại thẻ cần tạo</CardTitle>
+                      <CardDescription>
+                        Chọn 1–5 loại thẻ sẽ được tạo cho mỗi dòng từ vựng hợp lệ.
+                      </CardDescription>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={committing || cardTypes.length === CARD_TYPE_ORDER.length}
+                        onClick={() => setCardTypes([...CARD_TYPE_ORDER])}
+                      >
+                        Chọn tất cả
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={
+                          committing || (cardTypes.length === 1 && cardTypes[0] === 'basic')
+                        }
+                        onClick={() => setCardTypes(['basic'])}
+                      >
+                        Chỉ thẻ thường
+                      </Button>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div
+                    role="group"
+                    aria-labelledby="import-card-types-heading"
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3"
+                  >
+                    {CARD_TYPE_META.map((meta) => {
+                      const inputId = `import-card-type-${meta.value}`;
+                      const checked = cardTypes.includes(meta.value);
+                      return (
+                        <label
+                          key={meta.value}
+                          htmlFor={inputId}
+                          className={cn(
+                            'relative flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm transition-colors',
+                            checked
+                              ? 'border-accent bg-accent-soft font-medium text-accent'
+                              : 'border-line bg-subtle/30 text-ink hover:bg-subtle/60',
+                            committing && 'cursor-not-allowed opacity-60',
+                          )}
+                        >
+                          <input
+                            id={inputId}
+                            type="checkbox"
+                            className="peer sr-only"
+                            checked={checked}
+                            disabled={committing}
+                            aria-invalid={cardTypes.length === 0 || undefined}
+                            aria-describedby={
+                              cardTypes.length === 0
+                                ? 'import-card-types-error'
+                                : exceedsImportCardLimit
+                                  ? 'import-card-types-summary import-card-limit-warning'
+                                  : 'import-card-types-summary'
+                            }
+                            onChange={(e) => handleToggleCardType(meta.value, e.target.checked)}
+                          />
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring',
+                              checked
+                                ? 'border-accent bg-accent text-accent-contrast'
+                                : 'border-muted bg-surface',
+                            )}
+                          >
+                            {checked ? (
+                              <Check className="h-3 w-3" strokeWidth={2.75} aria-hidden="true" />
+                            ) : null}
+                          </span>
+                          <span className="min-w-0 leading-snug">{meta.labelVi}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  {cardTypes.length === 0 ? (
+                    <p
+                      id="import-card-types-error"
+                      role="alert"
+                      className="mt-2.5 text-xs font-medium text-again"
+                    >
+                      Vui lòng chọn ít nhất 1 loại thẻ để nhập.
+                    </p>
+                  ) : (
+                    <>
+                      <p
+                        id="import-card-types-summary"
+                        role="status"
+                        className="mt-2.5 text-xs text-muted tabular-nums"
+                      >
+                        {estimatedSummary}
+                      </p>
+                      {exceedsImportCardLimit ? (
+                        <p
+                          id="import-card-limit-warning"
+                          role="status"
+                          className={cn(
+                            'mt-1.5 text-xs font-medium tabular-nums',
+                            strategy === 'keep' ? 'text-again' : 'text-hard',
+                          )}
+                        >
+                          {strategy === 'keep'
+                            ? `Số thẻ cần tạo (${estimatedMax.toLocaleString('vi-VN')}) vượt quá giới hạn ${MAX_IMPORT_GENERATED_CARDS.toLocaleString('vi-VN')} thẻ mỗi lần nhập. Không thể nhập cho đến khi tách nhỏ tệp Excel hoặc giảm số loại thẻ.`
+                            : `Cảnh báo: Ước tính vượt quá giới hạn ${MAX_IMPORT_GENERATED_CARDS.toLocaleString('vi-VN')} thẻ mỗi lần nhập. Vui lòng tách nhỏ tệp Excel hoặc giảm số loại thẻ nếu thực tế vượt ngưỡng.`}
+                        </p>
+                      ) : null}
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+
               {/* Column mapping */}
               <Card>
                 <CardHeader className="pb-3">
-                  <CardTitle>3. Ánh xạ cột dữ liệu</CardTitle>
+                  <CardTitle>4. Ánh xạ cột dữ liệu</CardTitle>
                   <CardDescription>
                     Bắt buộc ánh xạ <strong className="text-ink">Từ vựng / Cụm từ</strong> và{' '}
                     <strong className="text-ink">Nghĩa tiếng Việt</strong>.
@@ -533,9 +716,11 @@ export function ImportWizard({
                 <CardHeader className="pb-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <CardTitle>4. Xem trước 10 dòng đầu</CardTitle>
+                      <CardTitle>5. Xem trước 10 dòng đầu</CardTitle>
                       <CardDescription className="tabular-nums">
                         Tổng {preview.preview.counts.total} dòng dữ liệu được quét từ trang tính.
+                        &nbsp;&quot;Trùng bộ thẻ&quot; tính theo từ đã có ít nhất 1 thẻ; khi nhập sẽ
+                        kiểm tra theo từng cặp (từ, loại thẻ).
                       </CardDescription>
                     </div>
                     <div className="flex flex-wrap gap-1.5 font-mono tabular-nums">
@@ -597,10 +782,10 @@ export function ImportWizard({
                       <CheckCircle2 className="h-5 w-5 text-good shrink-0" aria-hidden="true" />
                       <div className="text-sm text-ink tabular-nums">
                         Đã nhập vào bộ thẻ <strong>{lastResult.deck.name}</strong>:{' '}
-                        <strong>+{lastResult.insertedCount}</strong> thêm mới,{' '}
-                        <strong>{lastResult.updatedCount}</strong> cập nhật,{' '}
-                        <strong>{lastResult.skippedCount}</strong> bỏ qua,{' '}
-                        <strong>{lastResult.invalidCount}</strong> lỗi.
+                        <strong>+{lastResult.insertedCount}</strong> thẻ mới,{' '}
+                        <strong>{lastResult.updatedCount}</strong> thẻ cập nhật,{' '}
+                        <strong>{lastResult.skippedCount}</strong> lượt thẻ bỏ qua,{' '}
+                        <strong>{lastResult.invalidCount}</strong> dòng lỗi.
                       </div>
                     </div>
                     <Button size="sm" onClick={() => onImportDone(lastResult.deck.id)}>
@@ -616,7 +801,16 @@ export function ImportWizard({
                 </Button>
                 <Button
                   onClick={() => void handleCommit()}
-                  disabled={committing || loading || !preview.preview.hasRequiredMapping}
+                  aria-describedby={
+                    exceedsImportCardLimit ? 'import-card-limit-warning' : undefined
+                  }
+                  disabled={
+                    committing ||
+                    loading ||
+                    !preview.preview.hasRequiredMapping ||
+                    cardTypes.length === 0 ||
+                    (strategy === 'keep' && exceedsImportCardLimit)
+                  }
                 >
                   {committing ? 'Đang nhập dữ liệu...' : 'Xác nhận nhập dữ liệu'}
                 </Button>
