@@ -9,6 +9,8 @@ import type {
   Card,
   CardContentInput,
   CardFilters,
+  CardType,
+  CreateCardResult,
   DeckWithStats,
   DuplicateStrategy,
   ImportCommitResult,
@@ -20,6 +22,7 @@ import type {
   ThemeMode,
   UndoSummary,
 } from '@/core/types';
+import { VALID_CARD_TYPES } from '@/core/validation';
 
 export type ToastTone = 'info' | 'success' | 'error';
 
@@ -69,7 +72,13 @@ export interface UseLexiconApiResult {
   updateDeck: (id: string, patch: { name?: string; description?: string }) => Promise<DeckWithStats>;
   deleteDeck: (id: string) => Promise<void>;
   fetchCards: (filters: CardFilters, signal?: AbortSignal) => Promise<Card[]>;
-  createCard: (input: CardContentInput & { deckId: string; suspended?: boolean }) => Promise<Card>;
+  createCard: (
+    input: CardContentInput & {
+      deckId: string;
+      suspended?: boolean;
+      autoCreateMissingTypes?: boolean;
+    },
+  ) => Promise<CreateCardResult>;
   updateCard: (
     id: string,
     patch: Partial<CardContentInput> & { deckId?: string; suspended?: boolean },
@@ -403,16 +412,35 @@ export function useLexiconApi(initial: BootstrapSnapshot): UseLexiconApiResult {
   );
 
   const createCard = useCallback(
-    async (input: CardContentInput & { deckId: string; suspended?: boolean }): Promise<Card> => {
+    async (
+      input: CardContentInput & {
+        deckId: string;
+        suspended?: boolean;
+        autoCreateMissingTypes?: boolean;
+      },
+    ): Promise<CreateCardResult> => {
       const res = await fetch('/api/cards', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
       });
       if (!res.ok) throw new Error(await readApiError(res, 'Không thể thêm thẻ mới.'));
-      const data = (await res.json()) as { card: Card };
+      const data = (await res.json()) as {
+        card: Card;
+        createdCards?: Card[];
+        skippedTypes?: unknown[];
+      };
+      const createdCards =
+        Array.isArray(data.createdCards) && data.createdCards.length > 0
+          ? data.createdCards
+          : [data.card];
+      const skippedTypes = Array.isArray(data.skippedTypes)
+        ? data.skippedTypes.filter(
+            (item): item is CardType => typeof item === 'string' && VALID_CARD_TYPES.has(item),
+          )
+        : [];
       await refreshBootstrap();
-      return data.card;
+      return { card: data.card, createdCards, skippedTypes };
     },
     [refreshBootstrap],
   );

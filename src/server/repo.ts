@@ -68,6 +68,9 @@ function wrapSyncRepository(repo: LexiconRepository): AsyncLexiconRepository {
     async createCard(input, now) {
       return repo.createCard(input, now);
     },
+    async createCardWithVariants(input, now) {
+      return repo.createCardWithVariants(input, now);
+    },
     async updateCard(id, patch, now) {
       return repo.updateCard(id, patch, now);
     },

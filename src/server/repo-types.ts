@@ -7,6 +7,7 @@ import type {
   CardContentInput,
   CardFilters,
   ColumnMapping,
+  CreateCardResult,
   Deck,
   DeckWithStats,
   DuplicateStrategy,
@@ -49,6 +50,10 @@ export interface AsyncLexiconRepository {
     input: CardContentInput & { deckId: string; suspended?: boolean },
     now?: number,
   ): Promise<Card>;
+  createCardWithVariants(
+    input: CardContentInput & { deckId: string; suspended?: boolean },
+    now?: number,
+  ): Promise<CreateCardResult>;
   updateCard(
     id: string,
     patch: Partial<CardContentInput> & { deckId?: string; suspended?: boolean },

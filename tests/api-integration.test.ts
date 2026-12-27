@@ -28,6 +28,7 @@ import type {
   BootstrapSnapshot,
   BulkCardActionResult,
   Card,
+  CreateCardResult,
   DeckWithStats,
   ImportCommitResult,
   ImportPreviewResponse,
@@ -197,13 +198,12 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     const boot = (await (await getBootstrap()).json()) as BootstrapSnapshot;
     const deckId = boot.decks[0]!.id;
 
-    // Create card containing formula-injection payload in tags & inline LaTeX in definitionEn
+    // Create card containing formula-injection payload in collocations & tags
     const createRes = await postCard(
       jsonRequest('POST', '/api/cards', {
         deckId,
         term: 'flutter',
         meaningVi: 'rung động đàn hồi khí động',
-        definitionEn: 'Self-excited aeroelastic oscillation near $V_f = \\sqrt{k/\\rho}$.',
         collocations: '=CMD|"/C calc"!A0',
         tags: '=AE4010; Aeroelasticity',
       }),
@@ -216,9 +216,9 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     const badFilter = await getCards(new Request(`${BASE_URL}/api/cards?state=invalid`));
     expect(badFilter.status).toBe(400);
 
-    // Search by definitionEn substring & tag filter
+    // Search by meaningVi/collocations substring & tag filter
     const searchRes = await getCards(
-      new Request(`${BASE_URL}/api/cards?deckId=${encodeURIComponent(deckId)}&search=k%2F%5Crho&tag=%3Dae4010`),
+      new Request(`${BASE_URL}/api/cards?deckId=${encodeURIComponent(deckId)}&search=aeroelasticity&tag=%3Dae4010`),
     );
     expect(searchRes.status).toBe(200);
     const searchJson = (await searchRes.json()) as { cards: Card[]; total: number };
@@ -262,8 +262,8 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     if (parsed.ok) {
       const table = extractSheetTable(parsed.value.sheets.get(parsed.value.defaultSheet) ?? [], true);
       const flutterRow = table.rows.find((r) => r[0] === 'flutter');
-      expect(flutterRow?.[5]).toBe("'=CMD|\"/C calc\"!A0");
-      expect(flutterRow?.[8]).toBe("'=AE4010; Aeroelasticity");
+      expect(flutterRow?.[4]).toBe("'=CMD|\"/C calc\"!A0");
+      expect(flutterRow?.[7]).toBe("'=AE4010; Aeroelasticity");
     }
 
     const expMissing = await exportDeck(
@@ -379,7 +379,7 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect(prevRes.status).toBe(200);
     const prevData = (await prevRes.json()) as ImportPreviewResponse;
     expect(prevData.selectedSheet).toBe('Propulsion & Structures');
-    expect(prevData.mapping.filter(Boolean)).toHaveLength(9);
+    expect(prevData.mapping.filter(Boolean)).toHaveLength(8);
     expect(prevData.preview.counts.valid).toBe(10);
     expect(prevData.preview.counts.invalid).toBe(0);
 
@@ -407,8 +407,8 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
       {
         name: 'Sheet1',
         rows: [
-          ['Term', 'Meaning', 'Definition'],
-          [targetCard.term, 'nghĩa cập nhật qua API', 'Specific impulse $I_{sp} = v_e / g_0$.'],
+          ['Term', 'Meaning', 'Collocations'],
+          [targetCard.term, 'nghĩa cập nhật qua API', 'specific impulse; vacuum Isp'],
         ],
       },
     ]);
@@ -416,7 +416,7 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     updForm.append('file', updateFile);
     updForm.append('sheetName', 'Sheet1');
     updForm.append('hasHeader', 'true');
-    updForm.append('mapping', JSON.stringify(['term', 'meaningVi', 'definitionEn']));
+    updForm.append('mapping', JSON.stringify(['term', 'meaningVi', 'collocations']));
     updForm.append('strategy', 'update');
     updForm.append('deckId', committed.deck.id);
 
@@ -426,7 +426,7 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     expect(updData.updatedCount).toBe(1);
     const afterUpdate = globalForLexicon.__lexiconRepository!.getCard(targetCard.id)!;
     expect(afterUpdate.meaningVi).toBe('nghĩa cập nhật qua API');
-    expect(afterUpdate.definitionEn).toBe('Specific impulse $I_{sp} = v_e / g_0$.');
+    expect(afterUpdate.collocations).toBe('specific impulse; vacuum Isp');
     expect(afterUpdate.srs.intervalDays).toBe(reviewedBefore.srs.intervalDays);
 
     // 4. Reject invalid multipart requests cleanly
@@ -436,7 +436,7 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     const badStrategy = new FormData();
     badStrategy.append('file', updateFile);
     badStrategy.append('sheetName', 'Sheet1');
-    badStrategy.append('mapping', JSON.stringify(['term', 'meaningVi', 'definitionEn']));
+    badStrategy.append('mapping', JSON.stringify(['term', 'meaningVi', 'collocations']));
     badStrategy.append('strategy', 'overwrite');
     badStrategy.append('deckId', committed.deck.id);
     expect((await commitImport(formRequest('/api/import/commit', badStrategy))).status).toBe(400);
@@ -793,5 +793,152 @@ describe('API route handlers integration (isolated temp SQLite)', () => {
     const finalBoot = (await (await getBootstrap()).json()) as BootstrapSnapshot;
     expect(finalBoot.settings.autoPlayAudio).toBe(true);
     expect(finalBoot.settings.speechRate).toBe(0.8);
+  });
+
+  it('API-I09: handles autoCreateMissingTypes on POST /api/cards without affecting PATCH', async () => {
+    const boot = (await (await getBootstrap()).json()) as BootstrapSnapshot;
+    const deck = boot.decks[0]!;
+
+    // (1) Omitted flag & explicit false keep 1-card creation with backward-compatible shape
+    const omittedRes = await postCard(
+      jsonRequest('POST', '/api/cards', {
+        deckId: deck.id,
+        cardType: 'basic',
+        term: 'single-omitted',
+        meaningVi: 'một thẻ mặc định',
+      }),
+    );
+    expect(omittedRes.status).toBe(201);
+    const omittedBody = (await omittedRes.json()) as CreateCardResult;
+    expect(omittedBody.card.cardType).toBe('basic');
+    expect(omittedBody.createdCards).toHaveLength(1);
+    expect(omittedBody.skippedTypes).toEqual([]);
+
+    const falseRes = await postCard(
+      jsonRequest('POST', '/api/cards', {
+        deckId: deck.id,
+        cardType: 'typed',
+        term: 'single-false',
+        meaningVi: 'một thẻ tắt cờ',
+        autoCreateMissingTypes: false,
+      }),
+    );
+    expect(falseRes.status).toBe(201);
+    const falseBody = (await falseRes.json()) as CreateCardResult;
+    expect(falseBody.createdCards).toHaveLength(1);
+    expect(falseBody.skippedTypes).toEqual([]);
+
+    // (2) autoCreateMissingTypes: true creates 3 cards, then repeat call hits Case D
+    const firstRes = await postCard(
+      jsonRequest('POST', '/api/cards', {
+        deckId: deck.id,
+        cardType: 'basic',
+        term: 'Mach number',
+        meaningVi: 'số Mach',
+        autoCreateMissingTypes: true,
+      }),
+    );
+    expect(firstRes.status).toBe(201);
+    const firstBody = (await firstRes.json()) as CreateCardResult;
+    expect(firstBody.card.cardType).toBe('basic');
+    expect(firstBody.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse', 'typed']);
+    expect(firstBody.skippedTypes).toEqual([]);
+
+    const repeatRes = await postCard(
+      jsonRequest('POST', '/api/cards', {
+        deckId: deck.id,
+        cardType: 'basic',
+        term: 'mach   number',
+        meaningVi: 'số Mach lần 2',
+        autoCreateMissingTypes: true,
+      }),
+    );
+    expect(repeatRes.status).toBe(201);
+    const repeatBody = (await repeatRes.json()) as CreateCardResult;
+    expect(repeatBody.createdCards).toHaveLength(1);
+    expect(repeatBody.skippedTypes).toEqual(['reverse', 'typed']);
+
+    // (3) Non-boolean flag -> 400
+    for (const badValue of ['true', 1, null]) {
+      const badRes = await postCard(
+        jsonRequest('POST', '/api/cards', {
+          deckId: deck.id,
+          cardType: 'basic',
+          term: 'bad-flag',
+          meaningVi: 'lỗi',
+          autoCreateMissingTypes: badValue,
+        }),
+      );
+      expect(badRes.status).toBe(400);
+    }
+
+    // (4) CSRF Origin mismatch -> 403
+    const csrfRes = await postCard(
+      jsonRequest(
+        'POST',
+        '/api/cards',
+        {
+          deckId: deck.id,
+          cardType: 'basic',
+          term: 'csrf-term',
+          meaningVi: 'bị chặn',
+          autoCreateMissingTypes: true,
+        },
+        { origin: 'https://evil.example' },
+      ),
+    );
+    expect(csrfRes.status).toBe(403);
+
+    // (5) Missing deckId -> 404
+    const missingDeckRes = await postCard(
+      jsonRequest('POST', '/api/cards', {
+        deckId: 'missing-deck-id',
+        cardType: 'basic',
+        term: 'no-deck',
+        meaningVi: 'thiếu bộ thẻ',
+        autoCreateMissingTypes: true,
+      }),
+    );
+    expect(missingDeckRes.status).toBe(404);
+
+    // (6) PATCH /api/cards/[id] never auto-creates sibling variants
+    const patchRes = await patchCard(
+      jsonRequest('PATCH', `/api/cards/${omittedBody.card.id}`, {
+        cardType: 'reverse',
+        autoCreateMissingTypes: true,
+      }),
+      paramsOf(omittedBody.card.id),
+    );
+    expect(patchRes.status).toBe(200);
+    const matches = (await (
+      await getCards(new Request(`${BASE_URL}/api/cards?deckId=${deck.id}&search=single-omitted`))
+    ).json()) as { cards: Card[] };
+    expect(matches.cards).toHaveLength(1);
+    expect(matches.cards[0]!.cardType).toBe('reverse');
+
+    // Legacy v1 backup JSON containing removed "definitionEn" restores with 200 and drops the field
+    const legacyBackup = (await (await getBackup()).json()) as {
+      schemaVersion: number;
+      decks: DeckWithStats[];
+      cards: Array<Record<string, unknown>>;
+      reviewLogs: unknown[];
+      settings: StudySettings;
+    };
+    const withLegacyField = {
+      ...legacyBackup,
+      cards: legacyBackup.cards.map((c) => ({
+        ...c,
+        definitionEn: 'Old legacy English definition',
+      })),
+    };
+    const restoreRes = await restoreBackup(
+      jsonRequest('POST', '/api/backup/restore', withLegacyField),
+    );
+    expect(restoreRes.status).toBe(200);
+    const restoredCards = (await (await getCards(new Request(`${BASE_URL}/api/cards`))).json()) as {
+      cards: Card[];
+    };
+    expect(restoredCards.cards.length).toBeGreaterThan(0);
+    expect('definitionEn' in restoredCards.cards[0]!).toBe(false);
   });
 });

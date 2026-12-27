@@ -12,7 +12,6 @@ import {
   sanitizeSheetName,
   sanitizeSpreadsheetCell,
 } from '@/core/excel';
-import { hasForbiddenLatexMacro, tokenizeMathText } from '@/core/math';
 import { createInitialSrsState } from '@/core/srs';
 import type { Card } from '@/core/types';
 import { MAX_CELL_LENGTH, MAX_COLUMNS_PER_SHEET, MAX_FILE_SIZE_BYTES, MAX_ROWS_PER_SHEET } from '@/core/types';
@@ -41,7 +40,7 @@ describe('excel import/export', () => {
     }
   });
 
-  it('XLS-02: prioritizes definitionEn over meaningVi for EN/VI headers including NFD & đ', () => {
+  it('XLS-02: ignores legacy definitionEn header and maps meaningVi for EN/VI headers including NFD & đ', () => {
     const headers = [
       'Từ vựng'.normalize('NFD'),
       'Định nghĩa tiếng Anh'.normalize('NFD'),
@@ -49,7 +48,7 @@ describe('excel import/export', () => {
       'Phiên âm',
     ];
     const mapping = autoMapColumns(headers);
-    expect(mapping).toEqual(['term', 'definitionEn', 'meaningVi', 'ipa']);
+    expect(mapping).toEqual(['term', null, 'meaningVi', 'ipa']);
   });
 
   it('XLS-03: skips blank top rows, disambiguates duplicate headers, and supports headerless toggle', () => {
@@ -107,7 +106,6 @@ describe('excel import/export', () => {
         ipa: '/juːˈbɪk.wɪ.təs/',
         pos: 'adj.',
         meaningVi: 'cũ',
-        definitionEn: 'Old definition',
         collocations: 'keep collocation',
         synonyms: '',
         antonyms: '',
@@ -178,7 +176,7 @@ describe('excel import/export', () => {
     expect(keepPlan.toInsert).toHaveLength(3);
   });
 
-  it('XLS-06: neutralizes formula injection on export and round-trips 9/9 fields', () => {
+  it('XLS-06: neutralizes formula injection on export and round-trips 8/8 fields', () => {
     expect(sanitizeSpreadsheetCell('=CMD|"/C calc"!A0')).toBe("'=CMD|\"/C calc\"!A0");
     expect(sanitizeSpreadsheetCell('+1+1')).toBe("'+1+1");
     expect(sanitizeSpreadsheetCell('-2+3')).toBe("'-2+3");
@@ -197,8 +195,7 @@ describe('excel import/export', () => {
       ipa: '/ˈseɪ.li.ənt/',
       pos: 'adj.',
       meaningVi: 'nổi bật',
-      definitionEn: '=HYPERLINK("https://evil.example")',
-      collocations: '+salient point',
+      collocations: '=HYPERLINK("https://evil.example")',
       synonyms: 'notable',
       antonyms: 'trivial',
       tags: ['=C2', 'Essay'],
@@ -215,13 +212,12 @@ describe('excel import/export', () => {
     const matrix = reParsed.value.sheets.get(reParsed.value.defaultSheet) ?? [];
     const table = extractSheetTable(matrix, true);
     const mapping = autoMapColumns(table.rawHeaders);
-    expect(mapping.filter(Boolean)).toHaveLength(9);
+    expect(mapping.filter(Boolean)).toHaveLength(8);
     expect(table.rows[0]?.[4]).toBe('\'=HYPERLINK("https://evil.example")');
-    expect(table.rows[0]?.[5]).toBe("'+salient point");
-    expect(table.rows[0]?.[8]).toBe("'=C2; Essay");
+    expect(table.rows[0]?.[7]).toBe("'=C2; Essay");
   });
 
-  it('XLS-07: parses public/mau-tu-vung-co-khi-hang-khong.xlsx cleanly (2 sheets, 25 valid entries, 9/9 columns)', () => {
+  it('XLS-07: parses public/mau-tu-vung-co-khi-hang-khong.xlsx cleanly (2 sheets, 25 valid entries, 8/8 columns)', () => {
     const samplePath = path.resolve(
       process.cwd(),
       'public',
@@ -244,7 +240,7 @@ describe('excel import/export', () => {
       const matrix = parsed.value.sheets.get(sheetName) ?? [];
       const table = extractSheetTable(matrix, true);
       const mapping = autoMapColumns(table.rawHeaders);
-      expect(mapping.filter(Boolean)).toHaveLength(9);
+      expect(mapping.filter(Boolean)).toHaveLength(8);
       const preview = buildImportPreview(table.rows, mapping, [], true);
       expect(preview.hasRequiredMapping).toBe(true);
       expect(preview.counts.invalid).toBe(0);
@@ -253,7 +249,7 @@ describe('excel import/export', () => {
     expect(totalValid).toBe(25);
   });
 
-  it('XLS-09: parses public/mau-nhap-the-huong-dan.xlsx self-guided template cleanly (9/9 columns)', () => {
+  it('XLS-09: parses public/mau-nhap-the-huong-dan.xlsx self-guided template cleanly (8/8 columns)', () => {
     const templatePath = path.resolve(process.cwd(), 'public', 'mau-nhap-the-huong-dan.xlsx');
     const buf = readFileSync(templatePath);
     const parsed = parseSpreadsheetBytes(new Uint8Array(buf), 'mau-nhap-the-huong-dan.xlsx');
@@ -266,31 +262,24 @@ describe('excel import/export', () => {
       .join('\n');
     expect(guideText).toContain('TECHLEX');
     expect(guideText).toContain('TechLex');
+    expect(guideText).toContain('8/8 cột');
+    expect(guideText).toContain('8 CỘT');
     expect(guideText.toLowerCase()).not.toContain('aeromech');
+    expect(guideText.toLowerCase()).not.toContain('katex');
+    expect(guideText).not.toContain('Định nghĩa tiếng Anh');
 
     const matrix = parsed.value.sheets.get('Nhập thẻ tại đây') ?? [];
     const table = extractSheetTable(matrix, true);
     const mapping = autoMapColumns(table.rawHeaders);
-    expect(mapping.filter(Boolean)).toHaveLength(9);
+    expect(mapping.filter(Boolean)).toHaveLength(8);
 
     const preview = buildImportPreview(table.rows, mapping, [], true);
     expect(preview.hasRequiredMapping).toBe(true);
     expect(preview.counts.valid).toBe(3);
     expect(preview.counts.invalid).toBe(0);
-    for (const row of preview.sampleRows) {
-      const def = row.data.definitionEn ?? '';
-      expect(def).toBeTruthy();
-      const tokens = tokenizeMathText(def);
-      expect(tokens.some((t) => t.type === 'inline-math')).toBe(true);
-      for (const t of tokens) {
-        if (t.type !== 'text') {
-          expect(hasForbiddenLatexMacro(t.content)).toBe(false);
-        }
-      }
-    }
   });
 
-  it('XLS-10: ignores legacy 12-column Excel dropped headers cleanly on preview and commit', () => {
+  it('XLS-10: ignores legacy 12-column Excel dropped headers (incl. Định nghĩa tiếng Anh) cleanly on preview and commit', () => {
     const legacyBytes = makeXlsxBytes([
       [
         'Thuật ngữ',
@@ -332,7 +321,7 @@ describe('excel import/export', () => {
       'ipa',
       'pos',
       'meaningVi',
-      'definitionEn',
+      null,
       null,
       null,
       'collocations',
@@ -359,8 +348,9 @@ describe('excel import/export', () => {
     expect(plan.toInsert).toHaveLength(1);
     const inserted = plan.toInsert[0]!;
     expect(inserted.term).toBe('Mach number');
-    expect(inserted.definitionEn).toBe('Ratio of flow speed $v$ to speed of sound $a$.');
+    expect(inserted.collocations).toBe('critical Mach number');
     expect(inserted.tags).toEqual(['ME3041', 'Aerodynamics']);
+    expect('definitionEn' in inserted).toBe(false);
     expect('formula' in inserted).toBe(false);
     expect('example' in inserted).toBe(false);
     expect('notes' in inserted).toBe(false);

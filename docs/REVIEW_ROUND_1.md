@@ -875,3 +875,158 @@
 | `R1L-01` (`src/app/layout.tsx:9–10`: `metadata.description`) | Chủ đích giữ nguyên | Yêu cầu người dùng chỉ rút gọn `title` thành `TechLex`; mô tả chuyên ngành Cơ khí & Hàng không – Vũ trụ giữ nguyên. | `docs/PLAN.md` §1 |
 | `R1L-02` (Không thêm test riêng cho literal `metadata.title`) | Chủ đích giữ nguyên | YAGNI cho thay đổi literal 1 dòng; `tsc --noEmit` và `next build` đã xác nhận kiểu `Metadata` hợp lệ. | `docs/PLAN.md` §4.1 |
 | `R1L-03` (Kiểm chứng SSR trực tiếp `<title>TechLex</title>` trên server sống / trình duyệt cho `/` và `/login`) | Hoãn (giới hạn môi trường CLI) | Không khởi chạy server/headless browser trong bước review tĩnh; kế thừa `RootLayout` và `next build` đã xác nhận đạt. | `AGENTS.md` §1 & giới hạn môi trường CLI |
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-27 (Tự động tạo 2 loại thẻ còn lại chưa có)
+
+- **Ngày thực hiện**: 2026-12-27 (đối chiếu `git diff`, 3 file mới chưa track và các file kết nối với `docs/PLAN.md` §`Tự động tạo 2 loại thẻ còn lại chưa có` và `AGENTS.md`)
+- **Phạm vi**:
+  - **File tạo mới (3)**: `src/core/card-variants.ts`, `supabase/migrations/20261227010000_add_create_card_variants_rpc.sql`, `tests/card-variants.test.ts`.
+  - **File chỉnh sửa (16)**: `src/core/types.ts`, `src/core/validation.ts`, `src/app/api/cards/route.ts`, `src/server/repo-types.ts`, `src/server/repo.ts`, `src/server/repository.ts`, `src/server/supabase-mappers.ts`, `src/server/supabase-repository.ts`, `src/hooks/useLexiconApi.ts`, `src/components/CardFormModal.tsx`, `src/components/DeckDashboard.tsx`, `src/components/CardBrowser.tsx`, `tests/validation.test.ts`, `tests/repository.test.ts`, `tests/api-integration.test.ts`, `tests/supabase-helpers.test.ts` (cùng `docs/PLAN.md`).
+  - **File kết nối đã kiểm tra (không đổi)**: `src/components/StudySession.tsx`, `src/components/LexiconApp.tsx`, `src/components/ui/switch.tsx`, `src/app/api/cards/[id]/route.ts`, `src/core/text.ts`, `src/server/db.ts`, và toàn bộ 4 migration Supabase trước đó.
+- **ID prefix mới**: `R1M-*` *(tiếp nối `R1K-*` và `R1L-*` đã dùng ở các đợt trước trong tệp này)*.
+- **Phán quyết (Verdict)**: **`CHANGES_REQUESTED`** *(0 P0 · 0 P1 · 0 P2 · 3 P3 nhỏ cần hành động trong phạm vi — theo `AGENTS.md` §7 phải sửa xong & chạy lại `typecheck`/`test`/`build` exit `0` trước khi vào `reviewer-2`)*
+- **Thống kê phát hiện cần hành động**: **P0: 0** · **P1: 0** · **P2: 0** · **P3: 3** (Tổng: 3 mục cần hành động)
+- **Mục chủ đích giữ nguyên / hoãn / ngoài phạm vi**: 6 mục (`R1M-04`..`R1M-09`) — ghi rõ ở mục 4.
+
+### 1. Kết quả kiểm chứng
+
+| Kiểm tra | Trạng thái | Ghi chú thực tế |
+|----------|------------|-----------------|
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (exit 0)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`). |
+| `npm test` (`vitest run`) | **PASS (exit 0)** | **16/16 test files, 142/142 tests passed** (`1.16s`), bao gồm `VAR-01..03`, `VAL-08`, `REP-12`, `API-I09`, `SUP-02`. |
+| `npm run build` (`next build`) | **PASS (exit 0)** | Next.js `16.5.3` (Turbopack), compile `661ms`, TypeScript `1128ms`, static pages `2/2` (`81ms`). |
+| Quét mẫu cấm trên các file thay đổi | **PASS** | 0 kết quả cho `: any`, `as any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `eval(`, `new Function`, `window.confirm`, `localStorage`, `sessionStorage` (đã đọc trực tiếp cả 2 file mới `src/core/card-variants.ts` và `tests/card-variants.test.ts` do untracked không nằm trong `git grep` mặc định). |
+| Ranh giới thuần `src/core/card-variants.ts` | **PASS** | Chỉ import `type { CardType, CreateCardResult }` và `{ CARD_TYPE_META, CARD_TYPE_ORDER }` từ `./types`; 0 React/DOM/`next/*`/`node:sqlite`. |
+| SQLite atomicity & prepared statements | **PASS** | `createCardWithVariants` bọc trong `runInTransaction(db, ...)` (`BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`), câu `SELECT DISTINCT card_type FROM cards WHERE deck_id = ? AND norm_term = ?` tham số hóa `?` (khớp index `idx_cards_deck_norm`), không lọc `suspended`, ID `card-${randomUUID()}` riêng, sao chép mảng `tags` độc lập, `createInitialSrsState(now)` riêng, ném `RepositoryError(404)` nếu thiếu `deckId`. |
+| Đối chiếu tĩnh PL/pgSQL `20261227010000_add_create_card_variants_rpc.sql` | **PASS (kèm lưu ý nhỏ `R1M-02`)** | `SECURITY INVOKER`, `set search_path = ''`, mọi hàm hệ thống đều `pg_catalog.*` (`jsonb_typeof`, `btrim`, `jsonb_array_length`, `jsonb_array_elements`, `pg_advisory_xact_lock`, `hashtextextended`, `chr`, `array_agg`, `to_jsonb`, `jsonb_build_array`, `jsonb_build_object`; `char_length`/`coalesce`/`nullif` là grammar builtin hợp lệ). Đúng **25 cột** hiện hành của `public.cards` (27 gốc − 3 cột đã xóa `formula`/`example`/`notes` + `card_type`), 25 giá trị khớp kiểu. `returning * into v_row` + `pg_catalog.to_jsonb(v_row)` an toàn sau `DROP COLUMN` (loại trừ cột dropped). Mã lỗi khớp chính xác `mapSupabaseError` (`42501` `'Authentication required'` → `401`, `P0002` `'Target deck not found'` → `404`, `22P02` → `400`, `23505` → `409`). Khóa `pg_advisory_xact_lock(hashtextextended(v_uid || chr(31) || v_deck_id || chr(31) || v_norm_term, 0))` chống đua tạo trùng anh em; `v_sib_type = any(v_existing_types)` an toàn cả khi `v_existing_types = '{}'::text[]`; sao chép toàn bộ nội dung anh em từ biến đã kiểm tra của `p_primary_card`; `revoke ... from public, anon; grant ... to authenticated;`; key JSON trả về (`card`, `createdCards`, `skippedTypes`) khớp `mapPgCreateCardVariantsResult`. *(Chưa chạy trên Postgres sống — xem `R1M-09`.)* |
+| `POST /api/cards` & `PATCH /api/cards/[id]` | **PASS** | Giữ đúng thứ tự `assertSameOrigin` (`403`) → `readJsonBody` (`413`/`400`) → `validateCardCreate` (`400`, strict boolean cho `autoCreateMissingTypes`) → repository → `201 { card, createdCards, skippedTypes }` (tương thích ngược giữ top-level `card`). `PATCH /api/cards/[id]` không đổi và không tự tạo thẻ anh em. |
+| `CardFormModal`, `DeckDashboard`, `CardBrowser`, `StudySession` | **PASS** | `CardFormModal` reset `autoCreateMissingTypes = true` khi mở lại modal tạo mới (`prevResetKeyRef`), giữ nguyên khi đổi `cardType`/`deckId` trong cùng phiên mở hoặc khi submit lỗi, ẩn Switch và không gửi cờ khi sửa thẻ, giữ nguyên 100% `<Label>` đã duyệt, gắn `htmlFor`/`aria-describedby`/`min-w-0` tốt cho `375px` & WCAG AA. `DeckDashboard` và `CardBrowser` hiển thị toast qua `formatCardCreateToastMessage`, `CardBrowser` gọi `loadCards()` sau khi tạo. `StudySession` tương thích ngược nhờ TypeScript contravariance (`handleSaveEditedCard` không đổi) và không bao giờ gọi `createCard`. |
+
+### 2. Phát hiện CẦN HÀNH ĐỘNG (Actionable Findings)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (0)
+*Không phát hiện lỗi P1.*
+
+#### P2 — Minor (0)
+*Không phát hiện lỗi P2.*
+
+#### P3 — Suggestion trong phạm vi (3)
+
+##### `R1M-01` — `formatCardCreateToastMessage` giả định `createdCards[0]` luôn là thẻ chính
+- **Vị trí**: `src/core/card-variants.ts:35-38` (liên kết `src/server/supabase-mappers.ts:396-403`).
+- **Tình huống cụ thể**: Hiện tại `formatCardCreateToastMessage` dùng `const createdSiblings = result.createdCards.slice(1);`. Nếu `mapPgCreateCardVariantsResult` nhận một phản hồi RPC bị lỗi nhẹ dạng `{ card: row1, createdCards: [null, row2], skippedTypes: [] }`, vòng lọc bỏ phần tử `null` khiến `createdCards` còn lại `[row2]`; khi đó `slice(1)` trả `[]` và âm thầm bỏ sót `row2` khỏi thông báo toast.
+- **Cách khắc phục đề xuất**: Lọc anh em theo ID khác thẻ chính thay vì cắt theo vị trí:
+  ```ts
+  const createdSiblings = result.createdCards.filter((c) => c.id !== result.card.id);
+  ```
+  (Bổ sung 1 assertion trong `tests/card-variants.test.ts` hoặc `tests/supabase-helpers.test.ts` để khóa trường hợp `createdCards` thiếu phần tử đầu / không bắt đầu bằng `card`.)
+
+##### `R1M-02` — Hoàn thiện comment thương hiệu & phòng thủ chiều sâu cho `tags` trong migration mới chưa áp dụng
+- **Vị trí**: `supabase/migrations/20261227010000_add_create_card_variants_rpc.sql:1` và `:118-123`.
+- **Mô tả**:
+  1. Dòng `1` là migration **mới tạo chưa áp dụng** sau đợt đổi tên sang `TechLex`, nhưng vẫn ghi `-- AeroMech Lexicon — ...` (khác với các migration cũ đã áp dụng được giữ nguyên theo `R1K-03`). Đổi thành `-- TechLex — ...`.
+  2. Dòng `118-123` chỉ kiểm tra `pg_catalog.jsonb_typeof(p_primary_card->'tags') = 'array'`, chưa giới hạn số lượng phần tử (`<= 20`) hay kiểu/độ dài từng phần tử (`string`, `<= 60` ký tự) tương ứng `MAX_TAGS_PER_CARD = 20` và `MAX_TAG_LENGTH = 60` trong `src/core/types.ts:313-314` / `validateCardCreate`. Caller gọi thẳng PostgREST RPC (bỏ qua `/api/cards`) có thể ghi mảng lớn hoặc phần tử không phải chuỗi vào `public.cards.tags` (dù `mapPgCardRow` bỏ qua phần tử lạ khi đọc).
+- **Cách khắc phục đề xuất**: Sửa comment dòng `1` sang `-- TechLex — ...`, và siết kiểm tra `tags` ở dòng `118-123` (mọi hàm đều schema-qualified `pg_catalog.*`, tương thích `set search_path = ''`):
+  ```sql
+  if p_primary_card ? 'tags' and pg_catalog.jsonb_typeof(p_primary_card->'tags') is distinct from 'null' then
+    if pg_catalog.jsonb_typeof(p_primary_card->'tags') is distinct from 'array'
+      or pg_catalog.jsonb_array_length(p_primary_card->'tags') > 20
+      or exists (
+        select 1
+        from pg_catalog.jsonb_array_elements(p_primary_card->'tags') as tag(elem)
+        where pg_catalog.jsonb_typeof(tag.elem) is distinct from 'string'
+          or char_length(tag.elem #>> '{}') > 60
+      )
+    then
+      raise exception 'Invalid card tags' using errcode = '22P02';
+    end if;
+    v_tags := p_primary_card->'tags';
+  end if;
+  ```
+
+##### `R1M-03` — Bổ sung 2 assertion biên còn thiếu trong `SUP-02` và `REP-12`
+- **Vị trí**: `tests/supabase-helpers.test.ts:273-339` (`SUP-02`) và `tests/repository.test.ts:654-661` (`REP-12`).
+- **Mô tả**:
+  1. `SUP-02` chưa kiểm tra nhánh fallback `createdCards.length > 0 ? createdCards : [card]` tại `src/server/supabase-mappers.ts:416` khi `createdCards` bị lược bỏ hoặc rỗng `[]` (và khi phần tử lỗi không phải object trong `createdCards` bị lọc bỏ).
+  2. `REP-12` bước `(10)` chỉ kiểm tra regex thông báo `/Không tìm thấy bộ thẻ đích/`, chưa khẳng định ngoại lệ là `RepositoryError` với `status === 404`.
+- **Cách khắc phục đề xuất**: Thêm 1 assertion fallback `createdCards` (bỏ qua phần tử lạ / mảng rỗng / thiếu key) trong `SUP-02`, và kiểm tra `err instanceof RepositoryError && err.status === 404` trong `REP-12` bước `(10)`.
+
+### 3. Ghi nhận triển khai bắt buộc (Deployment note)
+
+- **Supabase migration ordering**: Áp `supabase/migrations/20261227010000_add_create_card_variants_rpc.sql` **TRƯỚC** khi đẩy/deploy mã ứng dụng gọi RPC `create_card_with_variants_tx` (migration chỉ bổ sung RPC mới nên tương thích ngược 100% với bản đang chạy).
+
+### 4. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN / NGOÀI PHẠM VI
+
+| Mã ID | Mức độ / Loại | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|---------------|-------------------------|------------------|
+| `R1M-04` (`CardFormModal.tsx:32-34` lặp `CARD_TYPE_LABEL_MAP` 3 dòng từ `src/core/card-variants.ts:4-6`; dòng `:285` dư `className="shrink-0"` vì `src/components/ui/switch.tsx:13` đã có sẵn) | P3 / Chủ đích giữ nguyên | Trùng lặp và class thừa không gây lỗi, giữ diff gọn; có thể tái sử dụng helper xuất ra khi chỉnh sửa `CardFormModal` sau này. | YAGNI / minimal diff |
+| `R1M-05` (`useLexiconApi.ts:428-443` `createCard` tin shape `data.card`/`data.createdCards` từ `/api/cards`, và gọi `await refreshBootstrap()` sau khi `POST` đã trả `201`) | P3 / Mẫu kiến trúc sẵn có | Nếu `refreshBootstrap()` lỗi tạm thời sau `201`, modal vẫn mở báo lỗi dù thẻ đã lưu (nếu user bấm lưu lại thì rơi vào Case D — chỉ thêm 1 thẻ chính, không nhân ba thêm thẻ anh em). Đồng nhất với `createDeck`/`updateCard`/`deleteCard` trong `useLexiconApi.ts`. | Kiến trúc `useLexiconApi` hiện hữu, ngoài phạm vi task |
+| `R1M-06` (`CardFormModal.tsx` không disable inputs/`Switch` khi `busy === true`) | P3 / Mẫu UI sẵn có | Đồng nhất với dòng `card-suspended` và toàn bộ ô nhập liệu khác trong `CardFormModal.tsx` (chỉ disable nút Submit khi đang lưu). | Mẫu UI hiện hữu, ngoài phạm vi task |
+| `R1M-07` (`20261227010000_add_create_card_variants_rpc.sql:67` nhận `normTerm` đã chuẩn hóa từ JS và không thêm `UNIQUE (deck_id, norm_term, card_type)`) | Chủ đích thiết kế | Bảo toàn chuẩn hóa Unicode NFC tiếng Việt giống JS (tránh lệch `lower()` locale `C` trong Postgres) và cho phép Case D chủ động tạo thêm thẻ trùng loại mà không phá dữ liệu cũ/nhập khẩu. | `docs/PLAN.md` §4.3 & §7 |
+| `R1M-08` (`PATCH /api/cards/[id]`, sửa thẻ trong `StudySession.tsx`, `POST /api/import/commit`, `POST /api/cards/bulk`, seed/backup/restore, phương thức `createCard` cũ, các chuỗi `<Label>` đã duyệt trong `CardFormModal.tsx`) | Ngoài phạm vi | Chủ đích không tự động nhân bản thẻ ở các luồng sửa/nhập/hàng loạt và giữ nguyên nhãn giao diện đã được người dùng duyệt. | `docs/PLAN.md` §5.2 & §7 |
+| `R1M-09` (`MAN-VAR` kiểm thử trình duyệt thực `375px`/`1440px`, Sáng/Tối, bàn phím/screen reader & chạy thực tế RPC `create_card_with_variants_tx` trên Postgres sống kể cả test đồng thời advisory lock) | Hoãn (giới hạn môi trường CLI) | Không có headless browser hay instance Postgres sống trong phiên CLI của `reviewer-1`; SQL đã được đối chiếu tĩnh từng dòng với cả 4 migration trước đó và quy tắc PostgreSQL. | `AGENTS.md` §1 & giới hạn môi trường CLI |
+
+
+---
+
+## Đợt Review Bổ Sung — 2026-12-27 (Xóa definitionEn, KaTeX & chuẩn hóa 8 cột)
+
+- **Ngày thực hiện**: 2026-12-27 (đối chiếu `git diff`, migration mới `supabase/migrations/20261227020000_drop_definition_en.sql`, 2 file `public/*.xlsx` tái sinh, và toàn bộ file kết nối với `docs/PLAN.md` dòng `2078–2259` và `AGENTS.md`)
+- **Phạm vi**: Delta xóa `definitionEn`, `katex`/`@types/katex`, `MathText`, `src/core/math.ts`, `tests/math.test.ts`, và chuẩn hóa 8 cột Excel / 24 cột `public.cards` / 23 cột SQLite `cards` cùng tương tác với tính năng chưa commit `Tự động tạo 2 loại thẻ còn lại chưa có` (`create_card_with_variants_tx`, `CardFormModal.tsx`). *(Các file ngoài phạm vi như `.gitignore`, `.agents/`, `.gitattributes`, và phần đã duyệt của tính năng tạo thẻ anh em không được mở lại.)*
+- **ID prefix mới**: `R1N-*` *(tiếp nối `R1K-*`, `R1L-*`, `R1M-*`)*
+- **Phán quyết (Verdict)**: **`APPROVE`** *(có thể chuyển sang `reviewer-2` độc lập theo `AGENTS.md` §7)*
+- **Thống kê phát hiện cần hành động**: **P0: 0** · **P1: 0** · **P2: 0** · **P3: 0** (Tổng: 0 mục cần hành động)
+- **Mục chủ đích giữ nguyên / hoãn / ngoài phạm vi**: 8 mục (`R1N-01`..`R1N-08`) — ghi rõ ở mục 3.
+
+### 1. Kết quả kiểm chứng
+
+| Kiểm tra | Trạng thái | Ghi chú thực tế |
+|----------|------------|-----------------|
+| `npm run typecheck` (`tsc --noEmit`) | **PASS (exit 0)** | 0 lỗi TypeScript (`strict: true`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`). |
+| `npm test` (`vitest run`) | **PASS (exit 0)** | **15/15 test files, 131/131 tests passed** (`1.13s`). `tests/math.test.ts` đã xóa đúng kế hoạch. |
+| `npm run build` (`next build`) | **PASS (exit 0)** | Next.js `16.5.3` (Turbopack), compile `638ms`, TypeScript `1074ms`, static pages `2/2` (`79ms`). |
+| Xóa tệp & gói phụ thuộc | **PASS** | Xác nhận `src/core/math.ts`, `src/components/MathText.tsx`, `tests/math.test.ts` đều không còn (`Test-Path` = `False`). `package.json` bỏ `with KaTeX, `, `katex`, `@types/katex`; `package-lock.json` gỡ sạch `katex`, `@types/katex`, và transitive `commander` (không còn thay đổi khác). |
+| Quét tham chiếu sót & mẫu cấm | **PASS** | `Select-String` trên `src/`, `scripts/`, `tests/` cho `definitionEn\|definition_en\|katex\|MathText\|core/math` chỉ còn: `src/server/db.ts:112` (`LEGACY_DROPPED_CARD_COLUMNS`), assertion phủ định `tests/excel.test.ts:268`, và các test hồi quy legacy DB/Excel/backup. `git grep` mẫu cấm (`any`, `@ts-ignore`, `@ts-expect-error`, `as unknown as`, `dangerouslySetInnerHTML`, `innerHTML`, `window.confirm`) trả **0** kết quả. |
+| `src/core/types.ts`, `seed.ts`, `validation.ts` | **PASS** | `CARD_FIELD_META` và `CardFieldKey` còn đúng **8** trường; `seed.ts` xóa `definitionEn` trên cả 16 thẻ mẫu và 2 nhánh tạo object; `validateCardCreate`, `validateCardUpdate`, `validateAppState` bỏ `definitionEn` và bỏ qua an toàn key cũ khi khôi phục backup JSON v1 (`VAL-02`, `API-I09`). |
+| `src/core/excel.ts` (`HEADER_RULES`, ReDoS, export) | **PASS** | Đã probe trực tiếp cả 2 regex `meaningVi` (`(?<!\bdong )(?<!\btrai )(?<!\bdinh )\bnghia(?!\s+(?:tieng\s+anh|en|eng|english)\b)...` và `(?<!\b(?:english|en|eng) )\bmeaning(?!\s+(?:en|eng|english)\b)...`): **11/11** tiêu đề mục tiêu đạt đúng (`'Định nghĩa'`, `'Định nghĩa tiếng Anh'`, `'Definition'`, `'English Meaning'`, `'EN Meaning'`, `'Meaning (EN)'`, `'Nghĩa tiếng Anh'` → `null`; `'Vietnamese Meaning'`, `'Nghĩa tiếng Việt'`, `'Meaning'`, `'Nghĩa'` → `meaningVi`); `'Định nghĩa (EN)'`, `'Định nghĩa EN'`, `'Định nghĩa tiếng Việt'`, `'Định nghĩa (VI)'`, `'Meaning - EN'`, `'Meaning / EN'`, `'Meaning (en/vi)'`, `'Nghĩa EN'`, `'Nghĩa (English)'` đều trả `null`. ReDoS probe trên 5 chuỗi lặp `5.000` lần hoàn tất trong **`0.15ms`**. `exportDeckToXlsxBytes` xuất đúng `CARD_FIELD_META` (8 cột) kèm `sanitizeSpreadsheetCell` và `ws['!cols']` 8 phần tử. *(Hai biên pre-existing `'Nghĩa Anh'` và `'Meaning in English'` ghi rõ tại `R1N-01`.)* |
+| SQLite (`src/server/db.ts`, `repository.ts`) | **PASS** | Schema `cards` = **23 cột**; `LEGACY_DROPPED_CARD_COLUMNS` chứa `'definition_en'`; seed `INSERT` = **23 cột / 23 `?`**; `insertCardStmt` = **23 cột / 23 `?`**; `updateCardContentStmt` = **14 `?`** (gồm `WHERE id = ?`); đã bỏ `definitionEn` ở `mapCardRow`, `writeCardInsert`, `listCards` haystack, `createCard`, `createCardWithVariants`, `updateCard`, `commitImport`. |
+| Supabase (`supabase-mappers.ts`, `supabase-repository.ts`, migration mới) | **PASS** | Xóa sạch `definitionEn`/`definition_en` khỏi mapper/payload/repository. Kiểm toán từng dòng `supabase/migrations/20261227020000_drop_definition_en.sql` (`572` dòng): chỉ có comment + `alter table public.cards drop column if exists definition_en` ở dòng `1, 2, 5, 7`, **0** `definition_en`/`definitionEn` trong thân cả **5 RPC** (`ensure_seeded_tx`, `commit_import_tx`, `restore_backup_tx`, `reset_seed_tx`, `create_card_with_variants_tx`). Toàn bộ **6/6** lệnh `insert into public.cards` đều khớp **24 cột = 24 biểu thức**; `commit_import_tx` `UPDATE` không còn `definition_en`; `restore_backup_tx` giữ nguyên `auto_play_audio` & `speech_rate` từ `20261227000000_add_speech_and_bulk_rpc.sql`; `create_card_with_variants_tx` giữ nguyên `SECURITY INVOKER`, `set search_path = ''`, `(select auth.uid())`, `pg_catalog.*` (nâng cấp cả `pg_catalog.jsonb_array_elements` trên 4 RPC còn lại), `pg_advisory_xact_lock`, kiểm tra lồng `if` cho `tags` (`<= 20` / `<= 60`), sao chép nội dung anh em từ biến đã kiểm tra, và `revoke ... from public, anon; grant ... to authenticated;` cho cả 5 chữ ký hàm. `20261227010000_add_create_card_variants_rpc.sql` nguyên vẹn không bị sửa ngược. |
+| Giao diện (`layout.tsx`, `globals.css`, `CardFormModal`, `StudySession`, `CardBrowser`, `ImportWizard`) | **PASS** | `layout.tsx` gỡ `katex.min.css` và bỏ `KaTeX` trong `metadata.description`; `globals.css` gỡ `.katex`/`.katex-display`. `CardFormModal.tsx` gỡ import `Textarea` và khối `Định nghĩa tiếng Anh` (không còn import thừa), giữ nguyên toàn bộ **11 `<Label>`/`<label>` đã duyệt** còn lại + Switch `autoCreateMissingTypes` (`Tự động tạo 2 loại thẻ còn lại chưa có`, tổng 12 phần tử label). `StudySession.tsx` gỡ `MathText` và cả 3 khối `definitionEn` — mặt trước `reverse`/`typed` (`space-y-3`) và mặt sau `standard` (`space-y-1.5 text-center`) gọn, cân đối, không để wrapper rỗng. `CardBrowser.tsx:396` và `ImportWizard.tsx:476` cập nhật đúng copy tiếng Việt. |
+| Script & `public/*.xlsx` tái sinh | **PASS** | `scripts/generate-sample-xlsx.mjs`: `ws1['!cols']` = `8`, `ws2['!cols']` = `8`, xóa cột định nghĩa trên cả 2 sheet (15 + 10 = 25 mục). `scripts/generate-template-xlsx.mjs`: `guideRows` gồm **29 dòng `r0..r28`**, `guideSheet['!merges']` khớp chính xác từng dòng (`r = 0,1,3,11,22` full-width `c0..c3`; `r = 4..9` và `r = 23..28` `c2..c3`), `templateSheet['!autofilter'] = { ref: 'A1:H1' }` (SheetJS lưu vùng dữ liệu `A1:H4` cho header + 3 dòng ví dụ). Quét cả 2 file `.xlsx` bằng SheetJS và XML ZIP thô (**9 XML entries/file**): **0** thẻ `<f ...>`, **0** `definition`, **0** `katex`, **0** `$`, tất cả các dòng dữ liệu đúng **8 cột**. |
+| `AGENTS.md` | **PASS** | Chỉ cập nhật câu chữ mô tả nghiệp vụ (gồm `§7` dòng `155` bỏ `` `math.ts`, `` khỏi danh sách `src/core/`). Đối chiếu byte-for-byte với `HEAD`: `§8`, `§9`, `<!-- BEGIN:nextjs-agent-rules -->`, và `<!-- BEGIN:nextjs-agent-upgrade -->` đều khớp **100%**. |
+| Bộ kiểm thử `tests/` | **PASS** | Đã rà soát diff của toàn bộ 9 tệp test chỉnh sửa (`excel`, `fixes-regression`, `validation`, `repository`, `edge-cases`, `api-integration`, `supabase-helpers`, `srs`, `stats`) và `card-variants.test.ts` — bám sát ma trận §6 của `docs/PLAN.md` (gồm `XLS-02`, `XLS-06`, `XLS-07`, `XLS-09`, `XLS-10`, `R1-06 + R1-13`, `REP-04`, `REP-12`, migration SQLite legacy drop `definition_en`, `VAL-02` + `API-I09` khôi phục backup JSON v1 có `"definitionEn"`, và `SUP-02` 24 cột). |
+
+### 2. Phát hiện CẦN HÀNH ĐỘNG (Actionable Findings)
+
+#### P0 — Blocker (0)
+*Không phát hiện lỗi P0.*
+
+#### P1 — Major (0)
+*Không phát hiện lỗi P1.*
+
+#### P2 — Minor (0)
+*Không phát hiện lỗi P2.*
+
+#### P3 — Suggestion trong phạm vi (0)
+*Không phát hiện lỗi P3 cần hành động trong phạm vi task. Delta bám sát kế hoạch `docs/PLAN.md` dòng `2078–2259`, không phát sinh hồi quy, và toàn bộ 3 lệnh kiểm chứng (`typecheck`, `test`, `build`) đều exit code `0`.*
+
+*(Nhắc lại thứ tự triển khai Supabase Zero-Downtime: nếu `20261227010000_add_create_card_variants_rpc.sql` chưa áp trên production thì áp TRƯỚC → push & deploy mã ứng dụng mới chờ trạng thái `READY` → sau đó mới áp `20261227020000_drop_definition_en.sql`.)*
+
+### 3. Mục ghi nhận CHỦ ĐÍCH GIỮ NGUYÊN / HOÃN / NGOÀI PHẠM VI
+
+| Mã ID | Mức độ / Loại | Lý do giữ nguyên / hoãn | Nguồn quyết định |
+|-------|---------------|-------------------------|------------------|
+| `R1N-01` (`src/core/excel.ts:477-478`: `'Nghĩa Anh'` và `'Meaning in English'` vẫn khớp regex `meaningVi`) | P3 / Hoãn (pre-existing, không hồi quy) | Cả hai biến thể tiêu đề hiếm gặp này trước đây cũng không khớp rule `definitionEn` (`HEAD` chỉ bắt `dinh nghia ... anh` và `english meaning` / `meaning (en|eng|english)`), không thuộc danh sách tiêu đề kiểm chứng trong kế hoạch; có thể siết thêm ở đợt tinh chỉnh parser Excel sau nếu gặp file thực tế. | Không thuộc phạm vi hồi quy; `docs/PLAN.md` §2B.4 |
+| `R1N-02` (`next.config.ts`: CSP `font-src 'self' https://fonts.gstatic.com data:`) | Chủ đích giữ nguyên | Không ảnh hưởng bảo mật, không mở rộng bề mặt mới, giữ diff tối giản. | `docs/PLAN.md` §5 |
+| `R1N-03` (`src/components/ui/textarea.tsx`) | Chủ đích giữ nguyên | Vẫn đang được dùng tại `src/components/DeckDashboard.tsx:510,553` cho mô tả bộ thẻ. | `docs/PLAN.md` §5 |
+| `R1N-04` (11 `<Label>`/`<label>` còn lại trong `CardFormModal.tsx`, Switch `autoCreateMissingTypes`, `StudyMode`, `sanitizeSpreadsheetCell`) | Chủ đích giữ nguyên | Các nhãn giao diện và luồng nghiệp vụ đã được người dùng duyệt từ các đợt trước. | `docs/PLAN.md` §5 |
+| `R1N-05` (`supabase/migrations/20261227010000_add_create_card_variants_rpc.sql` và lịch sử cũ trong `docs/PLAN.md`) | Chủ đích giữ nguyên | Giữ lịch sử replay migration sạch (tạo migration nối tiếp `20261227020000_drop_definition_en.sql`) và bảo toàn hồ sơ kế hoạch cũ. | `docs/PLAN.md` §3B, §5 |
+| `R1N-06` (Các block `BEGIN:nextjs-agent-rules` / `BEGIN:nextjs-agent-upgrade` và quy trình cổng §7–§9 trong `AGENTS.md`) | Chủ đích giữ nguyên | Quy tắc khung Next.js và quy trình kiểm soát chất lượng bắt buộc của dự án (chỉ cập nhật bỏ `` `math.ts`, `` ở dòng `155`). | `docs/PLAN.md` §2E, §5 |
+| `R1N-07` (`.gitignore`, `.agents/`, `.gitattributes` và phần code đã duyệt của tính năng `Tự động tạo 2 loại thẻ còn lại chưa có`) | Ngoài phạm vi | Đã tồn tại trong working tree trước đợt xóa `definitionEn`/KaTeX; không đánh giá lại trong vòng này. | Phạm vi task từ caller |
+| `R1N-08` (Kiểm chứng trực quan trên trình duyệt thực `375px`/`1440px` Sáng/Tối sau khi bỏ `definitionEn`, và thực thi trực tiếp `20261227020000_drop_definition_en.sql` trên instance Postgres sống) | Hoãn (giới hạn môi trường CLI) | Môi trường CLI của `reviewer-1` không chạy headless browser hay Postgres sống; JSX layout, 5 RPC SQL, 6 block INSERT 24 cột, `revoke`/`grant` và file `.xlsx` đã được kiểm chứng tĩnh/programmatic đầy đủ. | `AGENTS.md` §1 & giới hạn môi trường CLI |

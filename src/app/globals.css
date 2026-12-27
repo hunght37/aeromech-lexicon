@@ -158,16 +158,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.katex {
-  color: inherit;
-  font-size: 1.04em;
-}
-
-.katex-display {
-  margin: 0.2rem 0;
-  color: inherit;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-group(root),
   ::view-transition-old(root),

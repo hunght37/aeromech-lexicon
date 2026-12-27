@@ -22,11 +22,15 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
+import { getSiblingCardTypes } from '@/core/card-variants';
 import { splitTagsInput } from '@/core/text';
 import type { Card, CardContentInput, CardType, DeckWithStats } from '@/core/types';
 import { CARD_TYPE_META } from '@/core/types';
 import { cn } from '@/lib/utils';
+
+const CARD_TYPE_LABEL_MAP = new Map<CardType, string>(
+  CARD_TYPE_META.map((meta) => [meta.value, meta.labelVi]),
+);
 
 const CARD_TYPE_ICONS: Record<CardType, React.ComponentType<{ className?: string }>> = {
   basic: CreditCard,
@@ -43,7 +47,11 @@ interface CardFormModalProps {
   editingCard: Card | null;
   onClose: () => void;
   onSave: (
-    payload: CardContentInput & { deckId: string; suspended?: boolean },
+    payload: CardContentInput & {
+      deckId: string;
+      suspended?: boolean;
+      autoCreateMissingTypes?: boolean;
+    },
     editingId: string | null,
   ) => Promise<void>;
 }
@@ -62,12 +70,12 @@ export function CardFormModal({
   const [ipa, setIpa] = useState('');
   const [pos, setPos] = useState('');
   const [meaningVi, setMeaningVi] = useState('');
-  const [definitionEn, setDefinitionEn] = useState('');
   const [collocations, setCollocations] = useState('');
   const [synonyms, setSynonyms] = useState('');
   const [antonyms, setAntonyms] = useState('');
   const [tagsText, setTagsText] = useState('');
   const [suspended, setSuspended] = useState(false);
+  const [autoCreateMissingTypes, setAutoCreateMissingTypes] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [errorField, setErrorField] = useState<CardFormErrorField | null>(null);
@@ -91,7 +99,6 @@ export function CardFormModal({
       setIpa(editingCard.ipa);
       setPos(editingCard.pos);
       setMeaningVi(editingCard.meaningVi);
-      setDefinitionEn(editingCard.definitionEn);
       setCollocations(editingCard.collocations);
       setSynonyms(editingCard.synonyms);
       setAntonyms(editingCard.antonyms);
@@ -104,12 +111,12 @@ export function CardFormModal({
       setIpa('');
       setPos('');
       setMeaningVi('');
-      setDefinitionEn('');
       setCollocations('');
       setSynonyms('');
       setAntonyms('');
       setTagsText('');
       setSuspended(false);
+      setAutoCreateMissingTypes(true);
     }
   }, [open, editingCard, initialDeckId]);
 
@@ -150,12 +157,12 @@ export function CardFormModal({
           ipa: ipa.trim(),
           pos: pos.trim(),
           meaningVi: cleanMeaning,
-          definitionEn: definitionEn.trim(),
           collocations: collocations.trim(),
           synonyms: synonyms.trim(),
           antonyms: antonyms.trim(),
           tags: splitTagsInput(tagsText),
           suspended,
+          ...(!editingCard ? { autoCreateMissingTypes } : {}),
         },
         editingCard?.id ?? null,
       );
@@ -250,6 +257,31 @@ export function CardFormModal({
               </RadioGroup>
             </div>
 
+            {!editingCard ? (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-subtle/40 px-3.5 py-2.5 sm:col-span-2">
+                <div className="min-w-0">
+                  <label
+                    htmlFor="card-auto-create-variants"
+                    className="block cursor-pointer text-sm font-medium text-ink"
+                  >
+                    Tự động tạo 2 loại thẻ còn lại chưa có
+                  </label>
+                  <p id="card-auto-create-variants-desc" className="text-xs text-muted">
+                    {`Tự tạo thêm ${getSiblingCardTypes(cardType)
+                      .map((t) => CARD_TYPE_LABEL_MAP.get(t) ?? t)
+                      .join(' và ')} nếu thuật ngữ chưa có trong bộ thẻ.`}
+                  </p>
+                </div>
+                <Switch
+                  id="card-auto-create-variants"
+                  checked={autoCreateMissingTypes}
+                  onCheckedChange={setAutoCreateMissingTypes}
+                  aria-describedby="card-auto-create-variants-desc"
+                  className="shrink-0"
+                />
+              </div>
+            ) : null}
+
             <div className="space-y-1.5">
               <Label htmlFor="card-term">Thuật ngữ / Cụm từ *</Label>
               <Input
@@ -311,17 +343,6 @@ export function CardFormModal({
                 aria-required="true"
                 aria-invalid={errorField === 'meaningVi' || undefined}
                 aria-describedby={error && errorField === 'meaningVi' ? 'card-form-error' : undefined}
-              />
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="card-def-en">Định nghĩa tiếng Anh</Label>
-              <Textarea
-                id="card-def-en"
-                value={definitionEn}
-                onChange={(e) => setDefinitionEn(e.target.value)}
-                placeholder="Aerodynamic force perpendicular to freestream velocity $v$ over area $S$."
-                maxLength={2000}
               />
             </div>
 

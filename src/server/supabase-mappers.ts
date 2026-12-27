@@ -5,6 +5,7 @@ import type {
   Card,
   CardState,
   CardType,
+  CreateCardResult,
   Deck,
   PronunciationAccent,
   Rating,
@@ -105,7 +106,6 @@ export function mapPgCardRow(row: SqlRow): Card {
     ipa: asString(row['ipa']),
     pos: asString(row['pos']),
     meaningVi: asString(row['meaning_vi']),
-    definitionEn: asString(row['definition_en']),
     collocations: asString(row['collocations']),
     synonyms: asString(row['synonyms']),
     antonyms: asString(row['antonyms']),
@@ -179,7 +179,6 @@ export interface RpcCardPayload {
   ipa: string;
   pos: string;
   meaningVi: string;
-  definitionEn: string;
   collocations: string;
   synonyms: string;
   antonyms: string;
@@ -198,7 +197,6 @@ export interface RpcUpdateCardPayload {
   ipa: string;
   pos: string;
   meaningVi: string;
-  definitionEn: string;
   collocations: string;
   synonyms: string;
   antonyms: string;
@@ -216,7 +214,6 @@ export function toRpcCardPayload(card: Card): RpcCardPayload {
     ipa: card.ipa,
     pos: card.pos,
     meaningVi: card.meaningVi,
-    definitionEn: card.definitionEn,
     collocations: card.collocations,
     synonyms: card.synonyms,
     antonyms: card.antonyms,
@@ -237,7 +234,6 @@ export function toRpcUpdateCardPayload(card: Card): RpcUpdateCardPayload {
     ipa: card.ipa,
     pos: card.pos,
     meaningVi: card.meaningVi,
-    definitionEn: card.definitionEn,
     collocations: card.collocations,
     synonyms: card.synonyms,
     antonyms: card.antonyms,
@@ -378,4 +374,41 @@ export function mapSupabaseError(
   }
 
   return new RepositoryError(500, fallbackMessage);
+}
+
+export function mapPgCreateCardVariantsResult(data: unknown): CreateCardResult {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    throw new RepositoryError(500, 'Phản hồi tạo thẻ từ máy chủ không hợp lệ.');
+  }
+  const raw = data as SqlRow;
+  const rawCard = raw['card'];
+  if (typeof rawCard !== 'object' || rawCard === null || Array.isArray(rawCard)) {
+    throw new RepositoryError(500, 'Phản hồi tạo thẻ từ máy chủ không hợp lệ.');
+  }
+
+  const card = mapPgCardRow(rawCard as SqlRow);
+
+  const createdCards: Card[] = [];
+  if (Array.isArray(raw['createdCards'])) {
+    for (const item of raw['createdCards']) {
+      if (typeof item === 'object' && item !== null && !Array.isArray(item)) {
+        createdCards.push(mapPgCardRow(item as SqlRow));
+      }
+    }
+  }
+
+  const skippedTypes: CardType[] = [];
+  if (Array.isArray(raw['skippedTypes'])) {
+    for (const item of raw['skippedTypes']) {
+      if (typeof item === 'string' && VALID_CARD_TYPES.has(item)) {
+        skippedTypes.push(item as CardType);
+      }
+    }
+  }
+
+  return {
+    card,
+    createdCards: createdCards.length > 0 ? createdCards : [card],
+    skippedTypes,
+  };
 }

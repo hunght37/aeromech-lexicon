@@ -24,7 +24,6 @@ import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import { CardFormModal } from '@/components/CardFormModal';
-import { MathText } from '@/components/MathText';
 import { splitListField } from '@/core/text';
 import { isLeech, previewIntervals } from '@/core/srs';
 import {
@@ -1010,11 +1009,6 @@ export function StudySession({
                     <h2 className="text-2xl font-semibold leading-snug text-ink sm:text-3xl">
                       {currentCard.meaningVi}
                     </h2>
-                    {currentCard.definitionEn ? (
-                      <p className="mx-auto max-w-xl text-base italic text-muted">
-                        “<MathText text={currentCard.definitionEn} />”
-                      </p>
-                    ) : null}
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -1024,11 +1018,6 @@ export function StudySession({
                     <h2 className="text-2xl font-semibold leading-snug text-ink sm:text-3xl">
                       {currentCard.meaningVi}
                     </h2>
-                    {currentCard.definitionEn ? (
-                      <p className="mx-auto max-w-xl text-base italic text-muted">
-                        “<MathText text={currentCard.definitionEn} />”
-                      </p>
-                    ) : null}
                     {!revealed ? (
                       <form
                         onSubmit={handleCheckTypedAnswer}
@@ -1192,16 +1181,9 @@ export function StudySession({
                       ) : null}
 
                       {effectiveView === 'standard' ? (
-                        <>
-                          <p className="text-xl font-semibold text-ink sm:text-2xl">
-                            {currentCard.meaningVi}
-                          </p>
-                          {currentCard.definitionEn ? (
-                            <p className="mx-auto max-w-xl text-sm text-muted leading-relaxed">
-                              <MathText text={currentCard.definitionEn} />
-                            </p>
-                          ) : null}
-                        </>
+                        <p className="text-xl font-semibold text-ink sm:text-2xl">
+                          {currentCard.meaningVi}
+                        </p>
                       ) : null}
                     </div>
 

@@ -37,16 +37,25 @@ describe('validation & prototype pollution guards', () => {
       deckId: 'd1',
       term: '  Reynolds number  ',
       meaningVi: 'số Reynolds',
-      definitionEn: 'Ratio of inertial to viscous forces ($Re = \\rho v L / \\mu$).',
       tags: 'ME3041; Aerodynamics, aerodynamics',
     });
     expect(cardOk.ok).toBe(true);
     if (cardOk.ok) {
       expect(cardOk.value.term).toBe('Reynolds number');
-      expect(cardOk.value.definitionEn).toBe(
-        'Ratio of inertial to viscous forces ($Re = \\rho v L / \\mu$).',
-      );
+      expect('definitionEn' in cardOk.value).toBe(false);
       expect(cardOk.value.tags).toEqual(['ME3041', 'Aerodynamics']);
+    }
+
+    // Legacy v1 backup JSON containing removed "definitionEn" restores cleanly and ignores the key.
+    const seed = createSeedState(1_700_000_000_000);
+    const legacyBackup = {
+      ...seed,
+      cards: seed.cards.map((c) => ({ ...c, definitionEn: 'Legacy definition text' })),
+    };
+    const legacyRes = validateAppState(legacyBackup, { strict: true });
+    expect(legacyRes.ok).toBe(true);
+    if (legacyRes.ok) {
+      expect('definitionEn' in legacyRes.value.state.cards[0]!).toBe(false);
     }
 
     expect(validateSettingsPatch({ dailyNewLimit: 0 }).ok).toBe(false);
@@ -319,6 +328,42 @@ describe('validation & prototype pollution guards', () => {
       expect(repaired.value.repairedCount).toBe(1);
       expect(repaired.value.state.settings.autoPlayAudio).toBe(false);
       expect(repaired.value.state.settings.speechRate).toBe(1);
+    }
+  });
+
+  it('VAL-08: validates autoCreateMissingTypes strictly as boolean and omits when undefined', () => {
+    const base = { deckId: 'deck-1', term: 'lift force', meaningVi: 'lực nâng' };
+
+    const omitted = validateCardCreate(base);
+    expect(omitted.ok).toBe(true);
+    if (omitted.ok) {
+      expect('autoCreateMissingTypes' in omitted.value).toBe(false);
+    }
+
+    const explicitUndef = validateCardCreate({ ...base, autoCreateMissingTypes: undefined });
+    expect(explicitUndef.ok).toBe(true);
+    if (explicitUndef.ok) {
+      expect('autoCreateMissingTypes' in explicitUndef.value).toBe(false);
+    }
+
+    const enabled = validateCardCreate({ ...base, autoCreateMissingTypes: true });
+    expect(enabled.ok).toBe(true);
+    if (enabled.ok) {
+      expect(enabled.value.autoCreateMissingTypes).toBe(true);
+    }
+
+    const disabled = validateCardCreate({ ...base, autoCreateMissingTypes: false });
+    expect(disabled.ok).toBe(true);
+    if (disabled.ok) {
+      expect(disabled.value.autoCreateMissingTypes).toBe(false);
+    }
+
+    for (const invalid of ['true', 1, null]) {
+      const res = validateCardCreate({ ...base, autoCreateMissingTypes: invalid });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toContain('tự động tạo');
+      }
     }
   });
 });

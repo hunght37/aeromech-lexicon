@@ -10,6 +10,7 @@ import {
 } from '@/server/errors';
 import {
   mapPgCardRow,
+  mapPgCreateCardVariantsResult,
   mapPgSettingsRow,
   mapSupabaseError,
   remapBackupForUser,
@@ -267,5 +268,101 @@ describe('Supabase config & mapper helpers', () => {
     expect(mapPgSettingsRow({ auto_play_audio: false, speech_rate: 1 }).speechRate).toBe(1);
     expect(mapPgSettingsRow({ auto_play_audio: 'yes', speech_rate: 2.0 }).autoPlayAudio).toBe(false);
     expect(mapPgSettingsRow({ auto_play_audio: 'yes', speech_rate: 2.0 }).speechRate).toBe(1);
+  });
+
+  it('SUP-02: maps create_card_with_variants_tx payloads safely and rejects malformed data', () => {
+    const makeRow = (id: string, cardType: string) => ({
+      id,
+      deck_id: 'deck-1',
+      card_type: cardType,
+      term: 'boundary layer',
+      ipa: '/ˈbaʊn.də.ri/',
+      pos: 'n.',
+      meaning_vi: 'lớp biên',
+      collocations: '',
+      synonyms: '',
+      antonyms: '',
+      tags: ['AE201'],
+      suspended: false,
+      state: 'new',
+      ease_factor: 2.5,
+      interval_days: 0,
+      reps: 0,
+      lapses: 0,
+      step_index: 0,
+      due_at: '1700000000000',
+      last_reviewed_at: null,
+      created_at: '1700000000000',
+      updated_at: '1700000000000',
+    });
+
+    // (1) 3 created cards with snake_case bigint strings
+    const three = mapPgCreateCardVariantsResult({
+      card: makeRow('c1', 'basic'),
+      createdCards: [makeRow('c1', 'basic'), makeRow('c2', 'reverse'), makeRow('c3', 'typed')],
+      skippedTypes: [],
+    });
+    expect(three.card.id).toBe('c1');
+    expect(three.card.srs.dueAt).toBe(1_700_000_000_000);
+    expect(three.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse', 'typed']);
+    expect(three.skippedTypes).toEqual([]);
+
+    // (2) 2 created cards + 1 skippedType
+    const two = mapPgCreateCardVariantsResult({
+      card: makeRow('c1', 'basic'),
+      createdCards: [makeRow('c1', 'basic'), makeRow('c3', 'typed')],
+      skippedTypes: ['reverse'],
+    });
+    expect(two.createdCards.map((c) => c.cardType)).toEqual(['basic', 'typed']);
+    expect(two.skippedTypes).toEqual(['reverse']);
+
+    // (3) Filters unknown values in skippedTypes
+    const filtered = mapPgCreateCardVariantsResult({
+      card: makeRow('c1', 'basic'),
+      createdCards: [makeRow('c1', 'basic')],
+      skippedTypes: ['reverse', 'mcq', 42, null, '__proto__', 'typed'],
+    });
+    expect(filtered.skippedTypes).toEqual(['reverse', 'typed']);
+
+    // (3b) Fallback when createdCards is omitted, empty, or contains malformed entries
+    const omittedCreated = mapPgCreateCardVariantsResult({
+      card: makeRow('c1', 'basic'),
+      skippedTypes: [],
+    });
+    expect(omittedCreated.createdCards.map((c) => c.id)).toEqual(['c1']);
+
+    const emptyCreated = mapPgCreateCardVariantsResult({
+      card: makeRow('c1', 'basic'),
+      createdCards: [],
+      skippedTypes: [],
+    });
+    expect(emptyCreated.createdCards.map((c) => c.id)).toEqual(['c1']);
+
+    const onlyBadCreated = mapPgCreateCardVariantsResult({
+      card: makeRow('c1', 'basic'),
+      createdCards: [null, 'bad', 123, []],
+      skippedTypes: [],
+    });
+    expect(onlyBadCreated.createdCards.map((c) => c.id)).toEqual(['c1']);
+
+    const mixedCreated = mapPgCreateCardVariantsResult({
+      card: makeRow('c1', 'basic'),
+      createdCards: [null, makeRow('c3', 'typed'), 'bad'],
+      skippedTypes: ['reverse'],
+    });
+    expect(mixedCreated.createdCards.map((c) => c.id)).toEqual(['c3']);
+    expect(mixedCreated.skippedTypes).toEqual(['reverse']);
+
+    // (4) Rejects null / missing card with RepositoryError(500)
+    for (const bad of [null, undefined, [], {}, { card: null }, { card: 'oops' }]) {
+      let caught: unknown;
+      try {
+        mapPgCreateCardVariantsResult(bad);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(RepositoryError);
+      expect((caught as RepositoryError).status).toBe(500);
+    }
   });
 });

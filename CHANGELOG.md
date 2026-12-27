@@ -30,6 +30,7 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
   - **Lọc nâng cao trong Kho thẻ**: thêm bộ lọc **Loại thẻ** và **Trạng thái ẩn** ngay trên thanh công cụ, kết hợp cùng bộ thẻ, trạng thái học, nhãn, thẻ khó nhớ và tìm kiếm.
   - **Thao tác hàng loạt an toàn**: chọn nhiều thẻ (tối đa `500` thẻ/lượt) để đổi loại thẻ, chuyển bộ thẻ, tạm ẩn, hiện lại, đặt lại tiến độ SRS hoặc xóa trong cùng một thao tác; yêu cầu hộp xác nhận trước khi đặt lại SRS hoặc xóa.
   - **Tự động phát âm & tốc độ đọc**: bổ sung tùy chọn **Tự động phát âm** và **Tốc độ đọc** (`0.8×`, `1.0×`, `1.2×`) trong **Cài đặt**; tự đọc mặt trước ở chế độ *Theo thẻ*, chỉ đọc sau khi lật/chấm ở *Đảo chiều* và *Gõ từ* để tránh lộ đáp án, và tự ngắt âm khi chuyển lượt. *(Lưu ý triển khai: áp dụng migration Supabase `20261227000000_add_speech_and_bulk_rpc.sql` trước khi phát hành mã 2B.)*
+- **Tự động tạo 2 loại thẻ còn lại chưa có (`2026-12-27`)** ([chi tiết](./changes/2026-12-27-tu-dong-tao-2-loai-the-con-lai.md)): khi tạo thẻ mới, tùy chọn **Tự động tạo 2 loại thẻ còn lại chưa có** (mặc định bật, mô tả tự cập nhật theo loại thẻ đang chọn) tự bổ sung nguyên tử các loại thẻ còn thiếu trong cùng bộ thẻ mà không tạo trùng loại đã có (kể cả thẻ đang tạm ẩn), kèm thông báo số thẻ được thêm hoặc bỏ qua; không ảnh hưởng khi sửa thẻ, nhập Excel hay thao tác hàng loạt. *(Lưu ý triển khai Supabase: áp dụng migration `supabase/migrations/20261227010000_add_create_card_variants_rpc.sql` trước khi triển khai mã nguồn mới.)*
 
 ### Changed (Cải tiến & Quy trình)
 
@@ -60,6 +61,7 @@ Tổng hợp các thay đổi sau mốc `v1.0.0` (`1c9c92b`) theo đúng lịch 
 ### Removed (Loại bỏ)
 
 - Gỡ 3 trường thẻ `formula`, `example`, `notes` (cùng khối xem trước `FormulaBlock`) và chế độ học điền khuyết **Cloze**; màn học tập trung vào 3 chế độ `Theo thẻ`, `Đảo chiều`, `Gõ từ` ([chi tiết](./changes/2026-12-25-xoa-formula-example-notes-cloze.md)).
+- Gỡ trường **Định nghĩa tiếng Anh** (`definitionEn`) cùng bộ hiển thị công thức **KaTeX** và chuẩn hóa 2 file Excel mẫu về **8 cột**; bản sao lưu JSON v1 và file Excel cũ có cột định nghĩa tiếng Anh vẫn được nhập/khôi phục an toàn (không ghi đè *Nghĩa tiếng Việt*). *(Lưu ý triển khai Supabase: chờ bản mới đạt `READY` trước khi chạy migration `20261227020000_drop_definition_en.sql`.)* ([chi tiết](./changes/2026-12-27-xoa-definition-en-va-katex.md)).
 
 ### Fixed (Sửa lỗi)
 

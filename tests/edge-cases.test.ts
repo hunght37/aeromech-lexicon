@@ -14,11 +14,6 @@ import {
   sanitizeSpreadsheetCell,
 } from '@/core/excel';
 import {
-  MAX_MATH_EXPR_LENGTH,
-  hasForbiddenLatexMacro,
-  tokenizeMathText,
-} from '@/core/math';
-import {
   MAX_INTERVAL_DAYS,
   addLocalDaysStartMs,
   applyReview,
@@ -72,7 +67,6 @@ function makeCard(overrides: Partial<Card> & { id: string }): Card {
     ipa: '',
     pos: 'n.',
     meaningVi: 'nghĩa kỹ thuật',
-    definitionEn: '',
     collocations: '',
     synonyms: '',
     antonyms: '',
@@ -122,78 +116,6 @@ function makeXlsxBytes(
   const out = XLSX.write(wb, { type: 'array', bookType }) as ArrayBuffer | Uint8Array;
   return out instanceof Uint8Array ? out : new Uint8Array(out);
 }
-
-describe('edge cases: math.ts', () => {
-  it('MTH-E01: handles adjacent inline math $a$$b$ and display math', () => {
-    expect(tokenizeMathText('$a$$b$')).toEqual([
-      { type: 'inline-math', content: 'a' },
-      { type: 'inline-math', content: 'b' },
-    ]);
-    expect(tokenizeMathText('$$a$$$$b$$')).toEqual([
-      { type: 'display-math', content: 'a' },
-      { type: 'display-math', content: 'b' },
-    ]);
-  });
-
-  it('MTH-E02: handles escaped \\$ and preserves Vietnamese text and Greek letters', () => {
-    expect(tokenizeMathText('Giá \\$120 với hiệu suất $\\eta = 0.85$ rất tốt.')).toEqual([
-      { type: 'text', content: 'Giá $120 với hiệu suất ' },
-      { type: 'inline-math', content: '\\eta = 0.85' },
-      { type: 'text', content: ' rất tốt.' },
-    ]);
-  });
-
-  it('MTH-E03 [BUG T-03]: handles escaped backslash \\\\ before inline math $x$', () => {
-    // In LaTeX/prose, "\\\\" escapes the backslash itself, so "$x$" immediately after must still open inline math.
-    const tokens = tokenizeMathText('\\\\$x$');
-    expect(tokens).toHaveLength(2);
-    expect(tokens[0]?.type).toBe('text');
-    expect(tokens[1]).toEqual({ type: 'inline-math', content: 'x' });
-  });
-
-  it('MTH-E04: supports multi-line display $$...$$ and rejects unclosed delimiters', () => {
-    const multi = tokenizeMathText('Eq:\n$$\nF = m a\n\\quad p = m v\n$$\nDone.');
-    expect(multi).toEqual([
-      { type: 'text', content: 'Eq:\n' },
-      { type: 'display-math', content: 'F = m a\n\\quad p = m v' },
-      { type: 'text', content: '\nDone.' },
-    ]);
-
-    expect(tokenizeMathText('Unclosed $x + y')).toEqual([
-      { type: 'text', content: 'Unclosed $x + y' },
-    ]);
-    expect(tokenizeMathText('Mixed $$a + b$')).toEqual([
-      { type: 'text', content: 'Mixed $$a + b$' },
-    ]);
-    expect(tokenizeMathText('Trailing $')).toEqual([{ type: 'text', content: 'Trailing $' }]);
-    expect(tokenizeMathText('Trailing $$')).toEqual([{ type: 'text', content: 'Trailing $$' }]);
-  });
-
-  it('MTH-E05: keeps currency prose untouched alongside real inline math', () => {
-    expect(tokenizeMathText('Cost is $100 and $200, while drag is $D = \\frac{1}{2}\\rho v^2 S C_D$.')).toEqual([
-      { type: 'text', content: 'Cost is $100 and $200, while drag is ' },
-      { type: 'inline-math', content: 'D = \\frac{1}{2}\\rho v^2 S C_D' },
-      { type: 'text', content: '.' },
-    ]);
-    expect(tokenizeMathText('Price range $5.50 to $9.99')).toEqual([
-      { type: 'text', content: 'Price range $5.50 to $9.99' },
-    ]);
-  });
-
-  it('MTH-E06: keeps > 500 char LaTeX unrendered and leaves dangerous LaTeX commands inert', () => {
-    const longLatex = 'a'.repeat(MAX_MATH_EXPR_LENGTH + 5);
-    expect(tokenizeMathText(`$${longLatex}$`)).toEqual([
-      { type: 'text', content: `$${longLatex}$` },
-    ]);
-
-    const dangerous = tokenizeMathText('$\\href{javascript:alert(1)}{x}$ $\\url{javascript:alert(1)}$');
-    expect(dangerous).toEqual([
-      { type: 'inline-math', content: '\\href{javascript:alert(1)}{x}' },
-      { type: 'text', content: ' ' },
-      { type: 'inline-math', content: '\\url{javascript:alert(1)}' },
-    ]);
-  });
-});
 
 describe('edge cases: srs.ts', () => {
   it('SRS-E01: enforces all learning & relearning step transitions including final-step Hard', () => {
@@ -459,7 +381,7 @@ describe('edge cases: excel.ts', () => {
     const rows = XLSX.utils.sheet_to_json<string[]>(ws, { header: 1, defval: '', raw: false });
     expect(rows[1]?.[0]).toBe("'\t=CMD|\"/C calc\"!A0");
     expect(rows[1]?.[3]).toBe("'\r+1+1");
-    expect(rows[1]?.[8]).toBe("'=HYPERLINK(\"http://evil.example\")");
+    expect(rows[1]?.[7]).toBe("'=HYPERLINK(\"http://evil.example\")");
   });
 
   it('XLS-E04: preserves blank incoming fields on update and handles duplicate-in-file for all 3 strategies', () => {
@@ -468,17 +390,17 @@ describe('edge cases: excel.ts', () => {
       id: 'ex-1',
       term: 'drag polar',
       meaningVi: 'đường cực cũ',
-      definitionEn: 'Drag polar relation $C_D = C_{D,0} + k C_L^2$.',
+      collocations: 'zero-lift drag; Oswald factor',
       tags: ['ME3041'],
       srs: { ...createInitialSrsState(now), state: 'review', intervalDays: 18, easeFactor: 2.7, reps: 5 },
     });
 
     const rows = [
       ['drag polar', 'đường cực lực cản mới', '', ''],
-      ['flutter', 'rung động đàn hồi khí động', 'Critical speed $V_f$.', 'Aero'],
+      ['flutter', 'rung động đàn hồi khí động', 'critical flutter speed', 'Aero'],
       ['flutter', 'rung động khí động (bản cập nhật)', '', ''],
     ];
-    const mapping = ['term', 'meaningVi', 'definitionEn', 'tags'] as const;
+    const mapping = ['term', 'meaningVi', 'collocations', 'tags'] as const;
     let seq = 0;
 
     const updatePlan = planImportCommit({
@@ -491,12 +413,12 @@ describe('edge cases: excel.ts', () => {
       idFactory: () => `id-${++seq}`,
     });
     expect(updatePlan.toUpdate).toHaveLength(1);
-    expect(updatePlan.toUpdate[0]?.definitionEn).toBe('Drag polar relation $C_D = C_{D,0} + k C_L^2$.');
+    expect(updatePlan.toUpdate[0]?.collocations).toBe('zero-lift drag; Oswald factor');
     expect(updatePlan.toUpdate[0]?.tags).toEqual(['ME3041']);
     expect(updatePlan.toUpdate[0]?.srs.intervalDays).toBe(18);
     expect(updatePlan.toInsert).toHaveLength(1);
     expect(updatePlan.toInsert[0]?.meaningVi).toBe('rung động khí động (bản cập nhật)');
-    expect(updatePlan.toInsert[0]?.definitionEn).toBe('Critical speed $V_f$.');
+    expect(updatePlan.toInsert[0]?.collocations).toBe('critical flutter speed');
     expect(updatePlan.toInsert[0]?.tags).toEqual(['Aero']);
 
     const skipPlan = planImportCommit({
@@ -552,7 +474,7 @@ describe('edge cases: excel.ts', () => {
     expect(table.headers).toEqual(['Từ vựng', 'Tu vung (2)', 'Nghĩa']);
   });
 
-  it('XLS-E06: checks cell truncation warning and verifies 9/9 sample workbook columns with safe inline math', () => {
+  it('XLS-E06: checks cell truncation warning and verifies 8/8 sample workbook columns', () => {
     const longText = 'x'.repeat(MAX_CELL_LENGTH + 123);
     const bytes = makeXlsxBytes([
       {
@@ -580,16 +502,7 @@ describe('edge cases: excel.ts', () => {
       const matrix = sample.value.sheets.get(sName) ?? [];
       const table = extractSheetTable(matrix, true);
       const mapping = autoMapColumns(table.rawHeaders);
-      expect(mapping.filter(Boolean)).toHaveLength(9);
-      const defCol = mapping.indexOf('definitionEn');
-      expect(defCol).toBeGreaterThanOrEqual(0);
-      for (const row of table.rows) {
-        for (const token of tokenizeMathText(row[defCol] ?? '')) {
-          if (token.type !== 'text') {
-            expect(hasForbiddenLatexMacro(token.content)).toBe(false);
-          }
-        }
-      }
+      expect(mapping.filter(Boolean)).toHaveLength(8);
       const preview = buildImportPreview(table.rows, mapping, [], true);
       total += preview.counts.valid;
     }
@@ -679,13 +592,15 @@ describe('edge cases: repository.ts (SQLite persistence & migration)', () => {
     repo.close();
   });
 
-  it('REP-E04: supports definitionEn search, case-insensitive tag filter, leech filter, and rollback on missing sheet/deck', () => {
+  it('REP-E04: supports term/collocations/pos search, case-insensitive tag filter, leech filter, and rollback on missing sheet/deck', () => {
     const now = new Date(2026, 5, 10, 10, 0, 0, 0).getTime();
     const repo = createLexiconRepository(':memory:', now);
     const deck = repo.listDecks(now)[0]!;
 
-    const defHits = repo.listCards({ search: 'freestream velocity $v$' });
-    expect(defHits.some((c) => c.term === 'lift force')).toBe(true);
+    const collocHits = repo.listCards({ search: 'wing loading' });
+    expect(collocHits.some((c) => c.term === 'lift force')).toBe(true);
+    const posHits = repo.listCards({ search: 'phenomenon' });
+    expect(posHits.length).toBeGreaterThan(0);
 
     const tagHits = repo.listCards({ tag: 'me3041' });
     expect(tagHits.length).toBeGreaterThan(0);
@@ -813,12 +728,13 @@ describe('edge cases: repository.ts (SQLite persistence & migration)', () => {
           deckId: 'legacy-d1',
           term: 'lift force',
           meaningVi: 'lực nâng',
-          definitionEn: 'Lift force $L = \\frac{1}{2}\\rho v^2 S C_L$.',
+          collocations: 'lift coefficient; wing loading',
         },
         2000,
       );
-      expect(created.definitionEn).toBe('Lift force $L = \\frac{1}{2}\\rho v^2 S C_L$.');
+      expect(created.collocations).toBe('lift coefficient; wing loading');
       const legacyCard = repo.getCard('legacy-c1')!;
+      expect('definitionEn' in legacyCard).toBe(false);
       expect('formula' in legacyCard).toBe(false);
       expect('example' in legacyCard).toBe(false);
       expect('notes' in legacyCard).toBe(false);
@@ -832,6 +748,7 @@ describe('edge cases: repository.ts (SQLite persistence & migration)', () => {
       const colNames = (checkDb.prepare('PRAGMA table_info(cards)').all() as Array<{ name: string }>).map(
         (c) => c.name,
       );
+      expect(colNames).not.toContain('definition_en');
       expect(colNames).not.toContain('formula');
       expect(colNames).not.toContain('example');
       expect(colNames).not.toContain('notes');

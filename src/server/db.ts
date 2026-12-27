@@ -27,7 +27,6 @@ CREATE TABLE IF NOT EXISTS cards (
   ipa TEXT NOT NULL DEFAULT '',
   pos TEXT NOT NULL DEFAULT '',
   meaning_vi TEXT NOT NULL,
-  definition_en TEXT NOT NULL DEFAULT '',
   collocations TEXT NOT NULL DEFAULT '',
   synonyms TEXT NOT NULL DEFAULT '',
   antonyms TEXT NOT NULL DEFAULT '',
@@ -110,7 +109,7 @@ export function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
-const LEGACY_DROPPED_CARD_COLUMNS = ['formula', 'example', 'notes'] as const;
+const LEGACY_DROPPED_CARD_COLUMNS = ['formula', 'example', 'notes', 'definition_en'] as const;
 
 function migrateLegacySchema(db: DatabaseSync): void {
   const cols = db.prepare('PRAGMA table_info(cards)').all() as Array<{ name?: unknown }>;
@@ -210,11 +209,11 @@ export function openLexiconDatabase(dbPath: string = getDefaultDbPath(), seedNow
 
         const insertCard = db.prepare(`
           INSERT INTO cards (
-            id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi, definition_en,
+            id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi,
             collocations, synonyms, antonyms,
             tags_json, suspended, state, ease_factor, interval_days, reps,
             lapses, step_index, due_at, last_reviewed_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         for (const card of seed.cards) {
           insertCard.run(
@@ -226,7 +225,6 @@ export function openLexiconDatabase(dbPath: string = getDefaultDbPath(), seedNow
             card.ipa,
             card.pos,
             card.meaningVi,
-            card.definitionEn,
             card.collocations,
             card.synonyms,
             card.antonyms,

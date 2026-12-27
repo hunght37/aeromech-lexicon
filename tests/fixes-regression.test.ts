@@ -15,7 +15,6 @@ import {
   parseSpreadsheetBytes,
   sanitizeSpreadsheetCell,
 } from '@/core/excel';
-import { hasForbiddenLatexMacro, tokenizeMathText } from '@/core/math';
 import { createSeedState } from '@/core/seed';
 import { createInitialSrsState } from '@/core/srs';
 import { SCHEMA_VERSION } from '@/core/types';
@@ -121,29 +120,6 @@ describe('regression tests: security & review fixes', () => {
     expect(res.status).toBe(400);
   });
 
-  it('S-05: blocks KaTeX macro-definition bombs while allowing all seed definitionEn math', () => {
-    const bomb = '\\def\\a{\\begin{matrix}1&2&3\\\\4&5&6\\end{matrix}}\\a\\a';
-    expect(hasForbiddenLatexMacro(bomb)).toBe(true);
-    expect(hasForbiddenLatexMacro('\\newcommand{\\x}{1}\\x')).toBe(true);
-    expect(hasForbiddenLatexMacro('\\gdef\\x{1}\\x')).toBe(true);
-    expect(hasForbiddenLatexMacro('\\let\\x=\\y')).toBe(true);
-    // Legitimate LaTeX words starting with similar letters (e.g. \delta, \det) must pass
-    expect(hasForbiddenLatexMacro('\\det(A) + \\delta Q')).toBe(false);
-
-    const seed = createSeedState(1_700_000_000_000);
-    for (const card of seed.cards) {
-      const tokens = tokenizeMathText(card.definitionEn);
-      for (const token of tokens) {
-        if (token.type !== 'text') {
-          expect(
-            hasForbiddenLatexMacro(token.content),
-            `seed definitionEn math blocked: ${token.content}`,
-          ).toBe(false);
-        }
-      }
-    }
-  });
-
   it('S-08: neutralizes leading newlines, zero-width chars, NUL, and fullwidth formula triggers', () => {
     const triggers = [
       '\n=1+1',
@@ -196,23 +172,34 @@ describe('regression tests: security & review fixes', () => {
     expect(httpsCookie.toLowerCase()).toContain('secure');
   });
 
-  it('R1-06 + R1-13: maps English meaning/definition headers to definitionEn', () => {
+  it('R1-06 + R1-13: maps legacy definition and English meaning headers to null without colliding with meaningVi', () => {
     expect(autoMapColumns(['Term', 'Meaning (EN)', 'Meaning (VI)'])).toEqual([
       'term',
-      'definitionEn',
+      null,
       'meaningVi',
     ]);
     expect(autoMapColumns(['Term', 'Definition (EN)', 'Vietnamese'])).toEqual([
       'term',
-      'definitionEn',
+      null,
       'meaningVi',
     ]);
-    expect(autoMapColumns(['Term', 'English Meaning', 'Nghĩa', 'Math'])).toEqual([
+    expect(autoMapColumns(['Term', 'English Meaning', 'EN Meaning', 'Nghĩa', 'Math'])).toEqual([
       'term',
-      'definitionEn',
+      null,
+      null,
       'meaningVi',
       null,
     ]);
+    expect(
+      autoMapColumns([
+        'Term',
+        'Định nghĩa tiếng Anh',
+        'Định nghĩa',
+        'Nghĩa tiếng Anh',
+        'Nghĩa tiếng Việt',
+      ]),
+    ).toEqual(['term', null, null, null, 'meaningVi']);
+    expect(autoMapColumns(['Term', 'Meaning'])).toEqual(['term', 'meaningVi']);
   });
 
   it('R1-09 + R1-13: invalidates Undo after resetCardProgress, blocks stale logId undo, and searches ipa/pos', () => {
@@ -355,7 +342,7 @@ describe('regression tests: security & review fixes', () => {
     expect(repo.getLatestUndo(deck.id)?.logId).toBe(rev1.log.id);
   });
 
-  it('R2-08 + S-05: ignores spoofed X-Forwarded-Proto without TRUST_PROXY and blocks extra LaTeX macro primitives', async () => {
+  it('R2-08: ignores spoofed X-Forwarded-Proto without TRUST_PROXY', async () => {
     setupTempRepo(1_700_000_000_000);
     const prevTrust = process.env.TRUST_PROXY;
     delete process.env.TRUST_PROXY;
@@ -378,10 +365,5 @@ describe('regression tests: security & review fixes', () => {
         process.env.TRUST_PROXY = prevTrust;
       }
     }
-
-    expect(hasForbiddenLatexMacro('\\csname foo\\endcsname')).toBe(true);
-    expect(hasForbiddenLatexMacro('\\verb|x|')).toBe(true);
-    expect(hasForbiddenLatexMacro('\\newenvironment{e}{}{}')).toBe(true);
-    expect(hasForbiddenLatexMacro('\\renewenvironment{e}{}{}')).toBe(true);
   });
 });

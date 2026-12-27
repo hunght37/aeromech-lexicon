@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import type { CardFilters, CardState, CardType } from '@/core/types';
+import type { CardFilters, CardState, CardType, CreateCardResult } from '@/core/types';
 import { MAX_JSON_BODY_BYTES } from '@/core/types';
 import { VALID_CARD_TYPES, validateCardCreate, validateId } from '@/core/validation';
 import { apiError, assertSameOrigin, readJsonBody, toErrorResponse } from '@/server/http';
@@ -84,8 +84,16 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   try {
     const repo = await getActiveRepository();
-    const card = await repo.createCard(validated.value, Date.now());
-    return NextResponse.json({ card }, { status: 201 });
+    const { autoCreateMissingTypes, ...cardInput } = validated.value;
+    const now = Date.now();
+    let result: CreateCardResult;
+    if (autoCreateMissingTypes === true) {
+      result = await repo.createCardWithVariants(cardInput, now);
+    } else {
+      const card = await repo.createCard(cardInput, now);
+      result = { card, createdCards: [card], skippedTypes: [] };
+    }
+    return NextResponse.json(result, { status: 201 });
   } catch (err) {
     return toErrorResponse(err, 'Không thể tạo thẻ từ vựng mới.');
   }

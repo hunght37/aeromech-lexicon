@@ -1,11 +1,11 @@
 ---
-description: "Quy tắc dự án fullstack Next.js, nghiệp vụ từ vựng Cơ khí – Hàng không, KaTeX, SRS, nhập/xuất Excel, lưu trữ SQLite, bảo mật, UI/UX và quy trình 7 subagent cho TechLex."
+description: "Quy tắc dự án fullstack Next.js, nghiệp vụ từ vựng Cơ khí – Hàng không, SRS, nhập/xuất Excel, lưu trữ SQLite, bảo mật, UI/UX và quy trình 7 subagent cho TechLex."
 ---
 
 # AGENTS.md — Quy tắc dự án TechLex
 
 Thư mục gốc (Workspace root): `AeroMech Lexicon` (tên thư mục hiện tại trên ổ đĩa).
-Định danh ứng dụng: **TechLex** (ứng dụng web flashcard ôn tập ngắt quãng kiểu Anki, chạy **Fullstack Next.js App Router** dành cho người học tiếng Anh chuyên ngành Cơ khí & Hàng không – Vũ trụ, hỗ trợ hiển thị công thức toán/lý bằng KaTeX, nhập/xuất từ vựng `.xlsx`/`.xls`/`.csv` phía server và lưu trữ SQLite cục bộ).
+Định danh ứng dụng: **TechLex** (ứng dụng web flashcard ôn tập ngắt quãng kiểu Anki, chạy **Fullstack Next.js App Router** dành cho người học tiếng Anh chuyên ngành Cơ khí & Hàng không – Vũ trụ, hỗ trợ nhập/xuất từ vựng `.xlsx`/`.xls`/`.csv` phía server và lưu trữ SQLite cục bộ).
 
 Cả 7 subagent (`planner`, `coder`, `tester`, `reviewer-1`, `reviewer-2`, `security-auditor`, `changelog-writer`) BẮT BUỘC đọc và tuân thủ nghiêm ngặt các quy tắc dưới đây.
 
@@ -13,7 +13,7 @@ Cả 7 subagent (`planner`, `coder`, `tester`, `reviewer-1`, `reviewer-2`, `secu
 
 ## 1. Ràng buộc Kiến trúc & Tech Stack
 
-- **Stack**: **Next.js 16 (`16.5.3`, App Router)** + React 19 (`19.3.1`) + TypeScript (`strict: true`) + **Tailwind CSS v4 (`@tailwindcss/postcss`)** + **shadcn/ui (Radix UI + `class-variance-authority` + `clsx` + `tailwind-merge`)** + **Framer Motion** + **KaTeX** (hiển thị công thức toán/vật lý) + **SheetJS (`xlsx` cài từ tarball chính thức tại `cdn.sheetjs.com`, KHÔNG dùng bản cũ `0.18.5` trên npm)** + `lucide-react` + **SQLite qua module có sẵn `node:sqlite` trên Node 22.13+** (`DatabaseSync`, không cần Docker, không cần biên dịch native hay DB ngoài) + Vitest.
+- **Stack**: **Next.js 16 (`16.5.3`, App Router)** + React 19 (`19.3.1`) + TypeScript (`strict: true`) + **Tailwind CSS v4 (`@tailwindcss/postcss`)** + **shadcn/ui (Radix UI + `class-variance-authority` + `clsx` + `tailwind-merge`)** + **Framer Motion** + **SheetJS (`xlsx` cài từ tarball chính thức tại `cdn.sheetjs.com`, KHÔNG dùng bản cũ `0.18.5` trên npm)** + `lucide-react` + **SQLite qua module có sẵn `node:sqlite` trên Node 22.13+** (`DatabaseSync`, không cần Docker, không cần biên dịch native hay DB ngoài) + Vitest.
   - Tuân thủ chặt quy ước Next.js 16: `params` / `searchParams` / `cookies()` / `headers()` dạng async, khai báo `serverExternalPackages: ['xlsx', 'node:sqlite']` trong `next.config.ts`, và dùng `proxy.ts` (không dùng `middleware.ts` cũ) nếu cần chặn/xử lý request.
   - **Tailwind CSS v4**: Dùng `@import "tailwindcss";`, `@custom-variant dark (&:where(.dark, .dark *));`, và `@theme inline` trong `src/app/globals.css` cùng `@tailwindcss/postcss` trong `postcss.config.mjs` (không dùng `tailwind.config.js` cũ).
   - **shadcn/ui**: Duy trì `components.json`, `src/lib/utils.ts` (`cn()`), và các component dùng Radix UI trong `src/components/ui/*`. Dùng `Dialog` / `AlertDialog` của shadcn thay cho modal tự viết hoặc `window.confirm`.
@@ -22,7 +22,7 @@ Cả 7 subagent (`planner`, `coder`, `tester`, `reviewer-1`, `reviewer-2`, `secu
 - **Tối giản phụ thuộc**: Không cài thêm state manager nặng, ORM hay thư viện biểu đồ lớn. Dùng Server/Client Components của Next.js + React hooks + module TypeScript thuần (`src/core/`) + lớp repository SQLite gọn nhẹ (`src/server/`) + Tailwind v4 + shadcn/ui + Framer Motion + SVG thuần (cho heatmap lịch sử ôn tập).
 - **Phân tách trách nhiệm (Separation of Concerns)**:
   - `src/app/` — Next.js App Router: `layout.tsx`, `page.tsx` (Server Component nạp dữ liệu ban đầu), `globals.css`, và các REST Route Handlers trong `src/app/api/**`.
-  - `src/core/` — Logic nghiệp vụ thuần bằng TypeScript (types, thuật toán SM-2 SRS, bộ đọc/ánh xạ cột `.xlsx`/`.csv`, xử lý trùng lặp, chống formula injection cho CSV/XLSX, helper chuẩn hóa văn bản/danh sách `text.ts`, chấm điểm gõ từ, tokenizer KaTeX nội tuyến, thống kê, kiểm tra dữ liệu đầu vào runtime, dữ liệu mẫu). **Tuyệt đối không import React, DOM, `next/*` hay `node:sqlite`** trong `src/core/`.
+  - `src/core/` — Logic nghiệp vụ thuần bằng TypeScript (types, thuật toán SM-2 SRS, bộ đọc/ánh xạ cột `.xlsx`/`.csv`, xử lý trùng lặp, chống formula injection cho CSV/XLSX, helper chuẩn hóa văn bản/danh sách `text.ts`, chấm điểm gõ từ, thống kê, kiểm tra dữ liệu đầu vào runtime, dữ liệu mẫu). **Tuyệt đối không import React, DOM, `next/*` hay `node:sqlite`** trong `src/core/`.
   - `src/server/` — Lớp lưu trữ và helper HTTP chỉ chạy trên server (`db.ts`, `repository.ts`, `http.ts`). Giữ `node:sqlite` hoàn toàn ở phía server (`serverExternalPackages` trong `next.config.ts`). Thiết kế `repository.ts` gọn sạch để sau này có thể chuyển từ SQLite sang Postgres/Turso dễ dàng.
   - `src/lib/` — Helper nhỏ cho UI (`utils.ts` xuất hàm `cn()` cho shadcn/ui).
   - `src/components/ui/` — Các primitive Radix-backed của shadcn/ui (`button.tsx`, `card.tsx`, `dialog.tsx`, `alert-dialog.tsx`, `tabs.tsx`, `select.tsx`, `radio-group.tsx`, `switch.tsx`, `badge.tsx`, `input.tsx`, `textarea.tsx`, `label.tsx`, `progress.tsx`, `separator.tsx`, `table.tsx`, ...).
@@ -48,17 +48,16 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 | Phiên âm (IPA) | `ipa` | Phiên âm Anh/Mỹ, hiển thị bằng font hỗ trợ ký tự IPA |
 | Từ loại / Phân loại | `pos` | `n.`, `v.`, `adj.`, `abbr.`, `law`, `phenomenon`, `unit`, ... |
 | Nghĩa tiếng Việt | `meaningVi` | Nghĩa chuyên ngành tiếng Việt ngắn gọn, chính xác (mặt sau) |
-| Định nghĩa tiếng Anh | `definitionEn` | Định nghĩa kỹ thuật chuẩn; hỗ trợ KaTeX nội tuyến `$...$` |
 | Cụm từ đi kèm / Thuật ngữ liên quan | `collocations` | Cụm từ kỹ thuật thường gặp (ngăn cách bằng `;` hoặc `\|`) |
 | Đồng nghĩa / Trái nghĩa | `synonyms`, `antonyms` | Các cặp thuật ngữ đối chiếu (ví dụ: *laminar* và *turbulent*) |
 | Học phần / Thẻ phân loại | `tags` | Ngăn cách bằng dấu phẩy hoặc chấm phẩy (ví dụ: `ME3041`, `TE5830`, `Aerodynamics`, `UAV`) |
 
 - **Bảo toàn dấu tiếng Việt, ký hiệu & Unicode**: Chuẩn hóa so sánh cẩn thận bằng `NFC`, giữ nguyên dấu tiếng Việt khi hiển thị, bảo toàn ký hiệu Hy Lạp/toán học, và hỗ trợ nhập CSV UTF-8 có hoặc không có BOM.
 - **Chế độ học & Active Recall**: Phải hỗ trợ 3 chế độ xem trong màn học (`Theo thẻ`, `Đảo chiều`, `Gõ từ`):
-  1. **Thẻ lật tiêu chuẩn** (`term` → Nghĩa tiếng Việt, định nghĩa tiếng Anh có KaTeX nội tuyến & thông tin liên quan)
-  2. **Thẻ đảo chiều** (Nghĩa tiếng Việt / Định nghĩa tiếng Anh → Nhớ lại `term`)
-  3. **Nhập chính xác từ (Gõ từ)** (Nhìn nghĩa/định nghĩa và gõ lại đúng `term` kèm đối chiếu khác biệt ký tự)
-- **Bộ thẻ mẫu & File Excel mẫu**: Tự động nạp các bộ thẻ từ vựng Cơ khí – Hàng không cốt lõi ở lần chạy đầu tiên, VÀ cung cấp 2 file Excel tải được (chuẩn **9 cột**): `public/mau-tu-vung-co-khi-hang-khong.xlsx` (25 thuật ngữ mẫu) sinh bằng `scripts/generate-sample-xlsx.mjs` và `public/mau-nhap-the-huong-dan.xlsx` (template kèm sheet `Hướng dẫn` 9 cột + sheet `Nhập thẻ tại đây` có 3 dòng ví dụ) sinh bằng `scripts/generate-template-xlsx.mjs`.
+  1. **Thẻ lật tiêu chuẩn** (`term` → Nghĩa tiếng Việt & thông tin liên quan)
+  2. **Thẻ đảo chiều** (Nghĩa tiếng Việt → Nhớ lại `term`)
+  3. **Nhập chính xác từ (Gõ từ)** (Nhìn nghĩa tiếng Việt và gõ lại đúng `term` kèm đối chiếu khác biệt ký tự)
+- **Bộ thẻ mẫu & File Excel mẫu**: Tự động nạp các bộ thẻ từ vựng Cơ khí – Hàng không cốt lõi ở lần chạy đầu tiên, VÀ cung cấp 2 file Excel tải được (chuẩn **8 cột**): `public/mau-tu-vung-co-khi-hang-khong.xlsx` (25 thuật ngữ mẫu) sinh bằng `scripts/generate-sample-xlsx.mjs` và `public/mau-nhap-the-huong-dan.xlsx` (template kèm sheet `Hướng dẫn` 8 cột + sheet `Nhập thẻ tại đây` có 3 dòng ví dụ) sinh bằng `scripts/generate-template-xlsx.mjs`.
 
 ---
 
@@ -137,7 +136,7 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
   - Mọi cặp chữ/nền bình thường PHẢI đạt độ tương phản tối thiểu **≥ 4.5:1 (WCAG AA)** ở cả hai giao diện.
   - Lưu tùy chọn giao diện trong bảng `settings` của DB và đồng bộ sang cookie `lexicon_theme` để Server Component đọc và gắn sẵn `class="dark"` lên thẻ `<html>` ngay lúc SSR (không nhấp nháy trắng FOUC, không dùng inline `<script>`, giữ chặt CSP và không lệch hydration React 19).
 - **Phông chữ**: `'Lora', Georgia, serif` (thuật ngữ), `'Be Vietnam Pro', system-ui, sans-serif` (UI tiếng Việt), `'Inter', 'Noto Sans', system-ui, sans-serif` (ký tự IPA), `'JetBrains Mono', ui-monospace, monospace` (phím tắt/thống kê).
-- **Ngôn ngữ & Icon**: Giao diện điều hướng tiếng Việt tự nhiên; thuật ngữ và định nghĩa bằng tiếng Anh kèm nhãn đánh giá (`Again / Quên`, `Hard / Khó`, `Good / Nhớ`, `Easy / Dễ`). Chỉ dùng `lucide-react` — không dùng emoji làm icon cấu trúc UI; gắn `aria-hidden="true"` cho icon trang trí và `aria-label` cho nút chỉ có icon.
+- **Ngôn ngữ & Icon**: Giao diện điều hướng tiếng Việt tự nhiên; thuật ngữ bằng tiếng Anh kèm nhãn đánh giá (`Again / Quên`, `Hard / Khó`, `Good / Nhớ`, `Easy / Dễ`). Chỉ dùng `lucide-react` — không dùng emoji làm icon cấu trúc UI; gắn `aria-hidden="true"` cho icon trang trí và `aria-label` cho nút chỉ có icon.
 - **Phím tắt khi học**: Chỉ hoạt động trong màn hình học, không kích hoạt khi focus nằm trong `<input>`, `<textarea>`, `<select>`, `[contenteditable]`, hoặc đang nhấn Ctrl/Meta/Alt (trừ Ctrl/Cmd+Z hoàn tác):
   - `Space` / `Enter`: Lật đáp án (bỏ qua nếu focus ở nút/link/màn tổng kết)
   - `1` / `2` / `3` / `4`: Đánh giá (sau khi đã lật đáp án)
@@ -152,7 +151,7 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 
 - Các script bắt buộc trong `package.json`:
   - `dev`, `build`, `start`, `test` (`vitest run`), `typecheck` (`tsc --noEmit`), `generate:sample` (`node scripts/generate-sample-xlsx.mjs`), `generate:template` (`node scripts/generate-template-xlsx.mjs`).
-- Mọi module trong `src/core/` (`srs.ts`, `excel.ts`, `text.ts`, `math.ts`, `validation.ts`, `stats.ts`) VÀ `src/server/repository.ts` (dùng SQLite `:memory:`) PHẢI có test Vitest cho cả luồng chuẩn và các trường hợp biên.
+- Mọi module trong `src/core/` (`srs.ts`, `excel.ts`, `text.ts`, `validation.ts`, `stats.ts`) VÀ `src/server/repository.ts` (dùng SQLite `:memory:`) PHẢI có test Vitest cho cả luồng chuẩn và các trường hợp biên.
 - **Quy trình bắt buộc cho mọi tính năng / thay đổi mã nguồn (Cổng sửa lỗi tuần tự)**: Mọi đợt phát triển tính năng hoặc thay đổi mã nguồn đều BẮT BUỘC đi tuần tự qua đủ các cổng subagent sau và **chỉ được phép chuyển sang cổng kế tiếp sau khi cổng hiện tại đã sửa xong & kiểm chứng lại (`npm run typecheck`, `npm test`, `npm run build` đều exit code `0`)**:
   1. **`planner` trước khi code**: Luôn dùng `planner` viết/cập nhật kế hoạch kỹ thuật trong `docs/PLAN.md` trước khi `coder` bắt đầu sửa mã nguồn.
   2. **`coder` triển khai**: Code đúng kế hoạch đã chốt và đảm bảo `npm run typecheck`, `npm test`, `npm run build` đều trả về exit code `0`.
@@ -170,6 +169,8 @@ Mỗi thẻ từ hỗ trợ đầy đủ các trường học thuật kỹ thu�
 ---
 
 ## 8. Quy trình & Quyền sở hữu của 7 Subagent
+
+- **Bắt buộc truy xuất codebase qua `graphify`**: Khi `graphify-out/graph.json` tồn tại, cả 7 subagent PHẢI tra cứu symbol, dependency, test coverage và kiến trúc qua `graphify` (`def`, `callers`, `callees`, `chain`, `importers`, `tests`, `outline`, `query`, `path`, `explain`, `section`) trước khi tìm kiếm/đọc file thô (chi tiết và ngoại lệ xem [.agents/rules/graphify.md](.agents/rules/graphify.md)). Sau khi sửa mã nguồn, `coder` chạy `graphify update .` (AST-only, không tốn API) để giữ đồ thị đồng bộ; hook `post-commit` cũng tự cập nhật sau mỗi commit.
 
 Thứ tự bắt buộc khi triển khai tính năng/thay đổi mới: **`planner` → `coder` (+ `tester` khi cần kiểm thử sâu) → `reviewer-1` → `[sửa hết mục cần hành động + typecheck/test/build]` → `reviewer-2` độc lập → `[sửa hết mục cần hành động + typecheck/test/build]` → `security-auditor` → `[sửa hết Critical/High & Medium cần hành động + typecheck/test/build]` → `changelog-writer`**.
 

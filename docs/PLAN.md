@@ -1717,3 +1717,543 @@ export interface BulkCardActionResult {
 2. Chạy `npm run typecheck`, `npm test`, `npm run build` — cả 3 exit code `0`.
 3. Xác nhận `git diff` chỉ đổi đúng 1 dòng tại `src/app/layout.tsx:8` và thẻ `<title>` khi render SSR trên `/` và `/login` đều là `TechLex` (không còn `— Cơ khí & Hàng không SRS`), giữ nguyên `meta[name="description"]` và dark mode cookie `lexicon_theme`.
 4. Đi đủ cổng bắt buộc theo `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer`.
+
+
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-27 (Tự động tạo 2 loại thẻ còn lại chưa có)
+
+### 1. Mục tiêu & Phạm vi
+
+- Yêu cầu người dùng: `"thêm chức năng tự động tạo 1 thẻ bình thường hay 1 trong 2 thẻ còn lại thì nó sẽ tự tạo ra 2 thẻ còn lại không có"`.
+- TechLex hiện có 3 loại thẻ (`CardType` trong `src/core/types.ts:2`, nhãn tại `CARD_TYPE_META` dòng `329–337`):
+  - `'basic'` — *Thẻ bình thường*
+  - `'reverse'` — *Thẻ ngược*
+  - `'typed'` — *Nhập chính xác từ*
+- Khi **tạo thẻ mới** thuộc **bất kỳ loại nào** trong 3 loại trên với `autoCreateMissingTypes: true`, hệ thống lưu thẻ người dùng chọn VÀ tự động kiểm tra **trong cùng 1 giao dịch nguyên tử** xem 2 loại thẻ còn lại đã tồn tại trong cùng `deckId` với cùng thuật ngữ chuẩn hóa `normalizeForCompare(term)` (`src/core/text.ts:1-3`: NFC, `trim()`, gộp khoảng trắng liên tiếp, `toLowerCase()`) hay chưa — nếu chưa có thì tự tạo bổ sung.
+- **Giữ nguyên ngữ nghĩa bắt buộc**:
+  - Truy vấn kiểm tra trên **TOÀN BỘ** dòng `(deck_id, norm_term)` **không phân biệt `suspended`** (nếu đã có 1 thẻ `'reverse'` đang tạm ẩn thì KHÔNG tạo trùng).
+  - Các thẻ còn thiếu được tạo theo thứ tự chuẩn `CARD_TYPE_ORDER = ['basic', 'reverse', 'typed']` (bỏ qua `cardType` của thẻ chính), dùng chung nội dung (`deckId`, `term`, `ipa`, `pos`, `meaningVi`, `definitionEn`, `collocations`, `synonyms`, `antonyms`, bản sao mảng `tags`, `suspended`), `id` mới riêng (`card-${randomUUID()}`), `createdAt = updatedAt = now`, và trạng thái SRS khởi tạo mới riêng qua `createInitialSrsState(now)`.
+  - **Không âm thầm bỏ qua thẻ người dùng chủ động gửi**: luôn chèn thẻ chính được yêu cầu.
+
+#### Bảng trường hợp đầy đủ (Cases A–D)
+
+| Trường hợp | Loại thẻ đã có trong `(deck_id, norm_term)` | Thẻ chính gửi lên | Kết quả chèn trong DB | `createdCards` | `skippedTypes` |
+|------------|---------------------------------------------|-------------------|-----------------------|----------------|----------------|
+| **A** | Không có (`[]`) | `basic` / `reverse` / `typed` | **3 thẻ** (chính + 2 loại còn lại) | `[primary, sibling1, sibling2]` | `[]` |
+| **B** | Có 1 loại anh em (VD: `['reverse']`, kể cả `suspended = true`) | `basic` | **2 thẻ** (`basic` + `typed`) | `[basic, typed]` | `['reverse']` |
+| **B'** | Chỉ có chính loại đang gửi (VD: `['basic']`) | `basic` | **3 thẻ** (`basic` mới + `reverse` + `typed`) | `[basic, reverse, typed]` | `[]` |
+| **C** | Có đủ 2 loại anh em (VD: `['reverse', 'typed']`) | `basic` | **1 thẻ** (`basic` mới) | `[basic]` | `['reverse', 'typed']` |
+| **D** | Có đủ cả 3 loại (`['basic', 'reverse', 'typed']`) | `basic` | **1 thẻ** (`basic` mới — không drop thao tác chủ động) | `[basic]` | `['reverse', 'typed']` |
+
+*(Ghi chú: Thứ tự `sibling1, sibling2` luôn theo `CARD_TYPE_ORDER`: chọn `basic` → `['reverse', 'typed']`; chọn `reverse` → `['basic', 'typed']`; chọn `typed` → `['basic', 'reverse']`.)*
+
+---
+
+### 2. Kiến trúc Module Thuần & Hợp đồng Kiểu Dữ liệu (`src/core/`)
+
+- **Tuyệt đối không import React, DOM, `next/*`, hay `node:sqlite`** trong `src/core/`.
+
+#### 2.1 `src/core/types.ts` (bổ sung tối thiểu)
+- Thêm hằng số thứ tự chuẩn (đặt cạnh `CARD_TYPE_META` dòng `329–337`):
+  ```ts
+  export const CARD_TYPE_ORDER = ['basic', 'reverse', 'typed'] as const satisfies readonly CardType[];
+
+  export interface CreateCardResult {
+    card: Card;
+    createdCards: Card[];
+    skippedTypes: CardType[];
+  }
+  ```
+
+#### 2.2 Tạo mới `src/core/card-variants.ts` (module thuần gọn nhẹ)
+- `getSiblingCardTypes(primaryType: CardType): CardType[]`
+  - Trả về 2 loại còn lại trong `CARD_TYPE_ORDER` khác `primaryType`.
+- `planMissingSiblingCardTypes(primaryType: CardType, existingTypes: Iterable<CardType>): { typesToCreate: CardType[]; skippedTypes: CardType[] }`
+  - Dùng `Set<CardType>` (tránh tra cứu prototype không an toàn), chia 2 loại anh em thành `typesToCreate` (chưa có) và `skippedTypes` (đã có).
+- `formatCardCreateToastMessage(term: string, result: CreateCardResult): string`
+  - Helper định dạng thông báo tiếng Việt dùng chung cho `DeckDashboard.tsx` và `CardBrowser.tsx` (lấy nhãn từ `CARD_TYPE_META` qua `Map<CardType, string>`):
+    - `createdCards.length === 1 && skippedTypes.length === 0` → `Đã thêm thẻ "${term}".`
+    - `createdCards.length === 3 && skippedTypes.length === 0` → `Đã thêm thẻ "${term}" và tự tạo thêm ${siblingLabels}.` *(VD: `Thẻ ngược, Nhập chính xác từ`)*
+    - `createdCards.length === 2 && skippedTypes.length === 1` → `Đã thêm thẻ "${term}" (+ ${createdLabel}; bỏ qua ${skippedLabel} đã có).`
+    - `createdCards.length === 1 && skippedTypes.length === 2` → `Đã thêm thẻ "${term}" (đã có sẵn ${skippedLabels} trong bộ thẻ).`
+
+#### 2.3 `src/core/validation.ts` (`validateCardCreate`, dòng `251–308`)
+- Mở rộng kiểu trả về thành:
+  ```ts
+  ValidationResult<CardContentInput & { deckId: string; suspended?: boolean; autoCreateMissingTypes?: boolean }>
+  ```
+- Kiểm tra **strict boolean** cho `autoCreateMissingTypes` khi có mặt và `!== undefined` (khác với `suspended` dòng `287–288` vốn bỏ qua giá trị lạ):
+  ```ts
+  let autoCreateMissingTypes: boolean | undefined;
+  if ('autoCreateMissingTypes' in raw && raw['autoCreateMissingTypes'] !== undefined) {
+    if (typeof raw['autoCreateMissingTypes'] !== 'boolean') {
+      return {
+        ok: false,
+        error: 'Tùy chọn tự động tạo 2 loại thẻ còn lại phải là giá trị đúng/sai.',
+      };
+    }
+    autoCreateMissingTypes = raw['autoCreateMissingTypes'];
+  }
+  ```
+- Khi bị lược bỏ (`undefined`), KHÔNG chèn key `autoCreateMissingTypes` vào object trả về (giữ nguyên tương thích với các test/caller cũ); route handler coi `undefined` là `false`.
+
+---
+
+### 3. Hợp đồng API (`src/app/api/cards/route.ts`)
+
+- **`POST /api/cards`** (`export const runtime = 'nodejs'`, `dynamic = 'force-dynamic'`):
+  - **Thứ tự guard giữ nguyên**: `assertSameOrigin(request)` (`403`) → `readJsonBody(request, MAX_JSON_BODY_BYTES)` (`413`/`400`) → `validateCardCreate(body.value)` (`400`) → repository → `toErrorResponse` (`401`/`404`/`400`/`500`).
+  - **Request JSON**: `CardContentInput & { deckId: string; suspended?: boolean; autoCreateMissingTypes?: boolean }` (không truyền hoặc `false` → chỉ tạo 1 thẻ như cũ).
+  - **Luồng thực thi**:
+    ```ts
+    const { autoCreateMissingTypes, ...cardInput } = validated.value;
+    const result =
+      autoCreateMissingTypes === true
+        ? await repo.createCardWithVariants(cardInput, Date.now())
+        : (() => ...); // await repo.createCard(cardInput, Date.now()) → { card, createdCards: [card], skippedTypes: [] }
+    return NextResponse.json(result, { status: 201 });
+    ```
+  - **Response `201`**:
+    ```json
+    {
+      "card": { "...primary Card..." },
+      "createdCards": ["...primary Card...", "...created sibling Cards..."],
+      "skippedTypes": ["...existing sibling CardTypes skipped..."]
+    }
+    ```
+  - **Tương thích ngược**: giữ nguyên top-level `{ card }`. Đã kiểm tra toàn bộ `tests/` (`tests/api-integration.test.ts:212`, `642–644`): không có test nào dùng `toStrictEqual`/`toEqual` lên toàn bộ response body của `POST /api/cards`.
+  - Khi `autoCreateMissingTypes` không phải boolean (VD: `'true'`, `1`, `null`): trả **`400`**.
+  - Khi `deckId` không tồn tại (hoặc không thuộc user trên Supabase): trả **`404` `'Không tìm thấy bộ thẻ đích.'`**.
+- **`PATCH /api/cards/[id]`**: **không thay đổi** — chỉnh sửa thẻ KHÔNG tự tạo thẻ anh em.
+
+---
+
+### 4. Dual-Mode DB Atomicity (SQLite + Supabase Postgres)
+
+#### 4.1 Giữ nguyên `createCard`, bổ sung `createCardWithVariants`
+- **`src/server/repo-types.ts`** (`AsyncLexiconRepository`), **`src/server/repo.ts`** (`wrapSyncRepository`), **`src/server/repository.ts`** (`LexiconRepository`):
+  - **Giữ nguyên 100%** chữ ký & hành vi của `createCard(input, now?)` để mọi test hiện có (`tests/repository.test.ts`, `tests/edge-cases.test.ts`) và luồng tạo 1 thẻ không bị ảnh hưởng (và không phát sinh thêm RPC trên Supabase khi tắt toggle).
+  - Thêm phương thức mới:
+    ```ts
+    createCardWithVariants(
+      input: CardContentInput & { deckId: string; suspended?: boolean },
+      now?: number,
+    ): Promise<CreateCardResult>; // sync CreateCardResult trên LexiconRepository
+    ```
+
+#### 4.2 SQLite (`src/server/repository.ts`, `src/server/db.ts`)
+- Không cần thay đổi schema hay migration SQLite. Index **`idx_cards_deck_norm ON cards(deck_id, norm_term)`** đã tồn tại (`src/server/db.ts:50`).
+- Triển khai `createCardWithVariants(input, now = Date.now())` trong `runInTransaction(db, ...)` (`BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`):
+  1. Kiểm tra `getDeck(input.deckId)`; thiếu → `throw new RepositoryError(404, 'Không tìm thấy bộ thẻ đích.')`.
+  2. Tính `primaryType = input.cardType ?? 'basic'` và `normTerm = normalizeForCompare(input.term)`.
+  3. Prepared statement tham số hóa (`?`), **không lọc `suspended`**:
+     ```sql
+     SELECT DISTINCT card_type FROM cards WHERE deck_id = ? AND norm_term = ?
+     ```
+  4. Lọc an toàn qua `VALID_CARD_TYPES` vào `Set<CardType>` và gọi `planMissingSiblingCardTypes(primaryType, existingTypes)`.
+  5. Chèn `primaryCard` rồi lần lượt từng `siblingType` trong `typesToCreate` qua `writeCardInsert(...)`; mỗi thẻ dùng `id: \`card-\${randomUUID()}\``, `tags: [...(input.tags ?? [])]` (bản sao độc lập tránh chia sẻ tham chiếu mảng), và `createInitialSrsState(now)`.
+  6. Trả `{ card: primaryCard, createdCards, skippedTypes }`.
+
+#### 4.3 Supabase Postgres (`supabase/migrations/20261227010000_add_create_card_variants_rpc.sql`)
+- Migration **additive zero-downtime** (chỉ tạo mới 1 RPC, không sửa bảng/cột/RLS cũ). Index **`idx_cards_user_norm_term on public.cards (user_id, deck_id, norm_term)`** đã tồn tại (`supabase/migrations/20261224000000_init_aeromech_schema.sql:82`).
+- **Hàm RPC**:
+  ```sql
+  create or replace function public.create_card_with_variants_tx(
+    p_primary_card jsonb,
+    p_sibling_cards jsonb default '[]'::jsonb
+  )
+  returns jsonb
+  language plpgsql
+  security invoker
+  set search_path = ''
+  ```
+- **Chi tiết an toàn & đồng thời (Concurrency)**:
+  1. `v_uid := (select auth.uid());` — nếu `null` → `raise exception 'Authentication required' using errcode = '42501';`.
+  2. Kiểm tra đầu vào strict (`22P02` nếu sai):
+     - `p_primary_card` là JSON object; `id`, `deckId` khác rỗng và `<= 120` ký tự; `cardType in ('basic', 'reverse', 'typed')`; `term`, `meaningVi`, `normTerm` khác rỗng và `<= 2000` ký tự; `tags` nếu khác `null` phải có `pg_catalog.jsonb_typeof = 'array'`.
+     - `p_sibling_cards` là JSON array có `length <= 2`; mỗi phần tử là object `{ id, cardType }` có `id` khác rỗng (`<= 120`), không trùng `primary.id` hay trùng nhau; `cardType in ('basic', 'reverse', 'typed')`, khác `v_primary_type`, không trùng nhau.
+  3. Kiểm tra bộ thẻ đích tồn tại và thuộc `v_uid`:
+     ```sql
+     if not exists (
+       select 1 from public.decks where id = v_deck_id and user_id = v_uid
+     ) then
+       raise exception 'Target deck not found' using errcode = 'P0002';
+     end if;
+     ```
+     *(Khớp chính xác `mapSupabaseError` tại `src/server/supabase-mappers.ts:364-366` → HTTP `404` `'Không tìm thấy bộ thẻ đích.'`.)*
+  4. **Khóa tư vấn theo giao dịch (chống race condition khi 2 request song song cùng tạo thẻ anh em)**:
+     ```sql
+     perform pg_catalog.pg_advisory_xact_lock(
+       pg_catalog.hashtextextended(
+         v_uid::text || pg_catalog.chr(31) || v_deck_id || pg_catalog.chr(31) || v_norm_term,
+         0
+       )
+     );
+     ```
+     *(Mọi hàm đều schema-qualified `pg_catalog.*` tương thích `set search_path = ''`; dấu tách `pg_catalog.chr(31)` tránh đụng độ giữa `deck_id` và `norm_term`; khóa tự nhả khi `COMMIT`/`ROLLBACK`.)*
+  5. Truy vấn toàn bộ loại thẻ hiện có (không phân biệt `suspended`):
+     ```sql
+     select coalesce(pg_catalog.array_agg(distinct card_type), array[]::text[])
+     into v_existing_types
+     from public.cards
+     where user_id = v_uid and deck_id = v_deck_id and norm_term = v_norm_term;
+     ```
+  6. Chèn `primary` card dùng **đúng 25 cột hiện hành** của `public.cards` (TUYỆT ĐỐI không tham chiếu 3 cột đã xóa `formula`, `example`, `notes`), `returning pg_catalog.to_jsonb(public.cards.*) into v_primary_row`.
+  7. Duyệt `p_sibling_cards` theo thứ tự nhận vào (`CARD_TYPE_ORDER`):
+     - Nếu `v_sib_type = any(v_existing_types)` → nối vào `v_skipped_types`, KHÔNG chèn.
+     - Ngược lại → chèn thẻ anh em lấy `id = v_sib_id`, `card_type = v_sib_type`, **sao chép toàn bộ nội dung, `deck_id`, `norm_term`, `suspended`, `created_at`, `updated_at` trực tiếp từ `p_primary_card` đã kiểm tra** (đảm bảo không bao giờ lệch nội dung ngay cả khi gọi trực tiếp RPC qua PostgREST) kèm trạng thái SRS mới (`'new'`, `2.5`, `0`, `0`, `0`, `0`, `v_due_at`, `null`), nối row vào `v_created_rows`.
+  8. Trả `pg_catalog.jsonb_build_object('card', v_primary_row, 'createdCards', v_created_rows, 'skippedTypes', pg_catalog.to_jsonb(v_skipped_types))`.
+  9. Phân quyền chặt:
+     ```sql
+     revoke execute on function public.create_card_with_variants_tx(jsonb, jsonb) from public, anon;
+     grant execute on function public.create_card_with_variants_tx(jsonb, jsonb) to authenticated;
+     ```
+  - **Ghi chú `norm_term`**: đồng nhất quy ước với `ensure_seeded_tx`, `restore_backup_tx`, và `createCard` (tính `normTerm` bằng JS `normalizeForCompare(term)` trong `toRpcCardPayload` để tránh lệch quy tắc `lower()` giữa locale `C` của Postgres và Unicode JS đối với dấu tiếng Việt); RPC vẫn kiểm tra `normTerm` không rỗng và `<= 2000`.
+- **Thứ tự triển khai Supabase (nếu bật mode Supabase)**: áp migration `20261227010000_add_create_card_variants_rpc.sql` **TRƯỚC** khi push/deploy mã nguồn (tương thích ngược 100% với bản đang chạy).
+
+#### 4.4 `src/server/supabase-mappers.ts` & `src/server/supabase-repository.ts`
+- **`supabase-mappers.ts`**: thêm `mapPgCreateCardVariantsResult(data: unknown): CreateCardResult` kiểm tra runtime:
+  - Phải là plain object có `card` là record hợp lệ (map qua `mapPgCardRow`).
+  - `createdCards`: mảng record hợp lệ map qua `mapPgCardRow` (fallback `[card]` nếu thiếu/không phải mảng để an toàn tối đa).
+  - `skippedTypes`: lọc chỉ giữ chuỗi thuộc `VALID_CARD_TYPES` (không ép kiểu mù `as CardType[]`).
+  - Nếu `data` không phải object hoặc thiếu `card` → `throw new RepositoryError(500, 'Phản hồi tạo thẻ từ máy chủ không hợp lệ.')`.
+- **`supabase-repository.ts`**: thêm `createCardWithVariants(input, now = Date.now())`:
+  - Tạo `primaryCard` (với `card-${randomUUID()}`, `createInitialSrsState(now)`) và `siblingDescriptors = getSiblingCardTypes(primaryCard.cardType).map((cardType) => ({ id: \`card-\${randomUUID()}\`, cardType }))`.
+  - Gọi `supabase.rpc('create_card_with_variants_tx', { p_primary_card: toRpcCardPayload(primaryCard), p_sibling_cards: siblingDescriptors })`.
+  - Lỗi đi qua `mapSupabaseError(error, 'Không thể tạo thẻ từ vựng mới.')`; thành công đi qua `mapPgCreateCardVariantsResult(data)`.
+
+---
+
+### 5. Giao diện, UX & Khả năng truy cập (UI/UX & A11y)
+
+#### 5.1 `src/hooks/useLexiconApi.ts`
+- Cập nhật `createCard`:
+  - Tham số: `CardContentInput & { deckId: string; suspended?: boolean; autoCreateMissingTypes?: boolean }`.
+  - Kiểu trả về: `Promise<CreateCardResult>` (phòng thủ kiểm tra `Array.isArray(data.createdCards)` và lọc `skippedTypes`, sau đó `await refreshBootstrap()`).
+- Chỉ có 2 caller duy nhất gọi `api.createCard` (`src/components/LexiconApp.tsx:186` → `CardBrowser`, dòng `215` → `DeckDashboard`). `StudySession.tsx` không dùng `createCard`.
+
+#### 5.2 `src/components/CardFormModal.tsx`
+- Mở rộng kiểu `onSave`:
+  ```ts
+  onSave: (
+    payload: CardContentInput & {
+      deckId: string;
+      suspended?: boolean;
+      autoCreateMissingTypes?: boolean;
+    },
+    editingId: string | null,
+  ) => Promise<void>;
+  ```
+  *(Kiểu `StudySession.tsx:464` `handleSaveEditedCard` nhận object hẹp hơn nên tương thích ngược 100% nhờ contravariance của TypeScript — KHÔNG cần sửa `StudySession.tsx`.)*
+- State mới: `const [autoCreateMissingTypes, setAutoCreateMissingTypes] = useState(true);`.
+- Trong `useEffect` reset theo `prevResetKeyRef` (`lines 80–113`):
+  - Khi mở chế độ tạo mới (`!editingCard`): đặt lại `setAutoCreateMissingTypes(true);`.
+  - Khi đổi `cardType` hoặc `deckId` trong lúc modal đang mở: giữ nguyên lựa chọn hiện tại của người dùng.
+- Giao diện Switch (**CHỈ hiển thị khi `!editingCard`**, ẩn hoàn toàn khi sửa thẻ):
+  - Đặt ngay bên dưới khối `Loại thẻ *` (`RadioGroup`, `sm:col-span-2`) để người dùng thấy mô tả động đổi tức thời khi chọn loại thẻ.
+  - Bố cục & màu sắc đồng bộ chính xác dòng `card-suspended` (`lines 364–380`):
+    ```tsx
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-subtle/40 px-3.5 py-2.5 sm:col-span-2">
+      <div className="min-w-0">
+        <label
+          htmlFor="card-auto-create-variants"
+          className="block cursor-pointer text-sm font-medium text-ink"
+        >
+          Tự động tạo 2 loại thẻ còn lại chưa có
+        </label>
+        <p id="card-auto-create-variants-desc" className="text-xs text-muted">
+          {/* VD khi chọn 'basic': */}
+          Tự tạo thêm Thẻ ngược và Nhập chính xác từ nếu thuật ngữ chưa có trong bộ thẻ.
+        </p>
+      </div>
+      <Switch
+        id="card-auto-create-variants"
+        checked={autoCreateMissingTypes}
+        onCheckedChange={setAutoCreateMissingTypes}
+        aria-describedby="card-auto-create-variants-desc"
+        className="shrink-0"
+      />
+    </div>
+    ```
+  - **Mô tả động lấy từ `CARD_TYPE_META` + `getSiblingCardTypes(cardType)`**:
+    - `basic` → `"Tự tạo thêm Thẻ ngược và Nhập chính xác từ nếu thuật ngữ chưa có trong bộ thẻ."`
+    - `reverse` → `"Tự tạo thêm Thẻ bình thường và Nhập chính xác từ nếu thuật ngữ chưa có trong bộ thẻ."`
+    - `typed` → `"Tự tạo thêm Thẻ bình thường và Thẻ ngược nếu thuật ngữ chưa có trong bộ thẻ."`
+- Khi submit (`handleSubmit`): chỉ gửi `autoCreateMissingTypes` khi `!editingCard` (`...(!editingCard ? { autoCreateMissingTypes } : {})`).
+- **Giữ nguyên 100% các `<Label>` đã duyệt** (`Bộ thẻ *`, `Loại thẻ *`, `Thuật ngữ / Cụm từ *`, `Phiên âm`, `Từ loại / Phân loại`, `Nghĩa tiếng Việt`, `Định nghĩa tiếng Anh`, `Cụm từ đi kèm / Thuật ngữ liên quan`, `Đồng nghĩa`, `Trái nghĩa`, `Thẻ phân loại`, `Tạm ẩn thẻ khi ôn tập`).
+
+#### 5.3 `src/components/DeckDashboard.tsx` & `src/components/CardBrowser.tsx`
+- Cập nhật kiểu prop `createCard` sang trả `Promise<CreateCardResult>`.
+- Trong `handleSaveCard` (nhánh tạo mới): gọi `const result = await createCard(payload);` và `onToast(formatCardCreateToastMessage(payload.term, result), 'success');`.
+- `CardBrowser.tsx` tiếp tục gọi `await loadCards()` ngay sau tạo mới để hiển thị ngay cả 1/2/3 thẻ mới tạo.
+
+#### 5.4 A11y, Responsive & Bảo mật UI
+- Mobile `375px` đến desktop `1440px`: `min-w-0` + `shrink-0` trên Switch đảm bảo mô tả tự xuống dòng, không tràn ngang.
+- Tương phản WCAG AA `>= 4.5:1` ở cả giao diện Sáng & Tối (tái sử dụng token `text-ink`, `text-muted`, `bg-subtle/40`, `border-line`).
+- `<label htmlFor>` + `aria-describedby` gắn chặt với `Switch`, dùng bàn phím (`Tab`, `Space`) và trình đọc màn hình ổn định; tôn trọng `<MotionConfig reducedMotion="user">`.
+- Không dùng inline `<script>`, `window.confirm`, `localStorage`, `dangerouslySetInnerHTML`, `innerHTML`.
+
+---
+
+### 6. Tư thế Bảo mật (Security Posture)
+
+- **CSRF & Payload**: `POST /api/cards` giữ nguyên `assertSameOrigin` (`403`) và `readJsonBody(..., MAX_JSON_BODY_BYTES)` (`413`/`400`).
+- **Validation & Prototype Pollution**: kiểm tra `isPlainObject` + `hasDangerousObjectKey`, strict `typeof === 'boolean'` cho `autoCreateMissingTypes`, dùng `Set`/`Map` cho tập loại thẻ; không ép kiểu mù khi đọc phản hồi RPC.
+- **SQL & RLS**: SQLite 100% prepared statements (`?`); Supabase RPC dùng `SECURITY INVOKER`, `set search_path = ''`, `auth.uid()` check (`42501`), deck ownership check (`P0002`), RLS `cards_insert_own`, `revoke execute ... from public, anon; grant execute ... to authenticated;`, sao chép nội dung anh em trực tiếp từ `p_primary_card` để chống sai lệch dữ liệu giữa các thẻ.
+- **Giới hạn ghi (Bounded fan-out)**: mỗi request chỉ chèn tối đa **3 dòng** (hằng số cứng: 1 chính + tối đa 2 anh em), không tạo nguy cơ khuếch đại ghi.
+- **Thông báo lỗi & XSS**: trả thông báo tiếng Việt đã làm sạch (không lộ SQL/stack trace/đường dẫn); toast render qua React text node an toàn.
+
+---
+
+### 7. Ngoài phạm vi / Cố ý giữ nguyên (Out of Scope)
+
+- **Chỉnh sửa thẻ** (`PATCH /api/cards/[id]`, `CardFormModal` khi `editingCard !== null`, `StudySession.tsx`): KHÔNG tự tạo 2 loại thẻ còn lại.
+- **Nhập Excel** (`POST /api/import/commit`): KHÔNG tự nhân ba số dòng nhập từ file bảng tính.
+- **Thao tác hàng loạt** (`POST /api/cards/bulk` — VD `setCardType`): KHÔNG tự tạo thẻ anh em.
+- **Sao lưu / Khôi phục & Seed dữ liệu** (`src/core/seed.ts`, `restore_backup_tx`, `GET /api/backup`).
+- **Ràng buộc `UNIQUE (deck_id, norm_term, card_type)` trong DB**: cố ý KHÔNG thêm vì Trường hợp D cho phép tạo thêm thẻ trùng loại khi người dùng chủ động gửi, đồng thời tránh phá dữ liệu cũ/nhập khẩu có sẵn trùng lặp.
+- **Phương thức `createCard` hiện hữu** trên `LexiconRepository` / `AsyncLexiconRepository`.
+- **Toàn bộ chuỗi `<Label>` đã duyệt** trong `src/components/CardFormModal.tsx`.
+
+---
+
+### 8. Danh mục File & Kiểm kê
+
+| Trạng thái | File | Nội dung thay đổi |
+|------------|------|-------------------|
+| Tạo mới | `src/core/card-variants.ts` | `getSiblingCardTypes`, `planMissingSiblingCardTypes`, `formatCardCreateToastMessage` |
+| Tạo mới | `supabase/migrations/20261227010000_add_create_card_variants_rpc.sql` | RPC `public.create_card_with_variants_tx` (`SECURITY INVOKER`, advisory lock, 25 cột `public.cards`) |
+| Tạo mới | `tests/card-variants.test.ts` | Unit test `VAR-01..03` |
+| Sửa | `src/core/types.ts` | Thêm `CARD_TYPE_ORDER`, `CreateCardResult` |
+| Sửa | `src/core/validation.ts` | Strict boolean `autoCreateMissingTypes?: boolean` trong `validateCardCreate` |
+| Sửa | `src/server/repo-types.ts` | Thêm `createCardWithVariants` vào `AsyncLexiconRepository` |
+| Sửa | `src/server/repo.ts` | Forward `createCardWithVariants` trong `wrapSyncRepository` |
+| Sửa | `src/server/repository.ts` | Triển khai SQLite `createCardWithVariants` trong `runInTransaction` |
+| Sửa | `src/server/supabase-mappers.ts` | Thêm `mapPgCreateCardVariantsResult` (kiểm tra runtime chặt) |
+| Sửa | `src/server/supabase-repository.ts` | Triển khai Supabase `createCardWithVariants` gọi RPC `create_card_with_variants_tx` |
+| Sửa | `src/app/api/cards/route.ts` | Hỗ trợ `autoCreateMissingTypes`, trả `{ card, createdCards, skippedTypes }` (`201`) |
+| Sửa | `src/hooks/useLexiconApi.ts` | Cập nhật `createCard` nhận `autoCreateMissingTypes?` và trả `CreateCardResult` |
+| Sửa | `src/components/CardFormModal.tsx` | Thêm Switch mặc định ON khi `!editingCard`, mô tả động 2 loại thẻ, không gửi cờ khi sửa |
+| Sửa | `src/components/DeckDashboard.tsx` | Cập nhật kiểu `createCard` và toast theo `formatCardCreateToastMessage` |
+| Sửa | `src/components/CardBrowser.tsx` | Cập nhật kiểu `createCard` và toast theo `formatCardCreateToastMessage` |
+| Sửa | `tests/validation.test.ts` | Thêm `VAL-08` |
+| Sửa | `tests/repository.test.ts` | Thêm `REP-12` |
+| Sửa | `tests/api-integration.test.ts` | Thêm `API-I09` |
+| Sửa | `tests/supabase-helpers.test.ts` | Thêm `SUP-02` |
+
+*(Tổng: 3 file tạo mới, 16 file chỉnh sửa; 0 package mới; `StudySession.tsx` và `src/server/db.ts` không cần sửa.)*
+
+---
+
+### 9. Ma trận Kiểm thử (Pinned Test Matrix)
+
+| ID | File test | Kịch bản kiểm thử | Kỳ vọng chính xác |
+|----|-----------|-------------------|-------------------|
+| `VAR-01` | `tests/card-variants.test.ts` | `getSiblingCardTypes` cho `'basic'`, `'reverse'`, `'typed'` | Trả đúng thứ tự chuẩn: `['reverse', 'typed']`, `['basic', 'typed']`, `['basic', 'reverse']` |
+| `VAR-02` | `tests/card-variants.test.ts` | `planMissingSiblingCardTypes` cho Case A, B, B', C, D và `existingTypes` có phần tử trùng | Phân loại chính xác `typesToCreate` và `skippedTypes` theo thứ tự chuẩn |
+| `VAR-03` | `tests/card-variants.test.ts` | `formatCardCreateToastMessage` cho cả 4 mẫu thông báo (1 thường, 3 mới, 2 mới + 1 bỏ qua, 1 mới + 2 bỏ qua) | Chuỗi tiếng Việt rõ ràng, đúng tên loại thẻ từ `CARD_TYPE_META` |
+| `VAL-08` | `tests/validation.test.ts` | `validateCardCreate` với `autoCreateMissingTypes`: `true`, `false`, lược bỏ (`undefined`), `'true'`, `1`, `null` | `true`/`false` hợp lệ; lược bỏ không tự thêm key; `'true'`/`1`/`null` trả `{ ok: false }` tiếng Việt |
+| `REP-12` | `tests/repository.test.ts` | SQLite `createCardWithVariants`: (1) `basic` → +`reverse`+`typed`; (2) `reverse` → +`basic`+`typed`; (3) `typed` → +`basic`+`reverse`; (4) Case B khi 1 anh em đang `suspended = true`; (5) Case B' khi chỉ có loại chính; (6) Case C (2 anh em đã có); (7) Case D (đủ cả 3 vẫn tạo primary, skip 2 anh em); (8) chuẩn hóa Unicode NFC/NFD & khoảng trắng (`"lift  force"` vs `"LIFT FORCE"` vs NFD tiếng Việt); (9) cô lập khác `deckId`; (10) `deckId` thiếu → ném `RepositoryError(404)` và không ghi dòng nào; (11) dùng chung nội dung/`tags`/`suspended`, ID khác nhau, `tags` array tách bản sao, SRS khởi tạo mới độc lập | Khớp chính xác số lượng, thứ tự `createdCards`/`skippedTypes`, `norm_term`, `id` riêng biệt, rollback sạch khi lỗi |
+| `API-I09` | `tests/api-integration.test.ts` | `POST /api/cards`: (1) lược bỏ cờ & `false` (tương thích ngược, tạo 1 thẻ, `createdCards.length === 1`, `skippedTypes: []`); (2) `autoCreateMissingTypes: true` tạo đủ 3 thẻ, gọi lại lần 2 trả Case D (`createdCards.length === 1`, `skippedTypes` 2 loại); (3) cờ `'true'`/`1`/`null` → `400`; (4) CSRF `Origin` lạ → `403`; (5) `deckId` không tồn tại → `404`; (6) `PATCH /api/cards/[id]` không tự tạo thẻ anh em | Đúng status code (`201`/`400`/`403`/`404`) và shape `{ card, createdCards, skippedTypes }` |
+| `SUP-02` | `tests/supabase-helpers.test.ts` | `mapPgCreateCardVariantsResult`: (1) đủ 3 thẻ snake_case bigint string; (2) 2 thẻ + `skippedTypes: ['reverse']`; (3) lọc giá trị lạ trong `skippedTypes`; (4) `data` null / thiếu `card` → ném `RepositoryError(500)` | Map đúng `Card` & `CardType[]`, chặn dữ liệu phản hồi lỗi không ép kiểu mù |
+| `MAN-VAR` | Kiểm tra UI thủ công (`375px` & `1440px`, Sáng/Tối) | Mở `CardFormModal` tạo mới (từ `DeckDashboard` & `CardBrowser`), đổi qua lại 3 `cardType`, tắt/bật Switch, mở lại tạo mới (phải reset ON), mở sửa thẻ (Switch ẩn), sửa thẻ trong `StudySession` | Mô tả động chính xác, toast hiển thị đúng số thẻ tạo/bỏ qua, không tràn ngang `375px`, không lỗi console/hydration |
+
+---
+
+### 10. Các bước triển khai tuần tự cho `coder`
+
+1. Cập nhật `src/core/types.ts`, tạo `src/core/card-variants.ts`, cập nhật `src/core/validation.ts`.
+2. Tạo migration `supabase/migrations/20261227010000_add_create_card_variants_rpc.sql`. *(Nếu dùng Supabase production, áp migration này TRƯỚC khi deploy code mới.)*
+3. Cập nhật `src/server/repo-types.ts`, `src/server/repo.ts`, `src/server/repository.ts`, `src/server/supabase-mappers.ts`, `src/server/supabase-repository.ts`.
+4. Cập nhật `src/app/api/cards/route.ts`.
+5. Cập nhật `src/hooks/useLexiconApi.ts`, `src/components/CardFormModal.tsx`, `src/components/DeckDashboard.tsx`, `src/components/CardBrowser.tsx`.
+6. Viết kiểm thử `VAR-01..03`, `VAL-08`, `REP-12`, `API-I09`, `SUP-02`.
+7. Chạy `npm run typecheck`, `npm test`, `npm run build` — cả 3 exit code `0`.
+8. Đi đủ chuỗi cổng bắt buộc theo `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer`.
+
+
+---
+
+## Kế Hoạch Bổ Sung — 2026-12-27 (Xóa definitionEn, KaTeX & chuẩn hóa 8 cột)
+
+### 1. Bối cảnh & Phạm vi xóa chính xác
+
+- **Yêu cầu người dùng** (đính kèm ảnh chụp ô textarea `Định nghĩa tiếng Anh` trong `CardFormModal` có placeholder `Aerodynamic force perpendicular to freestream velocity $v$ over area $S$.`):
+  > `"và xóa luôn những thứ liên quan đến cái này"`
+- **Trạng thái nền hiện tại**: working tree đang chứa tính năng chưa commit `Tự động tạo 2 loại thẻ còn lại chưa có` trên nền commit `67df449` (gồm `supabase/migrations/20261227010000_add_create_card_variants_rpc.sql`, hiện chèn **25 cột** vào `public.cards`, có `definition_en`).
+- **Xác nhận phạm vi dùng độc quyền KaTeX (đã quét toàn bộ `src/` và `tests/`)**:
+  - `katex`, `@types/katex`, `katex/dist/katex.min.css`, `.katex`/`.katex-display`, `src/core/math.ts`, `src/components/MathText.tsx`, và `tests/math.test.ts` được sử dụng **100% duy nhất** cho `definitionEn` (chỉ có 3 điểm render trong `src/components/StudySession.tsx:1013-1017`, `:1027-1031`, `:1199-1203`). Không còn bất kỳ tính năng toán/LaTeX nào khác sau khi `formula` đã bị gỡ ở đợt trước.
+- **Chuẩn schema thẻ mới (8 cột Excel / 24 cột `public.cards`)**:
+  - **8 cột `CardFieldKey` / Excel**: `term`, `ipa`, `pos`, `meaningVi`, `collocations`, `synonyms`, `antonyms`, `tags` (chỉ `term` và `meaningVi` bắt buộc).
+  - **24 cột `public.cards` (Postgres)** / **23 cột `cards` (SQLite, không có `user_id`)** — xem danh sách đầy đủ ở mục 3.
+
+---
+
+### 2. Danh mục xóa & cập nhật chi tiết theo từng tệp
+
+#### A. Xóa tệp & gói phụ thuộc
+| Hành động | Tệp / Package | Ghi chú |
+|-----------|---------------|---------|
+| Gỡ cài đặt | `katex` (`package.json:31`), `@types/katex` (`package.json:41`) | Chạy `npm uninstall katex @types/katex` để cập nhật đồng bộ `package.json` và `package-lock.json`; sửa `package.json:5` bỏ `with KaTeX, `. |
+| Xóa tệp | `src/core/math.ts` | Không còn consumer sau khi bỏ `definitionEn`. |
+| Xóa tệp | `src/components/MathText.tsx` | Không còn consumer sau khi bỏ `definitionEn`. |
+| Xóa tệp | `tests/math.test.ts` | Kiểm thử của module đã xóa. |
+| Tái sinh | `public/mau-tu-vung-co-khi-hang-khong.xlsx` | Chạy `npm run generate:sample` (2 sheet, 25 mục, **8 cột**). |
+| Tái sinh | `public/mau-nhap-the-huong-dan.xlsx` | Chạy `npm run generate:template` (`Hướng dẫn` **8 cột** + `Nhập thẻ tại đây` 3 ví dụ **8 cột** `A1:H1`). |
+
+#### B. Pure Core (`src/core/`) — giữ nguyên ranh giới thuần TypeScript (không import React/DOM/`next/*`/`node:sqlite`)
+1. **`src/core/types.ts`**:
+   - Xóa `'definitionEn'` khỏi `CardFieldKey` (`:15`), `definitionEn: string` khỏi `Card` (`:40`), `definitionEn?: string` khỏi `CardContentInput` (`:116`), và dòng `definitionEn` khỏi `CARD_FIELD_META` (`:352`) → còn đúng **8 phần tử**.
+2. **`src/core/seed.ts`**:
+   - Xóa `definitionEn: string` khỏi `SeedCardEntry` (`:10`), xóa field `definitionEn` trên cả 16 thẻ mẫu (`AERODYNAMICS_ENTRIES` `:23,35,47,59,71,83,95,107` và `THERMO_PROPULSION_ENTRIES` `:122,134,146,158,170,182,194,206`), và xóa 2 dòng gán `definitionEn: entry.definitionEn` (`:246, :270`).
+3. **`src/core/validation.ts`**:
+   - `validateCardCreate` (`:290, :296, :324`): xóa `definitionEn = readOptionalTextField(...)`, bỏ khỏi vòng lặp kiểm tra và object trả về.
+   - `validateCardUpdate` (`:383`): xóa `['definitionEn', 'Định nghĩa tiếng Anh']` khỏi `optionalPairs`.
+   - `validateAppState` (`:855`): xóa `definitionEn: cleanText(...)`. **Tương thích ngược backup JSON v1**: hàm đọc tường minh từng key đã biết và không có strict reject list cho key thừa nên bản sao lưu cũ chứa `"definitionEn"` vẫn khôi phục thành công và âm thầm bỏ qua trường cũ này.
+4. **`src/core/excel.ts`**:
+   - Xóa toàn bộ nhóm regex `definitionEn` khỏi `HEADER_RULES` (`:466-478`).
+   - **BẮT BUỘC chống ánh xạ nhầm vào `meaningVi` (`:486-498`)**:
+     - Hiện tại `normalizeHeader('Định nghĩa tiếng Anh')` = `'dinh nghia tieng anh'` và `normalizeHeader('English Meaning')` = `'english meaning'` **SẼ KHỚP NHẦM** vào rule `meaningVi` nếu chỉ xóa nhóm `definitionEn` mà không thêm negative lookbehind/lookahead!
+     - Cập nhật 2 pattern đầu của `meaningVi` thành:
+       ```ts
+       /(?<!\bdong )(?<!\btrai )(?<!\bdinh )\bnghia(?!\s+(?:tieng\s+anh|en|eng|english)\b)(\s+tieng\s+viet|\s+vn|\s+vi)?\b/,
+       /(?<!\benglish )\bmeaning(?!\s+(?:en|eng|english)\b)(\s+vi|\s+vn)?\b/,
+       ```
+     - Đảm bảo `'Định nghĩa tiếng Anh'`, `'Định nghĩa'`, `'Definition'`, `'Definition (EN)'`, `'English Meaning'`, `'Meaning (EN)'`, `'Nghĩa tiếng Anh'` đều trả về **`null`**, không bao giờ đụng `meaningVi`, trong khi `'Nghĩa'`, `'Nghĩa tiếng Việt'`, `'Nghĩa (VN/VI)'`, `'Meaning'`, `'Meaning (VI/VN)'`, `'Vietnamese'`, `'Tiếng Việt'` vẫn ánh xạ đúng `meaningVi`.
+   - Xóa `definitionEn` khỏi `mergeCardContent` (`:707-710`), `planImportCommit` (`:760, :807`), và `{ wch: 42 }, // definitionEn` khỏi `ws['!cols']` trong `exportDeckToXlsxBytes` (`:851` → còn đúng **8** cột).
+
+#### C. Giao diện, CSS & Layout (`src/app/`, `src/components/`)
+1. **`src/app/layout.tsx`**:
+   - Xóa `import 'katex/dist/katex.min.css';` (`:3`).
+   - Sửa `metadata.description` (`:10`) thành `'Ứng dụng flashcard ôn tập ngắt quãng SM-2 cho tiếng Anh chuyên ngành Cơ khí & Hàng không – Vũ trụ, hỗ trợ nhập/xuất Excel.'`.
+2. **`src/app/globals.css`**:
+   - Xóa 2 rule `.katex` và `.katex-display` (`:161-169`).
+3. **`src/components/CardFormModal.tsx`**:
+   - Xóa `import { Textarea } from '@/components/ui/textarea';` (`:25` — **GIỮ NGUYÊN** file `src/components/ui/textarea.tsx` vì `src/components/DeckDashboard.tsx:510,553` vẫn dùng cho mô tả bộ thẻ!).
+   - Xóa state `definitionEn` (`:74`), nạp/reset trong `useEffect` (`:104, :117`), field trong `onSave` payload (`:164`), và khối `<Label htmlFor="card-def-en">` + `<Textarea>` (`:354-362`).
+   - Giữ nguyên toàn bộ **11 `<Label>` đã duyệt** còn lại, Switch `card-auto-create-variants`, và Switch `card-suspended`.
+4. **`src/components/StudySession.tsx`**:
+   - Xóa `import { MathText } from '@/components/MathText';` (`:27`).
+   - Xóa 3 khối render `currentCard.definitionEn`:
+     - Reverse front (`:1013-1017`): còn nhãn `Gợi ý nghĩa — Nhớ lại từ vựng` + `meaningVi` trong `space-y-3` (cân đối, không hở khoảng trống thừa).
+     - Typed front (`:1027-1031`): còn nhãn `Nhập chính xác từ vựng` + `meaningVi` + form nhập (`pt-2`) trong `space-y-3`.
+     - Standard back (`:1199-1203`): còn `meaningVi` trong `space-y-1.5 text-center`.
+5. **`src/components/CardBrowser.tsx`**:
+   - Sửa placeholder tìm kiếm (`:396`) từ `"Tìm thuật ngữ, nghĩa, định nghĩa, học phần..."` → `"Tìm thuật ngữ, nghĩa, học phần..."`.
+6. **`src/components/ImportWizard.tsx`**:
+   - Sửa mô tả option `update` (`:476`) từ `"Ghi đè nghĩa/định nghĩa có dữ liệu mới mà không làm mất lịch sử ôn tập."` → `"Ghi đè nghĩa/nội dung có dữ liệu mới mà không làm mất lịch sử ôn tập."`.
+
+#### D. Script sinh file Excel mẫu (`scripts/`)
+1. **`scripts/generate-sample-xlsx.mjs`**:
+   - Xóa cột `'Định nghĩa tiếng Anh'` ở `sheet1Rows` (`:18`) và `'Definition'` ở `sheet2Rows` (`:198`), xóa ô dữ liệu tương ứng trên toàn bộ 25 dòng (15 + 10 = 25 thuật ngữ), bỏ `{ wch: 46 }` ở cả `ws1['!cols']` và `ws2['!cols']` (còn **8** phần tử/sheet).
+   - Chạy `npm run generate:sample`.
+2. **`scripts/generate-template-xlsx.mjs`**:
+   - Sheet `Hướng dẫn` (`guideRows`, giảm từ 30 dòng `0..29` xuống **29 dòng `0..28`**):
+     - Dòng 8 (`:21`): đổi `9/9 cột` → `8/8 cột`.
+     - Dòng 11 (`:24`): đổi `9 CỘT` → `8 CỘT`.
+     - **Xóa** dòng `Định nghĩa tiếng Anh` (`:30`, cũ `r = 17`).
+     - Dòng `Cảnh báo công thức Excel` (cũ `:39`, mới `r = 25`): bỏ nhắc `"Định nghĩa tiếng Anh"` & KaTeX LaTeX → giữ cảnh báo formula injection chung: `['Cảnh báo công thức Excel', 'KHÔNG bắt đầu ô bằng =, +, -, @', "Khi xuất file, hệ thống tự thêm dấu nháy ' chống formula injection.", '']`.
+   - **Tính lại chính xác `guideSheet['!merges']`** sau khi dịch 1 dòng từ `r >= 17`:
+     - Tiêu đề full-width `c: 0..3`: **`r = 0, 1, 3, 11, 22`** *(cũ là `23`)*.
+     - Bảng 5 bước `c: 2..3`: **`r = 4, 5, 6, 7, 8, 9`** *(không đổi)*.
+     - Bảng Quy tắc nhanh `c: 2..3`: **`r = 23, 24, 25, 26, 27, 28`** *(cũ là `24..29`)*.
+   - Sheet `Nhập thẻ tại đây` (`templateRows`):
+     - Xóa cột `'Định nghĩa tiếng Anh'` (`:52`) + 3 ô ví dụ + `{ wch: 52 }` (`:129`) → còn **8 cột**.
+     - Cập nhật `templateSheet['!autofilter'] = { ref: 'A1:H1' };` *(cũ là `'A1:I1'`)*.
+   - Chạy `npm run generate:template`.
+
+#### E. Tài liệu quy tắc (`AGENTS.md`)
+- Chỉ cập nhật câu chữ mô tả nghiệp vụ cho khớp thực tế (tuyệt đối **KHÔNG** đụng các block `<!-- BEGIN:nextjs-agent-rules -->` / `<!-- BEGIN:nextjs-agent-upgrade -->` và **KHÔNG** sửa quy tắc cổng quy trình §7–§9):
+  - `:2` (`description`), `:8`, `:16`, `:25`: bỏ nhắc `KaTeX` / `tokenizer KaTeX nội tuyến`.
+  - `:51`: xóa dòng bảng `Định nghĩa tiếng Anh | definitionEn`.
+  - `:58`, `:59`, `:60`, `:140`: bỏ nhắc định nghĩa tiếng Anh / KaTeX nội tuyến.
+  - `:61`: `chuẩn **9 cột**` → `chuẩn **8 cột**`, `Hướng dẫn\` 9 cột` → `Hướng dẫn\` 8 cột`.
+  - `:155`: bỏ `` `math.ts`, `` khỏi danh sách module `src/core/`.
+
+---
+
+### 3. Di chuyển Cơ sở dữ liệu Dual-Mode & Thứ tự Deploy Zero-Downtime
+
+#### A. SQLite (`src/server/db.ts`, `src/server/repository.ts`)
+- **`src/server/db.ts`**:
+  - Xóa dòng `definition_en TEXT NOT NULL DEFAULT '',` khỏi `SCHEMA_SQL` (`:30`) → bảng `cards` SQLite còn **23 cột** (`id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi, collocations, synonyms, antonyms, tags_json, suspended, state, ease_factor, interval_days, reps, lapses, step_index, due_at, last_reviewed_at, created_at, updated_at`; không có index/FK/CHECK liên quan `definition_en`).
+  - Thêm `'definition_en'` vào `LEGACY_DROPPED_CARD_COLUMNS` (`:108`):
+    ```ts
+    const LEGACY_DROPPED_CARD_COLUMNS = ['formula', 'example', 'notes', 'definition_en'] as const;
+    ```
+    để `data/lexicon.db` hiện có tự động di chuyển idempotent (`ALTER TABLE cards DROP COLUMN definition_en;`) khi mở DB.
+  - Xóa `definition_en` khỏi seed insert (`:213, :229`, 23 tham số `?`).
+- **`src/server/repository.ts`**:
+  - Xóa `definitionEn` / `definition_en` tại `mapCardRow` (`:130`), `insertCardStmt` (`:279`, 23 `?`), `updateCardContentStmt` (`:288`, 14 `?`), `writeCardInsert` (`:318`), `listCards` search haystack (`:589`), `createCard` (`:615`), `createCardWithVariants` (`:663`), `updateCard` (`:707, :724`), và `commitImport` update loop (`:1147`).
+
+#### B. Supabase Postgres (`src/server/supabase-mappers.ts`, `src/server/supabase-repository.ts`, migration mới)
+- **`src/server/supabase-mappers.ts`**:
+  - Xóa `definitionEn` / `definition_en` tại `mapPgCardRow` (`:109`), `RpcCardPayload` (`:183`), `RpcUpdateCardPayload` (`:202`), `toRpcCardPayload` (`:220`), `toRpcUpdateCardPayload` (`:241`).
+- **`src/server/supabase-repository.ts`**:
+  - Xóa `definitionEn` / `definition_en` tại `listCards` search haystack (`:544`), `createCard` (`:578`), `createCardWithVariants` (`:614`), `updateCard` (`:662`).
+- **Tạo mới `supabase/migrations/20261227020000_drop_definition_en.sql`** *(KHÔNG sửa ngược `20261227010000_add_create_card_variants_rpc.sql` để giữ lịch sử replay sạch)*:
+  1. `alter table public.cards drop column if exists definition_en;` (metadata-only; cột này chỉ có column-level `check (char_length(definition_en) <= 2000)`, đã kiểm chứng ở `20261224000000_init_aeromech_schema.sql:19-88` không có index/FK/table-level CHECK nào tham chiếu).
+  2. Thay thế cả **5 RPC** với đúng **24 cột** hiện hành của `public.cards` (`id, user_id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi, collocations, synonyms, antonyms, tags, suspended, state, ease_factor, interval_days, reps, lapses, step_index, due_at, last_reviewed_at, created_at, updated_at`):
+     - `public.ensure_seeded_tx(jsonb, jsonb)` (từ `20261225000000:36-93`, bỏ `definition_en`).
+     - `public.commit_import_tx(jsonb, text, jsonb, jsonb)` (từ `20261225000000:95-163`, bỏ `definition_en` ở cả INSERT lẫn UPDATE).
+     - `public.restore_backup_tx(jsonb, jsonb, jsonb, jsonb)` (**lấy bản nền mới nhất từ `20261227000000_add_speech_and_bulk_rpc.sql:9-98`** để KHÔNG làm mất `auto_play_audio` & `speech_rate`!, bỏ `definition_en`).
+     - `public.reset_seed_tx(jsonb, jsonb)` (từ `20261225000000:254-306`, bỏ `definition_en`).
+     - `public.create_card_with_variants_tx(jsonb, jsonb)` (từ `20261227010000:4-280`, bỏ `v_definition_en`, block validate `:100-105`, và `definition_en` ở cả 2 câu INSERT; **giữ nguyên** `SECURITY INVOKER`, `set search_path = ''`, `(select auth.uid())`, schema-qualification `pg_catalog.*`, `pg_advisory_xact_lock`, validate `tags` `<= 20` / `<= 60`, và sao chép nội dung anh em từ `p_primary_card`).
+  3. Phân quyền chặt cho cả 5 hàm:
+     `revoke execute on function ... from public, anon;` và `grant execute on function ... to authenticated;`.
+- **Thứ tự triển khai Supabase Zero-Downtime bắt buộc**:
+  1. Nếu `20261227010000_add_create_card_variants_rpc.sql` chưa áp trên Supabase production thì áp **TRƯỚC**.
+  2. Push & deploy mã nguồn ứng dụng mới (bản đã bỏ `definitionEn` / `definition_en`) và chờ trạng thái production **`READY`**. *(An toàn trong lúc chuyển tiếp vì `public.cards.definition_en` có `default ''` và toàn bộ 5 RPC cũ đều dùng `coalesce(..., '')` hoặc kiểm tra `p_primary_card ? 'definitionEn'` trước khi đọc nên tự động ghi `''` khi app mới lược bỏ field.)*
+  3. Chỉ sau khi deploy **`READY`**, mới chạy `20261227020000_drop_definition_en.sql` (`DROP COLUMN definition_en` + cập nhật 5 RPC về 24 cột).
+
+---
+
+### 4. Tư thế Bảo mật & Trường hợp biên
+
+- **Giảm bề mặt tấn công**: gỡ hoàn toàn dependency `katex` và toàn bộ pipeline parse/render LaTeX phía client (không còn rủi ro KaTeX ReDoS/macro bomb).
+- **Excel Legacy Safety**: nhập file 9 cột hoặc 12 cột cũ có `'Định nghĩa tiếng Anh'`, `'Định nghĩa'`, `'Definition'`, `'English Meaning'` phải map về `null` (không đè lên `meaningVi`), vẫn giữ nguyên `sanitizeSpreadsheetCell` chống formula injection trên tất cả 8 cột xuất.
+- **Backup JSON v1 Backward Compatibility**: khôi phục file backup cũ có `"definitionEn"` vẫn trả `200`, tự động bỏ qua trường legacy.
+- **SQLite Migration Safety**: cột `definition_en` nằm trong `LEGACY_DROPPED_CARD_COLUMNS` hardcoded (không nối input người dùng), idempotent qua `PRAGMA table_info(cards)`.
+- **Không còn `definitionEn` / `katex` trong `src/`**: rà soát bằng `Select-String` sau khi code xong để bảo đảm 0 tham chiếu sót.
+
+---
+
+### 5. Ngoài phạm vi / Cố ý giữ nguyên (Out of Scope)
+
+- `next.config.ts` CSP (`font-src 'self' https://fonts.gstatic.com data:`): giữ nguyên cho diff tối giản (không ảnh hưởng bảo mật, không mở rộng bề mặt mới).
+- `src/components/ui/textarea.tsx`: **giữ nguyên** (vẫn dùng ở `DeckDashboard.tsx:510,553` cho mô tả bộ thẻ).
+- 11 `<Label>` đã duyệt còn lại trong `CardFormModal.tsx`, tính năng `autoCreateMissingTypes`, `StudyMode` (`'standard' | 'reverse'`), và toàn bộ logic chống formula injection trong `src/core/excel.ts`.
+- Không sửa hoặc xóa lịch sử cũ trong `docs/PLAN.md` và không sửa ngược `supabase/migrations/20261227010000_add_create_card_variants_rpc.sql`.
+- Các block `BEGIN:nextjs-agent-rules` / `BEGIN:nextjs-agent-upgrade` và quy trình cổng §7–§9 trong `AGENTS.md`.
+
+---
+
+### 6. Ma trận Kiểm thử (`tests/`)
+
+| Tệp test | Thay đổi / Kiểm thử hồi quy bắt buộc |
+|----------|---------------------------------------|
+| `tests/math.test.ts` | **Xóa tệp**. |
+| `tests/excel.test.ts` | Xóa import `math` (`:15`). Cập nhật `XLS-02` (`:44-53`): `'Định nghĩa tiếng Anh'.normalize('NFD')` → `null`, `'Nghĩa tiếng Việt'.normalize('NFD')` → `'meaningVi'`. Bỏ `definitionEn` ở `:110`. `XLS-06` (`:181-222`): `9/9` → `8/8`, dời formula-injection check sang `collocations` (cột `4`) & `tags` (cột `7`). `XLS-07` (`:224-254`): `8/8` cột, 2 sheet, 25 dòng mẫu. `XLS-09` (`:256-288`): `8/8` cột, 3 dòng mẫu, bỏ check inline math, kiểm tra guide không còn `KaTeX`/`Định nghĩa tiếng Anh`. `XLS-10` (`:290-367`): file 12 cột cũ map `'Định nghĩa tiếng Anh'` → `null` và assert `'definitionEn' in inserted` là `false` cùng `formula`/`example`/`notes`. |
+| `tests/fixes-regression.test.ts` | Xóa import `math` (`:18`) và xóa `S-05` (`:124-144`, KaTeX macro bomb). Thay `R1-06 + R1-13` (`:199-216`) bằng test hồi quy **legacy definition/EN-meaning headers** (`'Meaning (EN)'`, `'Definition (EN)'`, `'English Meaning'`, `'Định nghĩa tiếng Anh'`, `'Định nghĩa'`, `'Nghĩa tiếng Anh'` đều map về `null`, không đụng `meaningVi`; `'Meaning (VI)'`, `'Vietnamese'`, `'Nghĩa'`, `'Nghĩa tiếng Việt'` vẫn map `meaningVi`). |
+| `tests/repository.test.ts` | `REP-04` (`:56-91`): đổi cột nhập `'Definition'` / `'definitionEn'` sang `'Collocations'` / `'collocations'` (kiểm tra `update` giữ nguyên SRS). Migration test (`:198, :239-270`): giữ `definition_en` trong bảng legacy, assert `'definitionEn' in (card ?? {})` là `false` và `cols` không chứa `'definition_en'`. `REP-12` (`:533, :555`): bỏ `definitionEn` khỏi `createCardWithVariants`. |
+| `tests/edge-cases.test.ts` | Xóa import `tokenizeMathText` (`:19`), `definitionEn: ''` trong `makeCard` (`:75`), và toàn bộ `describe('edge cases: math.ts', ...)` (`:126-196`). `XLS-E04` (`:465-505`): đổi `definitionEn` → `collocations` để vẫn kiểm tra giữ field cũ khi ô nhập trống. `XLS-E06` (`:555-597`): `8/8` cột, bỏ check `tokenizeMathText`/`hasForbiddenLatexMacro`. `REP-E04` (`:682-690`): tìm theo `term`/`collocations`/`pos` thay cho `definitionEn`. Migration test (`:769, :816-825`): giữ `definition_en` ở bảng legacy, assert cột đã bị drop và `'definitionEn' in legacyCard` là `false`. |
+| `tests/api-integration.test.ts` | `API-I02` (`:201-225`): bỏ `definitionEn`, tìm theo `collocations`/`meaningVi`/`tags`. Import commit test (`:411-440`): đổi `'Definition'` / `'definitionEn'` → `'Collocations'` / `'collocations'`. Thêm kiểm tra khôi phục **backup JSON v1 legacy** chứa `"definitionEn"` trả `200` và card sau restore không còn key `definitionEn`. |
+| `tests/supabase-helpers.test.ts` | `SUP-02` (`:282`): bỏ `definition_en` khỏi fixture `makeRow` (24 cột). |
+| `tests/validation.test.ts` | `VAL-02` (`:40, :46-48`): bỏ `definitionEn`; thêm assertion `validateAppState` âm thầm bỏ qua legacy `"definitionEn"` trong backup JSON v1. |
+| `tests/card-variants.test.ts`, `tests/srs.test.ts`, `tests/stats.test.ts` | Xóa `definitionEn: ''` khỏi helper `makeCard` (`card-variants:20`, `srs:24`, `stats:84,142,243,304`). |
+
+---
+
+### 7. Các bước triển khai tuần tự cho `coder`
+
+1. Gỡ `katex`, `@types/katex` (`npm uninstall katex @types/katex`) và sửa `package.json:5`; xóa `src/core/math.ts`, `src/components/MathText.tsx`, `tests/math.test.ts`.
+2. Cập nhật `src/core/types.ts`, `src/core/seed.ts`, `src/core/validation.ts`, `src/core/excel.ts` (kèm negative lookbehind/lookahead cho `meaningVi`).
+3. Cập nhật `src/server/db.ts` (thêm `'definition_en'` vào `LEGACY_DROPPED_CARD_COLUMNS`), `src/server/repository.ts`, `src/server/supabase-mappers.ts`, `src/server/supabase-repository.ts`, và tạo `supabase/migrations/20261227020000_drop_definition_en.sql`.
+4. Cập nhật `src/app/layout.tsx`, `src/app/globals.css`, `src/components/CardFormModal.tsx`, `src/components/StudySession.tsx`, `src/components/CardBrowser.tsx`, `src/components/ImportWizard.tsx`.
+5. Cập nhật `scripts/generate-sample-xlsx.mjs`, `scripts/generate-template-xlsx.mjs` (đúng `!merges` & `!autofilter: 'A1:H1'`) và chạy `npm run generate:sample` + `npm run generate:template`.
+6. Cập nhật `AGENTS.md` (chỉ câu chữ nghiệp vụ, giữ nguyên block Next.js & §7–§9).
+7. Cập nhật toàn bộ test theo mục 6; quét `Select-String` xác nhận 0 tham chiếu sót tới `definitionEn`, `definition_en` (ngoài legacy migration/test), `katex`, `MathText`, `math.ts` trong `src/` & `tests/`.
+8. Chạy `npm run typecheck`, `npm test`, `npm run build` — cả 3 exit code `0`.
+9. Chuyển lần lượt qua đủ cổng bắt buộc theo `AGENTS.md` §7: `reviewer-1` → sửa hết & verify `0` → `reviewer-2` độc lập → sửa hết & verify `0` → `security-auditor` → sửa hết & verify `0` → `changelog-writer`. *(Supabase production: push & chờ deploy `READY` trước khi áp `20261227020000_drop_definition_en.sql`.)*

@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/table';
 import { CardFormModal } from '@/components/CardFormModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { formatCardCreateToastMessage } from '@/core/card-variants';
 import { isLeech } from '@/core/srs';
 import { CARD_TYPE_META, MAX_BULK_CARD_IDS } from '@/core/types';
 import type {
@@ -44,6 +45,7 @@ import type {
   CardFilters,
   CardState,
   CardType,
+  CreateCardResult,
   DeckWithStats,
 } from '@/core/types';
 import { cn } from '@/lib/utils';
@@ -53,7 +55,13 @@ interface CardBrowserProps {
   allTags: readonly string[];
   initialDeckId: string;
   fetchCards: (filters: CardFilters, signal?: AbortSignal) => Promise<Card[]>;
-  createCard: (input: CardContentInput & { deckId: string; suspended?: boolean }) => Promise<Card>;
+  createCard: (
+    input: CardContentInput & {
+      deckId: string;
+      suspended?: boolean;
+      autoCreateMissingTypes?: boolean;
+    },
+  ) => Promise<CreateCardResult>;
   updateCard: (
     id: string,
     patch: Partial<CardContentInput> & { deckId?: string; suspended?: boolean },
@@ -213,15 +221,19 @@ export function CardBrowser({
   }, [loadCards]);
 
   async function handleSaveCard(
-    payload: CardContentInput & { deckId: string; suspended?: boolean },
+    payload: CardContentInput & {
+      deckId: string;
+      suspended?: boolean;
+      autoCreateMissingTypes?: boolean;
+    },
     editingId: string | null,
   ): Promise<void> {
     if (editingId) {
       await updateCard(editingId, payload);
       onToast(`Đã cập nhật thẻ "${payload.term}".`, 'success');
     } else {
-      await createCard(payload);
-      onToast(`Đã thêm thẻ "${payload.term}".`, 'success');
+      const result = await createCard(payload);
+      onToast(formatCardCreateToastMessage(payload.term, result), 'success');
     }
     await loadCards();
   }
@@ -381,7 +393,7 @@ export function CardBrowser({
             <Input
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm thuật ngữ, nghĩa, định nghĩa, học phần..."
+              placeholder="Tìm thuật ngữ, nghĩa, học phần..."
               className="pl-9"
               aria-label="Tìm kiếm thẻ từ vựng"
             />

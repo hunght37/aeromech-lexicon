@@ -12,7 +12,6 @@ export type CardFieldKey =
   | 'ipa'
   | 'pos'
   | 'meaningVi'
-  | 'definitionEn'
   | 'collocations'
   | 'synonyms'
   | 'antonyms'
@@ -37,7 +36,6 @@ export interface Card {
   ipa: string;
   pos: string;
   meaningVi: string;
-  definitionEn: string;
   collocations: string;
   synonyms: string;
   antonyms: string;
@@ -113,7 +111,6 @@ export interface CardContentInput {
   ipa?: string;
   pos?: string;
   meaningVi: string;
-  definitionEn?: string;
   collocations?: string;
   synonyms?: string;
   antonyms?: string;
@@ -326,6 +323,14 @@ export const DEFAULT_SETTINGS: StudySettings = {
   speechRate: 1,
 };
 
+export const CARD_TYPE_ORDER = ['basic', 'reverse', 'typed'] as const satisfies readonly CardType[];
+
+export interface CreateCardResult {
+  card: Card;
+  createdCards: Card[];
+  skippedTypes: CardType[];
+}
+
 export const CARD_TYPE_META: ReadonlyArray<{
   value: CardType;
   labelVi: string;
@@ -341,7 +346,6 @@ export const CARD_FIELD_META: ReadonlyArray<CardFieldMeta> = [
   { key: 'ipa', labelVi: 'Phiên âm (IPA)', required: false, exportHeader: 'Phiên âm (IPA)' },
   { key: 'pos', labelVi: 'Từ loại / Phân loại', required: false, exportHeader: 'Từ loại' },
   { key: 'meaningVi', labelVi: 'Nghĩa tiếng Việt *', required: true, exportHeader: 'Nghĩa tiếng Việt' },
-  { key: 'definitionEn', labelVi: 'Định nghĩa tiếng Anh', required: false, exportHeader: 'Định nghĩa tiếng Anh' },
   { key: 'collocations', labelVi: 'Cụm từ đi kèm / Thuật ngữ liên quan', required: false, exportHeader: 'Cụm từ đi kèm' },
   { key: 'synonyms', labelVi: 'Đồng nghĩa', required: false, exportHeader: 'Đồng nghĩa' },
   { key: 'antonyms', labelVi: 'Trái nghĩa', required: false, exportHeader: 'Trái nghĩa' },

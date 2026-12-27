@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import * as XLSX from 'xlsx';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { RepositoryError } from '@/server/errors';
 import { createLexiconRepository, type LexiconRepository } from '@/server/repository';
 
 describe('SQLite repository (:memory:)', () => {
@@ -54,9 +55,9 @@ describe('SQLite repository (:memory:)', () => {
   it('REP-04: commits import transactionally and rolls back new deck on failure', () => {
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet([
-      ['Term', 'Meaning', 'Definition'],
-      ['lift force', 'lực nâng khí động mới', 'Force perpendicular to $v$ with lift equation $L = \\frac{1}{2}\\rho v^2 S C_L$.'],
-      ['drag force', 'lực cản khí động', 'Force parallel to relative wind velocity $v$.'],
+      ['Term', 'Meaning', 'Collocations'],
+      ['lift force', 'lực nâng khí động mới', 'lift coefficient; wing loading'],
+      ['drag force', 'lực cản khí động', 'drag polar; induced drag'],
     ]);
     XLSX.utils.book_append_sheet(wb, ws, 'Aero');
     const bytes = new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
@@ -71,7 +72,7 @@ describe('SQLite repository (:memory:)', () => {
       fileName: 'import.xlsx',
       sheetName: 'Aero',
       hasHeader: true,
-      mapping: ['term', 'meaningVi', 'definitionEn'],
+      mapping: ['term', 'meaningVi', 'collocations'],
       strategy: 'update',
       deckId: deck.id,
       now: baseNow + 5_000,
@@ -80,11 +81,9 @@ describe('SQLite repository (:memory:)', () => {
     expect(commitRes.updatedCount).toBe(1);
     const afterUpdate = repo.getCard(existing.id)!;
     expect(afterUpdate.meaningVi).toBe('lực nâng khí động mới');
-    expect(afterUpdate.definitionEn).toBe(
-      'Force perpendicular to $v$ with lift equation $L = \\frac{1}{2}\\rho v^2 S C_L$.',
-    );
+    expect(afterUpdate.collocations).toBe('lift coefficient; wing loading');
     expect(afterUpdate.srs.intervalDays).toBe(updatedBefore.srs.intervalDays);
-    expect(afterUpdate.collocations).toBe(updatedBefore.collocations);
+    expect(afterUpdate.synonyms).toBe(updatedBefore.synonyms);
 
     // Invalid mapping with newDeckName must roll back deck creation
     const deckCountBefore = repo.listDecks(baseNow).length;
@@ -238,6 +237,7 @@ describe('SQLite repository (:memory:)', () => {
       const card = migratedRepo.getCard('card-legacy');
       expect(card).not.toBeNull();
       expect(card?.cardType).toBe('basic');
+      expect('definitionEn' in (card ?? {})).toBe(false);
       expect('formula' in (card ?? {})).toBe(false);
       expect('example' in (card ?? {})).toBe(false);
       expect('notes' in (card ?? {})).toBe(false);
@@ -266,6 +266,7 @@ describe('SQLite repository (:memory:)', () => {
           (c) => c.name,
         );
         expect(cols).toContain('card_type');
+        expect(cols).not.toContain('definition_en');
         expect(cols).not.toContain('formula');
         expect(cols).not.toContain('example');
         expect(cols).not.toContain('notes');
@@ -513,5 +514,155 @@ describe('SQLite repository (:memory:)', () => {
     expect(bulkDelete).toEqual({ action: 'delete', affectedCount: 115, skippedCount: 1 });
     expect(repo.listCardsByDeck(deckB.id)).toHaveLength(0);
     expect(repo.exportFullState().reviewLogs.some((l) => l.cardId === createdIds[0])).toBe(false);
+  });
+
+  it('REP-12: creates missing sibling card variants atomically across all cases and normalizes terms', () => {
+    const deckA = repo.createDeck({ name: 'Aerodynamics A', description: '' }, baseNow);
+    const deckB = repo.createDeck({ name: 'Aerodynamics B', description: '' }, baseNow);
+
+    // (1) primary basic -> creates basic + reverse + typed
+    const tagsInput = ['ME3041', 'Aerodynamics'];
+    const res1 = repo.createCardWithVariants(
+      {
+        deckId: deckA.id,
+        cardType: 'basic',
+        term: 'lift force',
+        ipa: '/lɪft fɔːs/',
+        pos: 'n.',
+        meaningVi: 'lực nâng khí động',
+        collocations: 'lift coefficient; wing loading',
+        synonyms: 'upward force',
+        antonyms: 'downforce',
+        tags: tagsInput,
+        suspended: true,
+      },
+      baseNow,
+    );
+    expect(res1.card.cardType).toBe('basic');
+    expect(res1.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse', 'typed']);
+    expect(res1.skippedTypes).toEqual([]);
+    // (11) shared content/tags/suspended, distinct IDs, copied tags arrays, independent SRS
+    const uniqueIds = new Set(res1.createdCards.map((c) => c.id));
+    expect(uniqueIds.size).toBe(3);
+    tagsInput.push('mutated');
+    for (const c of res1.createdCards) {
+      expect(c.deckId).toBe(deckA.id);
+      expect(c.term).toBe('lift force');
+      expect(c.ipa).toBe('/lɪft fɔːs/');
+      expect(c.pos).toBe('n.');
+      expect(c.meaningVi).toBe('lực nâng khí động');
+      expect(c.collocations).toBe('lift coefficient; wing loading');
+      expect(c.synonyms).toBe('upward force');
+      expect(c.antonyms).toBe('downforce');
+      expect(c.tags).toEqual(['ME3041', 'Aerodynamics']);
+      expect(c.suspended).toBe(true);
+      expect(c.srs.state).toBe('new');
+      expect(c.srs.reps).toBe(0);
+    }
+    expect(res1.createdCards[0]!.tags).not.toBe(res1.createdCards[1]!.tags);
+    expect(res1.createdCards[0]!.srs).not.toBe(res1.createdCards[1]!.srs);
+
+    // (2) primary reverse -> creates reverse + basic + typed
+    const res2 = repo.createCardWithVariants(
+      { deckId: deckA.id, cardType: 'reverse', term: 'drag force', meaningVi: 'lực cản' },
+      baseNow + 10,
+    );
+    expect(res2.card.cardType).toBe('reverse');
+    expect(res2.createdCards.map((c) => c.cardType)).toEqual(['reverse', 'basic', 'typed']);
+    expect(res2.skippedTypes).toEqual([]);
+
+    // (3) primary typed -> creates typed + basic + reverse
+    const res3 = repo.createCardWithVariants(
+      { deckId: deckA.id, cardType: 'typed', term: 'thrust', meaningVi: 'lực đẩy' },
+      baseNow + 20,
+    );
+    expect(res3.card.cardType).toBe('typed');
+    expect(res3.createdCards.map((c) => c.cardType)).toEqual(['typed', 'basic', 'reverse']);
+    expect(res3.skippedTypes).toEqual([]);
+
+    // (4) Case B: existing suspended sibling prevents duplicate creation
+    repo.createCard(
+      { deckId: deckA.id, cardType: 'reverse', term: 'stall', meaningVi: 'thất tốc', suspended: true },
+      baseNow + 30,
+    );
+    const resB = repo.createCardWithVariants(
+      { deckId: deckA.id, cardType: 'basic', term: 'stall', meaningVi: 'thất tốc' },
+      baseNow + 31,
+    );
+    expect(resB.createdCards.map((c) => c.cardType)).toEqual(['basic', 'typed']);
+    expect(resB.skippedTypes).toEqual(['reverse']);
+
+    // (5) Case B': only primary type exists -> creates new primary + both siblings
+    repo.createCard(
+      { deckId: deckA.id, cardType: 'basic', term: 'camber', meaningVi: 'độ cong cánh' },
+      baseNow + 40,
+    );
+    const resBPrime = repo.createCardWithVariants(
+      { deckId: deckA.id, cardType: 'basic', term: 'camber', meaningVi: 'độ cong cánh' },
+      baseNow + 41,
+    );
+    expect(resBPrime.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse', 'typed']);
+    expect(resBPrime.skippedTypes).toEqual([]);
+
+    // (6) Case C: both siblings exist -> creates only primary
+    repo.createCard(
+      { deckId: deckA.id, cardType: 'reverse', term: 'pitch', meaningVi: 'góc chúc ngóc' },
+      baseNow + 50,
+    );
+    repo.createCard(
+      { deckId: deckA.id, cardType: 'typed', term: 'pitch', meaningVi: 'góc chúc ngóc' },
+      baseNow + 51,
+    );
+    const resC = repo.createCardWithVariants(
+      { deckId: deckA.id, cardType: 'basic', term: 'pitch', meaningVi: 'góc chúc ngóc' },
+      baseNow + 52,
+    );
+    expect(resC.createdCards.map((c) => c.cardType)).toEqual(['basic']);
+    expect(resC.skippedTypes).toEqual(['reverse', 'typed']);
+
+    // (7) Case D & (8) Unicode NFC/NFD + case/whitespace normalization ("lift  force" vs "LIFT FORCE")
+    const resD = repo.createCardWithVariants(
+      { deckId: deckA.id, cardType: 'basic', term: '  LIFT   FORCE  ', meaningVi: 'lực nâng mới' },
+      baseNow + 60,
+    );
+    expect(resD.createdCards.map((c) => c.cardType)).toEqual(['basic']);
+    expect(resD.skippedTypes).toEqual(['reverse', 'typed']);
+
+    const viNfc = 'cánh tà'.normalize('NFC');
+    const viNfd = 'cánh tà'.normalize('NFD');
+    repo.createCard(
+      { deckId: deckA.id, cardType: 'typed', term: viNfc, meaningVi: 'flap' },
+      baseNow + 70,
+    );
+    const resVi = repo.createCardWithVariants(
+      { deckId: deckA.id, cardType: 'basic', term: viNfd, meaningVi: 'flap' },
+      baseNow + 71,
+    );
+    expect(resVi.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse']);
+    expect(resVi.skippedTypes).toEqual(['typed']);
+
+    // (9) deck isolation: deckB does not see deckA variants
+    const resDeckB = repo.createCardWithVariants(
+      { deckId: deckB.id, cardType: 'basic', term: 'lift force', meaningVi: 'lực nâng' },
+      baseNow + 80,
+    );
+    expect(resDeckB.createdCards.map((c) => c.cardType)).toEqual(['basic', 'reverse', 'typed']);
+    expect(resDeckB.skippedTypes).toEqual([]);
+
+    // (10) missing deck throws RepositoryError(404) and inserts nothing
+    const cardCountBefore = repo.listCards().length;
+    let missingDeckError: unknown;
+    try {
+      repo.createCardWithVariants(
+        { deckId: 'missing-deck-id', cardType: 'basic', term: 'yaw', meaningVi: 'góc lệch hướng' },
+        baseNow + 90,
+      );
+    } catch (err) {
+      missingDeckError = err;
+    }
+    expect(missingDeckError).toBeInstanceOf(RepositoryError);
+    expect((missingDeckError as RepositoryError).status).toBe(404);
+    expect((missingDeckError as RepositoryError).message).toContain('Không tìm thấy bộ thẻ đích');
+    expect(repo.listCards()).toHaveLength(cardCountBefore);
   });
 });

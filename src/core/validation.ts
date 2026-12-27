@@ -259,7 +259,9 @@ function readOptionalTextField(
 
 export function validateCardCreate(
   raw: unknown,
-): ValidationResult<CardContentInput & { deckId: string; suspended?: boolean }> {
+): ValidationResult<
+  CardContentInput & { deckId: string; suspended?: boolean; autoCreateMissingTypes?: boolean }
+> {
   if (!isPlainObject(raw) || hasDangerousObjectKey(raw)) {
     return { ok: false, error: 'Dữ liệu thẻ không hợp lệ.' };
   }
@@ -285,19 +287,29 @@ export function validateCardCreate(
 
   const ipa = readOptionalTextField(raw, 'ipa', 'Phiên âm');
   const pos = readOptionalTextField(raw, 'pos', 'Từ loại / Phân loại');
-  const definitionEn = readOptionalTextField(raw, 'definitionEn', 'Định nghĩa tiếng Anh');
   const collocations = readOptionalTextField(raw, 'collocations', 'Cụm từ đi kèm');
   const synonyms = readOptionalTextField(raw, 'synonyms', 'Đồng nghĩa');
   const antonyms = readOptionalTextField(raw, 'antonyms', 'Trái nghĩa');
   const tagsRes = normalizeTags(raw['tags']);
 
-  for (const res of [ipa, pos, definitionEn, collocations, synonyms, antonyms]) {
+  for (const res of [ipa, pos, collocations, synonyms, antonyms]) {
     if (!res.ok) return res;
   }
   if (!tagsRes.ok) return tagsRes;
 
   const suspended =
     typeof raw['suspended'] === 'boolean' ? raw['suspended'] : undefined;
+
+  let autoCreateMissingTypes: boolean | undefined;
+  if ('autoCreateMissingTypes' in raw && raw['autoCreateMissingTypes'] !== undefined) {
+    if (typeof raw['autoCreateMissingTypes'] !== 'boolean') {
+      return {
+        ok: false,
+        error: 'Tùy chọn tự động tạo 2 loại thẻ còn lại phải là giá trị đúng/sai.',
+      };
+    }
+    autoCreateMissingTypes = raw['autoCreateMissingTypes'];
+  }
 
   return {
     ok: true,
@@ -308,12 +320,12 @@ export function validateCardCreate(
       meaningVi,
       ipa: ipa.ok ? (ipa.value ?? '') : '',
       pos: pos.ok ? (pos.value ?? '') : '',
-      definitionEn: definitionEn.ok ? (definitionEn.value ?? '') : '',
       collocations: collocations.ok ? (collocations.value ?? '') : '',
       synonyms: synonyms.ok ? (synonyms.value ?? '') : '',
       antonyms: antonyms.ok ? (antonyms.value ?? '') : '',
       tags: tagsRes.value,
       ...(suspended !== undefined ? { suspended } : {}),
+      ...(autoCreateMissingTypes !== undefined ? { autoCreateMissingTypes } : {}),
     },
   };
 }
@@ -366,7 +378,6 @@ export function validateCardUpdate(
   const optionalPairs: Array<[keyof Omit<CardContentInput, 'cardType' | 'term' | 'meaningVi' | 'tags'>, string]> = [
     ['ipa', 'Phiên âm'],
     ['pos', 'Từ loại / Phân loại'],
-    ['definitionEn', 'Định nghĩa tiếng Anh'],
     ['collocations', 'Cụm từ đi kèm'],
     ['synonyms', 'Đồng nghĩa'],
     ['antonyms', 'Trái nghĩa'],
@@ -838,7 +849,6 @@ export function validateAppState(
       ipa: cleanText(item['ipa'], MAX_CELL_LENGTH),
       pos: cleanText(item['pos'], MAX_CELL_LENGTH),
       meaningVi,
-      definitionEn: cleanText(item['definitionEn'], MAX_CELL_LENGTH),
       collocations: cleanText(item['collocations'], MAX_CELL_LENGTH),
       synonyms: cleanText(item['synonyms'], MAX_CELL_LENGTH),
       antonyms: cleanText(item['antonyms'], MAX_CELL_LENGTH),

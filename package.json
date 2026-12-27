@@ -2,7 +2,7 @@
   "name": "techlex",
   "version": "1.0.0",
   "private": true,
-  "description": "TechLex — Fullstack Next.js App Router spaced repetition flashcard app for Mechanical & Aerospace Engineering with KaTeX, SQLite persistence, and Excel import/export.",
+  "description": "TechLex — Fullstack Next.js App Router spaced repetition flashcard app for Mechanical & Aerospace Engineering with SQLite persistence and Excel import/export.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -28,7 +28,6 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "framer-motion": "^15.0.3",
-    "katex": "^0.19.1",
     "lucide-react": "^0.511.0",
     "next": "16.5.3",
     "react": "19.3.1",
@@ -38,7 +37,6 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/katex": "^0.16.8",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",

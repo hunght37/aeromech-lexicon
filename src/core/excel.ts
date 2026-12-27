@@ -464,19 +464,6 @@ export function normalizeHeader(header: string): string {
 
 const HEADER_RULES: ReadonlyArray<{ field: CardFieldKey; patterns: ReadonlyArray<RegExp> }> = [
   {
-    field: 'definitionEn',
-    patterns: [
-      /\benglish\s+def/,
-      /\bdef\s*(en|eng)\b/,
-      /\bdefinition\s*(en|eng|english)\b/,
-      /\bdinh\s*nghia\s*(tieng\s*)?(anh|en)/,
-      /^definition$/,
-      /^dinh\s*nghia$/,
-      /\benglish\s+meaning\b/,
-      /\bmeaning\s*(en|eng|english)\b/,
-    ],
-  },
-  {
     field: 'synonyms',
     patterns: [/\bsynonym/, /\bdong\s+nghia\b/, /^syn$/],
   },
@@ -487,8 +474,8 @@ const HEADER_RULES: ReadonlyArray<{ field: CardFieldKey; patterns: ReadonlyArray
   {
     field: 'meaningVi',
     patterns: [
-      /(?<!\bdong )(?<!\btrai )\bnghia(\s+tieng\s+viet|\s+vn|\s+vi)?\b/,
-      /\bmeaning(?!\s+(?:en|eng|english)\b)(\s+vi|\s+vn)?\b/,
+      /(?<!\bdong )(?<!\btrai )(?<!\bdinh )\bnghia(?!\s+(?:tieng\s+anh|en|eng|english)\b)(\s+tieng\s+viet|\s+vn|\s+vi)?\b/,
+      /(?<!\b(?:english|en|eng) )\bmeaning(?!\s+(?:en|eng|english)\b)(\s+vi|\s+vn)?\b/,
       /\btranslation\b/,
       /\bvietnamese\b/,
       /\btieng\s+viet\b/,
@@ -704,10 +691,6 @@ function mergeCardContent(base: Card, incoming: CardContentInput, now: number): 
     meaningVi: incoming.meaningVi,
     ipa: incoming.ipa !== undefined && incoming.ipa.length > 0 ? incoming.ipa : base.ipa,
     pos: incoming.pos !== undefined && incoming.pos.length > 0 ? incoming.pos : base.pos,
-    definitionEn:
-      incoming.definitionEn !== undefined && incoming.definitionEn.length > 0
-        ? incoming.definitionEn
-        : base.definitionEn,
     collocations:
       incoming.collocations !== undefined && incoming.collocations.length > 0
         ? incoming.collocations
@@ -757,7 +740,6 @@ export function planImportCommit(params: {
       meaningVi: partial.meaningVi,
       ...(partial.ipa !== undefined ? { ipa: partial.ipa } : {}),
       ...(partial.pos !== undefined ? { pos: partial.pos } : {}),
-      ...(partial.definitionEn !== undefined ? { definitionEn: partial.definitionEn } : {}),
       ...(partial.collocations !== undefined ? { collocations: partial.collocations } : {}),
       ...(partial.synonyms !== undefined ? { synonyms: partial.synonyms } : {}),
       ...(partial.antonyms !== undefined ? { antonyms: partial.antonyms } : {}),
@@ -804,7 +786,6 @@ export function planImportCommit(params: {
       ipa: incoming.ipa ?? '',
       pos: incoming.pos ?? '',
       meaningVi: incoming.meaningVi,
-      definitionEn: incoming.definitionEn ?? '',
       collocations: incoming.collocations ?? '',
       synonyms: incoming.synonyms ?? '',
       antonyms: incoming.antonyms ?? '',
@@ -848,7 +829,6 @@ export function exportDeckToXlsxBytes(deckName: string, cards: readonly Card[]):
     { wch: 22 }, // ipa
     { wch: 12 }, // pos
     { wch: 30 }, // meaningVi
-    { wch: 42 }, // definitionEn
     { wch: 30 }, // collocations
     { wch: 26 }, // synonyms
     { wch: 24 }, // antonyms

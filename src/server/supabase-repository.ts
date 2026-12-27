@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { getSiblingCardTypes } from '@/core/card-variants';
 import { normalizeForCompare } from '@/core/text';
 import {
   buildImportPreview,
@@ -33,6 +34,7 @@ import {
   asString,
   asRating,
   mapPgCardRow,
+  mapPgCreateCardVariantsResult,
   mapPgDeckRow,
   mapPgReviewLogRow,
   mapPgSettingsRow,
@@ -539,7 +541,6 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
               card.ipa,
               card.pos,
               card.meaningVi,
-              card.definitionEn,
               card.collocations,
               card.synonyms,
               card.antonyms,
@@ -573,7 +574,6 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
           ipa: input.ipa ?? '',
           pos: input.pos ?? '',
           meaning_vi: input.meaningVi,
-          definition_en: input.definitionEn ?? '',
           collocations: input.collocations ?? '',
           synonyms: input.synonyms ?? '',
           antonyms: input.antonyms ?? '',
@@ -596,6 +596,40 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
         throw mapSupabaseError(error, 'Không thể tạo thẻ từ vựng mới.');
       }
       return mapPgCardRow(data as SqlRow);
+    },
+
+    async createCardWithVariants(input, now = Date.now()) {
+      const { supabase } = await requireAuth();
+      const primaryType = input.cardType ?? 'basic';
+      const primaryCard: Card = {
+        id: `card-${randomUUID()}`,
+        deckId: input.deckId,
+        cardType: primaryType,
+        term: input.term,
+        ipa: input.ipa ?? '',
+        pos: input.pos ?? '',
+        meaningVi: input.meaningVi,
+        collocations: input.collocations ?? '',
+        synonyms: input.synonyms ?? '',
+        antonyms: input.antonyms ?? '',
+        tags: [...(input.tags ?? [])],
+        suspended: input.suspended ?? false,
+        srs: createInitialSrsState(now),
+        createdAt: now,
+        updatedAt: now,
+      };
+      const siblingDescriptors = getSiblingCardTypes(primaryCard.cardType).map((cardType) => ({
+        id: `card-${randomUUID()}`,
+        cardType,
+      }));
+      const { data, error } = await supabase.rpc('create_card_with_variants_tx', {
+        p_primary_card: toRpcCardPayload(primaryCard),
+        p_sibling_cards: siblingDescriptors,
+      });
+      if (error) {
+        throw mapSupabaseError(error, 'Không thể tạo thẻ từ vựng mới.');
+      }
+      return mapPgCreateCardVariantsResult(data);
     },
 
     async updateCard(id, patch, now = Date.now()) {
@@ -622,7 +656,6 @@ export function createSupabaseRepository(): AsyncLexiconRepository {
           ipa: patch.ipa ?? existing.ipa,
           pos: patch.pos ?? existing.pos,
           meaning_vi: patch.meaningVi ?? existing.meaningVi,
-          definition_en: patch.definitionEn ?? existing.definitionEn,
           collocations: patch.collocations ?? existing.collocations,
           synonyms: patch.synonyms ?? existing.synonyms,
           antonyms: patch.antonyms ?? existing.antonyms,

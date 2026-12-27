@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { planMissingSiblingCardTypes } from '@/core/card-variants';
 import { normalizeForCompare } from '@/core/text';
 import {
   buildImportPreview,
@@ -27,6 +28,7 @@ import type {
   CardState,
   CardType,
   ColumnMapping,
+  CreateCardResult,
   Deck,
   DeckWithStats,
   DuplicateStrategy,
@@ -125,7 +127,6 @@ function mapCardRow(row: SqlRow): Card {
     ipa: asString(row['ipa']),
     pos: asString(row['pos']),
     meaningVi: asString(row['meaning_vi']),
-    definitionEn: asString(row['definition_en']),
     collocations: asString(row['collocations']),
     synonyms: asString(row['synonyms']),
     antonyms: asString(row['antonyms']),
@@ -209,6 +210,10 @@ export interface LexiconRepository {
     input: CardContentInput & { deckId: string; suspended?: boolean },
     now?: number,
   ): Card;
+  createCardWithVariants(
+    input: CardContentInput & { deckId: string; suspended?: boolean },
+    now?: number,
+  ): CreateCardResult;
   updateCard(
     id: string,
     patch: Partial<CardContentInput> & { deckId?: string; suspended?: boolean },
@@ -270,16 +275,16 @@ export function createLexiconRepository(
     );
     const insertCardStmt = db.prepare(`
       INSERT INTO cards (
-        id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi, definition_en,
+        id, deck_id, card_type, term, norm_term, ipa, pos, meaning_vi,
         collocations, synonyms, antonyms,
         tags_json, suspended, state, ease_factor, interval_days, reps,
         lapses, step_index, due_at, last_reviewed_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const updateCardContentStmt = db.prepare(`
       UPDATE cards SET
         deck_id = ?, card_type = ?, term = ?, norm_term = ?, ipa = ?, pos = ?,
-        meaning_vi = ?, definition_en = ?, collocations = ?,
+        meaning_vi = ?, collocations = ?,
         synonyms = ?, antonyms = ?,
         tags_json = ?, suspended = ?, updated_at = ?
       WHERE id = ?
@@ -309,7 +314,6 @@ export function createLexiconRepository(
       card.ipa,
       card.pos,
       card.meaningVi,
-      card.definitionEn,
       card.collocations,
       card.synonyms,
       card.antonyms,
@@ -580,7 +584,6 @@ export function createLexiconRepository(
               card.ipa,
               card.pos,
               card.meaningVi,
-              card.definitionEn,
               card.collocations,
               card.synonyms,
               card.antonyms,
@@ -606,7 +609,6 @@ export function createLexiconRepository(
         ipa: input.ipa ?? '',
         pos: input.pos ?? '',
         meaningVi: input.meaningVi,
-        definitionEn: input.definitionEn ?? '',
         collocations: input.collocations ?? '',
         synonyms: input.synonyms ?? '',
         antonyms: input.antonyms ?? '',
@@ -618,6 +620,68 @@ export function createLexiconRepository(
       };
       writeCardInsert(card);
       return card;
+    },
+
+    createCardWithVariants(input, now = Date.now()) {
+      return runInTransaction(db, () => {
+        const deck = getDeck(input.deckId);
+        if (!deck) {
+          throw new RepositoryError(404, 'Không tìm thấy bộ thẻ đích.');
+        }
+
+        const primaryType: CardType = input.cardType ?? 'basic';
+        const normTerm = normalizeForCompare(input.term);
+        const rows = db
+          .prepare('SELECT DISTINCT card_type FROM cards WHERE deck_id = ? AND norm_term = ?')
+          .all(input.deckId, normTerm) as SqlRow[];
+
+        const existingTypes = new Set<CardType>();
+        for (const row of rows) {
+          const rawType = row['card_type'];
+          if (typeof rawType === 'string' && VALID_CARD_TYPES.has(rawType)) {
+            existingTypes.add(rawType as CardType);
+          }
+        }
+
+        const { typesToCreate, skippedTypes } = planMissingSiblingCardTypes(
+          primaryType,
+          existingTypes,
+        );
+
+        const buildCard = (cardType: CardType): Card => ({
+          id: `card-${randomUUID()}`,
+          deckId: input.deckId,
+          cardType,
+          term: input.term,
+          ipa: input.ipa ?? '',
+          pos: input.pos ?? '',
+          meaningVi: input.meaningVi,
+          collocations: input.collocations ?? '',
+          synonyms: input.synonyms ?? '',
+          antonyms: input.antonyms ?? '',
+          tags: [...(input.tags ?? [])],
+          suspended: input.suspended ?? false,
+          srs: createInitialSrsState(now),
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        const primaryCard = buildCard(primaryType);
+        writeCardInsert(primaryCard);
+        const createdCards: Card[] = [primaryCard];
+
+        for (const siblingType of typesToCreate) {
+          const siblingCard = buildCard(siblingType);
+          writeCardInsert(siblingCard);
+          createdCards.push(siblingCard);
+        }
+
+        return {
+          card: primaryCard,
+          createdCards,
+          skippedTypes,
+        };
+      });
     },
 
     updateCard(id, patch, now = Date.now()) {
@@ -635,7 +699,6 @@ export function createLexiconRepository(
         ipa: patch.ipa ?? existing.ipa,
         pos: patch.pos ?? existing.pos,
         meaningVi: patch.meaningVi ?? existing.meaningVi,
-        definitionEn: patch.definitionEn ?? existing.definitionEn,
         collocations: patch.collocations ?? existing.collocations,
         synonyms: patch.synonyms ?? existing.synonyms,
         antonyms: patch.antonyms ?? existing.antonyms,
@@ -652,7 +715,6 @@ export function createLexiconRepository(
         updated.ipa,
         updated.pos,
         updated.meaningVi,
-        updated.definitionEn,
         updated.collocations,
         updated.synonyms,
         updated.antonyms,
@@ -1075,7 +1137,6 @@ export function createLexiconRepository(
             card.ipa,
             card.pos,
             card.meaningVi,
-            card.definitionEn,
             card.collocations,
             card.synonyms,
             card.antonyms,

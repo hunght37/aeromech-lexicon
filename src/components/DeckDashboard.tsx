@@ -30,10 +30,11 @@ import { CardFormModal } from '@/components/CardFormModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ReviewHeatmap } from '@/components/ReviewHeatmap';
 import { StudyInsights } from '@/components/StudyInsights';
+import { formatCardCreateToastMessage } from '@/core/card-variants';
 import {
   ALL_DECKS_ID,
-  type Card as LexiconCard,
   type CardContentInput,
+  type CreateCardResult,
   type DeckWithStats,
   type StatsSummary,
 } from '@/core/types';
@@ -48,7 +49,13 @@ interface DeckDashboardProps {
   onCreateDeck: (input: { name: string; description: string }) => Promise<DeckWithStats>;
   onUpdateDeck: (id: string, patch: { name?: string; description?: string }) => Promise<DeckWithStats>;
   onDeleteDeck: (id: string) => Promise<void>;
-  createCard: (input: CardContentInput & { deckId: string; suspended?: boolean }) => Promise<LexiconCard>;
+  createCard: (
+    input: CardContentInput & {
+      deckId: string;
+      suspended?: boolean;
+      autoCreateMissingTypes?: boolean;
+    },
+  ) => Promise<CreateCardResult>;
   onToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
@@ -106,10 +113,14 @@ export function DeckDashboard({
   }
 
   async function handleSaveCard(
-    payload: CardContentInput & { deckId: string; suspended?: boolean },
+    payload: CardContentInput & {
+      deckId: string;
+      suspended?: boolean;
+      autoCreateMissingTypes?: boolean;
+    },
   ): Promise<void> {
-    await createCard(payload);
-    onToast(`Đã thêm thẻ "${payload.term}".`, 'success');
+    const result = await createCard(payload);
+    onToast(formatCardCreateToastMessage(payload.term, result), 'success');
   }
 
   async function handleCreateSubmit(e: React.FormEvent): Promise<void> {

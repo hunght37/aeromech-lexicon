@@ -21,7 +21,6 @@ function makeCard(overrides: Partial<Card> & { id: string }): Card {
     ipa: '',
     pos: 'adj.',
     meaningVi: 'nghĩa',
-    definitionEn: '',
     collocations: '',
     synonyms: '',
     antonyms: '',
